@@ -30,8 +30,12 @@ async function callClaudeHaiku(transcriptions: string[], locationName: string | 
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-haiku-5-5',
       max_tokens: 150,
+      // Haiku 5.5 thinks by default and thinking spends from max_tokens. A
+      // 1-2 sentence summary does not need it; disabled is accepted at effort low.
+      thinking: { type: 'disabled' },
+      output_config: { effort: 'low' },
       messages: [{ role: 'user', content: prompt }],
     }),
   });
@@ -41,8 +45,16 @@ async function callClaudeHaiku(transcriptions: string[], locationName: string | 
     throw new Error(`Anthropic API error ${response.status}: ${errText}`);
   }
 
-  const data = await response.json() as { content: Array<{ text: string }> };
-  return data.content[0]?.text ?? 'Summary unavailable.';
+  const data = await response.json() as {
+    stop_reason?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  // A refusal arrives as HTTP 200; fail the cluster rather than store it.
+  if (data.stop_reason === 'refusal') {
+    throw new Error('Anthropic declined the request (stop_reason refusal)');
+  }
+  // Read the first text block by type, never content[0].
+  return data.content?.find((b) => b.type === 'text')?.text ?? 'Summary unavailable.';
 }
 
 async function processUserClusters(): Promise<{ processed: number; errors: number }> {
