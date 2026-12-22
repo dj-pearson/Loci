@@ -81,7 +81,7 @@ xcrun simctl boot "iPhone 15 Pro Max"     # 6.7"
 xcrun simctl boot "iPhone 14 Plus"        # 6.5"
 
 # 2. Seed demo content so every screen has something to show. The seed uses the
-#    same fixtures as backend/migrations/seed.sql.
+#    same fixtures as backend/seed.sql.
 xcodebuild -project Lociate/Lociate.xcodeproj -scheme Lociate \
   -destination 'platform=iOS Simulator,name=iPhone 15 Pro Max' \
   -testPlan Screenshots test
@@ -342,14 +342,17 @@ See LAUNCH_RUNBOOK.md §8–9 for the full Coolify walkthrough. Checklist summar
 
 - [ ] **⚠️** Coolify VPS provisioned (Contabo or equivalent), DNS pointed at it
 - [ ] **⚠️** Supabase stack deployed (Postgres + GoTrue + PostgREST + Storage + Kong)
-- [ ] **⚠️** All migrations applied via `scripts/apply-migrations.sh` (US-214 — tracks each file's checksum in `public.schema_migrations`, applies only what is pending, and is safe to re-run). Use `--dry-run` first, and `--baseline` on a database provisioned before the runner existed.
+- [ ] **⚠️** The `migrate` container exited with 0 and its log ends in `Applied` or `Up to date`. It runs `scripts/apply-migrations.sh` on every deploy (LAUNCH_RUNBOOK.md §8.4)
 - [ ] **⚠️** `010_fix_rls_recursion.sql` applied — without it every authenticated read of `loci` fails with "infinite recursion detected in policy" (US-218)
-- [ ] **⚠️** PostGIS extension enabled (`CREATE EXTENSION postgis;`)
-- [ ] **⚠️** Audio storage bucket created (`005_storage_bucket.sql` handles this on fresh DB)
+- [ ] **⚠️** Audio storage bucket `loci-audio` exists and is private
+- [ ] **⚠️** Email works: `SMTP_*` set, SPF and DKIM records in DNS, and a confirmation and a password reset both received at an address outside your own domain
+- [ ] **⚠️** Backups on: `BACKUP_*` set (LAUNCH_RUNBOOK.md §8.7), the `backup` container healthy, a file in the bucket, the private key in the password manager and **not** on the server
+- [ ] **⚠️** One backup proven with `restore.sh --check`, and a quarterly reminder to do it again
+- [ ] **⚠️** A copy of every Coolify variable in the password manager; the backups do not contain them
 - [ ] **⚠️** Edge functions sidecar deployed from `backend/docker-compose.prod.yml`, with every variable in LAUNCH_RUNBOOK.md §8.3 set in Coolify
 - [ ] 🔶 Push credentials set: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` (US-196) and `FCM_SERVICE_ACCOUNT_JSON` (US-197). Without them the digest and household-share pushes deliver nothing
 - [ ] **⚠️** TLS cert issued (Let's Encrypt via Coolify) — needed before extracting pins (`DEPLOYMENT.md` §5)
-- [ ] 🔶 Redis container healthy (used by `auth-rate-limit` middleware persistence)
+- [ ] 🔶 Redis container healthy (keeps the sidecar's rate limits across restarts)
 - [ ] RevenueCat webhook endpoint registered in RevenueCat dashboard → `https://edge.lociate.app/api/webhook/revenuecat`, with an `Authorization` header equal to `REVENUECAT_WEBHOOK_SECRET`
 
 ---
@@ -443,7 +446,9 @@ Branches → add a rule for `master`:
         tree (this drift is what made the app uncompilable; see US-185)
   - [ ] `Fastlane Config`
   - [ ] `Edge Functions - Typecheck & Test`
-  - [ ] `Backend - Migrations & RLS Isolation`: the cross-tenant isolation proof
+  - [ ] `Backend - Migrations & RLS Isolation`: the cross-tenant isolation proof, and a
+        backup and restore of the seeded database
+  - [ ] `Backend - Production Stack`: boots `docker-compose.prod.yml` and uses it
   - [ ] `Build Marketing Site`
   - [ ] `Secret Scan`
   - [ ] `Lint & Static Analysis`, `Build & Test`, `Minified Release Bundle`,
@@ -470,9 +475,9 @@ cp android/local.properties.example android/local.properties
 # then edit local.properties with SUPABASE_URL, SUPABASE_ANON_KEY, MAPS_API_KEY
 
 # Backend
-cp backend/.env.example backend/.env
-# populate, then (docker-compose.yml is for local use only):
-cd backend && docker compose up -d
+scripts/generate-backend-env.sh --local > backend/.env
+# docker-compose.yml is for local use only:
+docker compose -f backend/docker-compose.yml up -d --build
 ```
 
 To regenerate secret files from env vars (mirrors what CI does):
@@ -541,3 +546,4 @@ Before flipping the App Store / Play Store listings to **Ready for Review**:
    leave → return → proximity notification → open from the notification.
 6. The rollback steps in `DEPLOYMENT.md` §9 have been read by whoever is on call, and a
    Coolify redeploy of an older commit has been tried once.
+7. A backup of the production server from the last 7 days passed `restore.sh --check`.

@@ -397,9 +397,11 @@ console.log(token);
 
 ## 8. Self-Hosted Supabase on Coolify
 
-Lociate's backend is defined in `backend/docker-compose.prod.yml` — Postgres+PostGIS, GoTrue, PostgREST, Realtime, Storage, Kong gateway, Redis, plus the edge-functions sidecar. Use this file and no other on a server:
-`backend/docker-compose.yml` is for local development, publishes the database port, and
-falls back to weak default passwords.
+Lociate's backend is defined in `backend/docker-compose.prod.yml`: Postgres with PostGIS,
+GoTrue, PostgREST, Storage, the Kong gateway, Redis, the edge-functions sidecar, a
+`migrate` job and a daily backup. Use this file and no other on a server.
+`backend/docker-compose.yml` is for local development: it publishes the database port and
+lets anyone register an address without confirming it.
 
 ### 8.1 Coolify Project Setup
 
@@ -418,6 +420,9 @@ falls back to weak default passwords.
 5. Set `KONG_DOMAIN=api.lociate.app` and `EDGE_DOMAIN=edge.lociate.app`. The Traefik labels
    in the compose file do the routing and the certificates, so no domain mapping is needed
    in the Coolify UI. The external Docker network `proxy` has to exist.
+6. Set the variables in §8.3 and deploy. The first start takes a few minutes: the database
+   is prepared, the services create their own tables, `migrate` applies the migrations, and
+   the sidecar starts last. `migrate` then shows as exited, which is how it should look.
 
 **Option B — Coolify-native Supabase template:**
 
@@ -426,47 +431,72 @@ Coolify ships a Supabase one-click. If you use it, you'll miss the Lociate-speci
 ### 8.3 Environment Variables (Coolify → Environment Variables tab)
 
 `backend/docker-compose.prod.yml` is the authority for what must be set: a deploy stops and
-names the first required variable that is missing. `backend/.env.example` shows the shape of
-each value. Generate the random ones first. Every command prints a single line, which
-matters because an environment value cannot contain a line break:
+names every required variable that is missing. Generate the random values and the two API
+keys on your own machine:
 
 ```bash
-openssl rand -hex 32   # POSTGRES_PASSWORD (hex: it is used inside a URL)
-openssl rand -hex 64   # JWT_SECRET
-openssl rand -hex 8    # REALTIME_ENC_KEY (exactly 16 characters)
-openssl rand -hex 64   # REALTIME_SECRET_KEY_BASE
-openssl rand -hex 32   # INTERNAL_JOB_TOKEN
+scripts/generate-backend-env.sh
 ```
 
-For `ANON_KEY` and `SERVICE_ROLE_KEY`, generate JWTs signed with `JWT_SECRET`. Supabase provides a generator: <https://supabase.com/docs/guides/self-hosting#api-keys> — paste your `JWT_SECRET`, it spits out both keys (expires 10 years out by default).
+It prints every variable with the generated ones filled in. Paste that into Coolify and add
+the rest. **Run it once.** A second run makes a new `JWT_SECRET`, which signs everyone out,
+and a new `ANON_KEY`, which cuts off every installed app.
+
+Keep a copy of the finished list in your password manager. The backups don't contain it, and
+a restored server needs the same `JWT_SECRET` and `ANON_KEY`.
+
+**Email.** New accounts have to confirm their address and password resets arrive by email,
+so the server needs an SMTP account at a transactional mail provider. Add the provider's
+SPF and DKIM records to the DNS of the sender's domain, or the messages land in spam. Port
+587 must be open for outgoing traffic; some hosts block it until you ask.
 
 | Variable | Value | Notes |
 |---|---|---|
-| `POSTGRES_PASSWORD` | generated | **Secret** |
+| `POSTGRES_PASSWORD` | generated | **Secret**. Letters and digits only. Changing it here later does not change it in the database |
 | `POSTGRES_DB` | `lociate` | The default; set it only to change it |
-| `JWT_SECRET` | generated | **Secret**. Shared by Auth, REST, Realtime and Storage |
+| `JWT_SECRET` | generated | **Secret**. Shared by Auth, REST and Storage |
 | `ANON_KEY` | JWT, role `anon` | Public. The same value is the `SUPABASE_ANON_KEY` GitHub secret |
 | `SERVICE_ROLE_KEY` | JWT, role `service_role` | **Secret**. Bypasses every access rule |
 | `KONG_DOMAIN`, `EDGE_DOMAIN` | `api.lociate.app`, `edge.lociate.app` | Hostnames without `https://` |
 | `API_EXTERNAL_URL` | `https://api.lociate.app` | Also the `SUPABASE_URL` GitHub secret |
 | `SITE_URL` | `https://lociate.app` | |
-| `ADDITIONAL_REDIRECT_URLS` | `lociate://auth-callback` | |
+| `ADDITIONAL_REDIRECT_URLS` | `lociate://auth-callback` | Lets the links in emails open the app |
 | `APPLE_CLIENT_ID` | `app.lociate.ios` | Bundle ID, not the Services ID |
 | `APPLE_SECRET` | JWT from §7 | **Secret**. Expires after 6 months |
-| `REALTIME_ENC_KEY`, `REALTIME_SECRET_KEY_BASE` | generated | **Secret** |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | from the mail provider; the port is usually `587` | **Secret** (the last) |
+| `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` | the sender's address, `Lociate` | An address on a domain set up at the provider |
+| `RATE_LIMIT_TOKEN`, `RATE_LIMIT_VERIFY` | `150`, `30` | Optional. Requests per address in 5 minutes |
+| `RATE_LIMIT_EMAIL_SENT` | `100` | Optional. Emails per hour for the whole server. Raise it if sign-ups fail with 429 |
 | `REVENUECAT_WEBHOOK_SECRET` | from §5.7 | **Secret** |
+| `REVENUECAT_WEBHOOK_SIGNING_SECRET` | RevenueCat, if signing is on there | Optional. **Secret** |
 | `INTERNAL_JOB_TOKEN` | generated | **Secret**. Lets you start the digest by hand; leave it unset to disable that route |
 | `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | from §2.4; the topic is `app.lociate.ios` | iOS push. **Secret** (the first) |
 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase service account | Android push. **Secret** |
+| `APNS_HOST` | leave empty | Apple's production host is the default |
 | `SENTRY_DSN` | Sentry | Optional |
+| `LOG_LEVEL`, `EDGE_FUNCTION_VERSION` | `info`, `1.0.0` | Optional |
+| `BACKUP_REMOTE`, `BACKUP_AGE_RECIPIENT` | from §8.7 | Without them there are no backups |
+| `BACKUP_S3_PROVIDER`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION` | from §8.7 | |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | from §8.7 | **Secret** |
+| `BACKUP_PING_URL` | from §8.7 | Optional, and the only thing that tells you when backups stop |
 
 In Coolify: mark every "Secret" variable with the **Is Secret** toggle so it's masked in logs.
 
 ### 8.4 Run Database Migrations
 
-Production migrations never run by themselves. Run them after every deploy that adds a file
-to `backend/migrations/`, before relying on the new code. The database has no public port,
-so connect through an SSH tunnel to the Postgres container's address:
+Every deploy runs them: the `migrate` service applies whatever is new in
+`backend/migrations/` and records it, and the new sidecar starts only if that worked. A
+migration that fails is rolled back and named in the log of `migrate`.
+
+Before you deploy a commit that adds a migration, take a backup by hand:
+
+```bash
+docker exec <backup container> bash backup.sh
+```
+
+To look at the ledger or the pending list, or to use `--baseline` on a database older than
+the ledger, run the same script yourself. The database has no public port, so connect
+through an SSH tunnel to the Postgres container's address:
 
 ```bash
 # on the server: docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <postgres container>
@@ -474,12 +504,10 @@ ssh -N -L 5433:<container address>:5432 <user>@<server> &
 export PGHOST=localhost PGPORT=5433 PGUSER=postgres PGDATABASE=lociate
 read -rs PGPASSWORD && export PGPASSWORD
 scripts/apply-migrations.sh --dry-run
-scripts/apply-migrations.sh
 scripts/apply-migrations.sh --status
 ```
 
-Take a backup before a migration on a database that holds real notes. Don't run the files
-with `psql` by hand, because the runner then has no record of them.
+Don't run the files with `psql` by hand, because the runner then has no record of them.
 
 ### 8.5 Create the Audio Storage Bucket
 
@@ -501,6 +529,84 @@ GET https://api.lociate.app/auth/v1/settings
 ```
 
 Should return JSON listing `apple` in `external` providers.
+
+### 8.7 Backups
+
+The database and every synced recording live on one server. The `backup` service makes one
+encrypted file a day with all of both and sends it to S3-compatible storage. The aim is to
+lose at most 24 hours of synced notes and to be running again within 4 hours.
+
+Set it up before the first real user:
+
+1. On your own computer, install [age](https://age-encryption.org) and run
+   `age-keygen -o lociate-backup-key.txt`. Put the file in your password manager and a copy
+   somewhere offline. **Without it no backup can be read, by anyone.** It never goes on the
+   server.
+2. Put the public key it prints, `age1...`, in `BACKUP_AGE_RECIPIENT`.
+3. Create a private bucket at a company other than the one hosting the server, with an
+   access key limited to that bucket. The key has to list, read, write and delete.
+4. Set the `BACKUP_S3_*` variables from the provider's S3 page, and
+   `BACKUP_REMOTE=offsite:<bucket>/lociate`. `BACKUP_S3_PROVIDER` is rclone's name for the
+   company, such as `Cloudflare` or `Wasabi`; `Other` works for the rest.
+5. Create a check at a service like Healthchecks.io with a period of one day, and put its
+   ping address in `BACKUP_PING_URL`. It alerts you when backups fail and when they stop.
+6. Redeploy. The first backup runs at once, and the `backup` container turns healthy.
+
+The container is unhealthy while backups are not configured or the newest is over 26 hours
+old. Everything from the last 7 days is kept, then one a week, and nothing for longer than
+28 days, because the privacy policy says that deleted data leaves the backups within 30.
+Don't turn on versioning or object lock in the bucket, which would break that promise.
+
+**Every three months, prove that a backup restores.** This restores the newest one into a
+scratch database on the server, compares the row count of every table and looks for each
+recording, then drops the scratch database. The key travels over SSH and is not stored:
+
+```bash
+ssh <user>@<server> docker exec -i <backup container> bash restore.sh --check < lociate-backup-key.txt
+```
+
+The last line has to be `ok: this backup can be restored`. Write down the date.
+
+### 8.8 Restore
+
+Use this when the data is lost or damaged. It also takes the server back to the time of the
+backup, so for one bad migration a new migration is the better fix. Notes synced after the
+backup stay on the phones that hold them, but the server no longer has them.
+
+If the server itself is gone, first deploy a new one as in §8.2 with the variables from your
+password manager, the same `JWT_SECRET` and `ANON_KEY` above all.
+
+1. Pick a backup by the time in its name. The newest one can be the new server's backup of
+   its own empty database:
+
+   ```bash
+   docker exec <backup container> sh -c 'rclone lsf "$BACKUP_REMOTE"'
+   ```
+
+2. Restore it next to the live database. This changes nothing that is in use, and stops if
+   any table comes back with a different number of rows:
+
+   ```bash
+   ssh <user>@<server> docker exec -i <backup container> bash restore.sh \
+     --db lociate_restored --storage-dir /var/lib/storage --name <backup> < lociate-backup-key.txt
+   ```
+
+3. Stop what uses the database, then swap the two:
+
+   ```bash
+   docker stop <auth> <rest> <storage> <edge-functions>
+   docker exec <postgres container> psql -U postgres -d postgres \
+     -c 'ALTER DATABASE lociate RENAME TO lociate_old' \
+     -c 'ALTER DATABASE lociate_restored RENAME TO lociate'
+   ```
+
+4. Redeploy in Coolify. `migrate` applies whatever is newer than the backup.
+5. Check `https://edge.lociate.app/api/health`, sign in on a phone, and play a synced
+   recording.
+6. Accounts deleted after the backup was made exist again. If `lociate_old` is readable,
+   the users missing from it are the ones to delete again.
+7. When everything is right, remove the old data with
+   `docker exec <postgres container> dropdb -U postgres lociate_old`.
 
 ---
 
@@ -554,7 +660,9 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 - [ ] `https://edge.lociate.app/api/health` returns 200
 - [ ] `scripts/apply-migrations.sh --status` lists every file in `backend/migrations/` as applied
 - [ ] Storage bucket `loci-audio` exists and is **private**
-- [ ] RLS enabled on every table (`SELECT tablename FROM pg_tables WHERE schemaname='public' AND rowsecurity=false;` returns empty)
+- [ ] RLS enabled on every table (`SELECT tablename FROM pg_tables WHERE schemaname='public' AND rowsecurity=false;` returns only `spatial_ref_sys`, which belongs to PostGIS)
+- [ ] A password reset requested in the app arrives by email, and its link opens the app on the new-password screen
+- [ ] The `backup` container is healthy, and `restore.sh --check` (§8.7) ended with `ok: this backup can be restored`
 
 ### iOS build
 - [ ] The **TestFlight** workflow is green for the newest master commit, and the build shows up in TestFlight

@@ -315,7 +315,7 @@ release at 100% cannot be halted this way, which is why production starts staged
 Code rolls back; the database does not. Migrations only go forward, so an old build must
 be able to run on the new schema. If a migration itself did the damage, write the next
 numbered migration to correct it. Restore a backup only for lost or corrupted data, since
-it also drops every note recorded after the backup.
+it also drops every note synced after the backup. `LAUNCH_RUNBOOK.md` §8.8 has the steps.
 
 ### 9.4 Web
 
@@ -333,6 +333,7 @@ the next push brings the problem back.
 | `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH` | before the server's CA or intermediate changes | See below |
 | `ASC_API_KEY`, `MATCH_GIT_BASIC_AUTHORIZATION` | yearly, or when someone leaves | Create the new one, update the secret, run TestFlight by hand, revoke the old one |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yearly | Add a key to the service account, update the secret, delete the old key |
+| Backup key (`BACKUP_AGE_RECIPIENT`) | if the private key is exposed | `age-keygen` for a new pair, set the public key, redeploy. Keep the old private key for 28 days; the older backups need it |
 | Upload keystore | only if exposed or lost | Play Console > App integrity > Request upload key reset |
 | `REVENUECAT_WEBHOOK_SECRET` (Coolify) | if exposed | Set the same value in Coolify and in the RevenueCat webhook, back to back. RevenueCat retries what failed in between |
 | `JWT_SECRET` (Coolify) | if exposed | Issue new `ANON_KEY` and `SERVICE_ROLE_KEY` with it. This signs everyone out **and** breaks every installed app until it updates, because the anon key is built in |

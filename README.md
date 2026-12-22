@@ -39,6 +39,7 @@ Loci/
 │   └── Utilities/            # Helpers, extensions, constants
 ├── android/                  # Android app
 ├── backend/
+│   ├── init/                 # Roles and schemas for a new database
 │   ├── migrations/           # PostgreSQL schema migrations
 │   ├── docker-compose.yml    # Local development
 │   └── docker-compose.prod.yml # Production, on Coolify
@@ -122,8 +123,15 @@ npm run build
 
 ### Backend
 
-Migrations are applied by a tracked runner that records each file's checksum, so a
-partial or double apply is detectable:
+Run the whole backend locally with Docker:
+
+```bash
+scripts/generate-backend-env.sh --local > backend/.env
+docker compose -f backend/docker-compose.yml up -d --build
+```
+
+Migrations run on every start, through a runner that records each file's checksum, so a
+partial or double apply is detectable. To run it by hand:
 
 ```bash
 PGHOST=... PGUSER=... PGDATABASE=... scripts/apply-migrations.sh --dry-run
@@ -132,10 +140,13 @@ PGHOST=... PGUSER=... PGDATABASE=... scripts/apply-migrations.sh --status
 ```
 
 The RLS isolation suite applies every migration to a scratch database and asserts
-that one household cannot reach another's data. It needs PostgreSQL with PostGIS:
+that one household cannot reach another's data. It also backs up and restores the result.
+It needs PostgreSQL with PostGIS, and `age`:
 
 ```bash
 PGHOST=... PGUSER=postgres bash scripts/run-backend-tests.sh
+python3 backend/tests/compose_test.py         # compose files, Kong config, runbook
+python3 backend/tests/stack/stack_test.py     # boots the production stack; needs Docker
 ```
 
 ### Workflows and docs
