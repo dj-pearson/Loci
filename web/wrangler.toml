@@ -1,0 +1,17 @@
+# Cloudflare Pages project for lociate.app, deployed through the Pages Git
+# integration (connect the repo, root directory "web").
+#
+#   Build command:  npm run build
+#   Node version:   22.23.4 or newer (NODE_VERSION)
+#
+# Build variables, set in the Pages dashboard for BOTH production and preview,
+# because Pages sets CF_PAGES=1 on previews too:
+#   APPLE_TEAM_ID            required
+#   ANDROID_SHA256_CERT_FP   required (Play App Signing certificate)
+#   PUBLIC_APP_STORE_ID      optional; the store button appears once it is set
+#   PUBLIC_PLAY_STORE_URL    optional; the Play button appears once it is set
+#
+# Do not set NODE_ENV=production there: npm ci would skip devDependencies.
+name = "lociate-web"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"

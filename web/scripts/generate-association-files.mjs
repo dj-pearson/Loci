@@ -30,9 +30,15 @@ const PATHS = ['/open/*', '/locus/*'];
 const isProduction =
   process.env.CF_PAGES === '1' || process.env.NODE_ENV === 'production';
 
-function required(name, placeholder) {
-  const value = process.env[name];
-  if (value && value.trim()) return value.trim();
+function required(name, placeholder, format, expected) {
+  const value = process.env[name]?.trim();
+  if (value) {
+    if (!format.test(value)) {
+      console.error(`[association] ${name} is malformed: expected ${expected}.`);
+      process.exit(1);
+    }
+    return value;
+  }
 
   if (isProduction) {
     console.error(
@@ -43,22 +49,29 @@ function required(name, placeholder) {
   }
 
   console.warn(
-    `[association] ${name} is not set — writing a development placeholder. ` +
+    `[association] ${name} is not set, writing a development placeholder. ` +
       `Deep links will NOT verify against this file.`
   );
   return placeholder;
 }
 
-const teamId = required('APPLE_TEAM_ID', 'DEVTEAMID0');
+const teamId = required(
+  'APPLE_TEAM_ID',
+  'DEVTEAMID0',
+  /^[A-Z0-9]{10}$/,
+  '10 uppercase letters and digits'
+);
 const fingerprint = required(
   'ANDROID_SHA256_CERT_FP',
   'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:' +
-    'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99'
+    'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+  /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/i,
+  '32 colon-separated hex pairs'
 );
 
 const aasa = {
   applinks: {
-    // `apps` must be present and empty — Apple's spec, not a placeholder.
+    // `apps` must be present and empty: Apple's spec, not a placeholder.
     apps: [],
     details: [
       {
@@ -78,7 +91,7 @@ const assetlinks = [
     target: {
       namespace: 'android_app',
       package_name: ANDROID_PACKAGE,
-      // Must be the Play App Signing certificate, not the local upload keystore —
+      // Must be the Play App Signing certificate, not the local upload keystore:
       // Play re-signs the bundle, so the upload fingerprint never matches in
       // production.
       sha256_cert_fingerprints: [fingerprint.toUpperCase()],
