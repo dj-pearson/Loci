@@ -1,17 +1,29 @@
 default_platform(:ios)
 
+APP_ID = "app.lociate.ios"
+# Every target that ships needs its own App ID, provisioning profile and entry in the
+# export options. Matchfile lists the same two identifiers.
+SHIPPED_TARGETS = {
+  "Lociate" => APP_ID,
+  "LociateWidget" => "app.lociate.ios.widget"
+}.freeze
+
 platform :ios do
-  desc "Sync certificates and profiles via match"
+  desc "Create or renew certificates and profiles (run by hand on a Mac)"
+  lane :create_certificates do
+    match(type: "appstore", readonly: false)
+  end
+
+  desc "Fetch certificates and profiles via match"
   lane :certificates do
     match(type: "appstore", readonly: true)
   end
 
-  desc "Build and run unit tests on simulator"
+  desc "Build and run unit tests on a simulator"
   lane :test do
     run_tests(
       project: "Lociate.xcodeproj",
       scheme: "Lociate",
-      devices: ["iPhone 15"],
       clean: true,
       code_coverage: true,
       output_directory: "./build/test_output",
@@ -19,59 +31,11 @@ platform :ios do
     )
   end
 
-  desc "Build and upload to TestFlight (beta)"
-  lane :beta do
-    app_store_connect_api_key(
-      key_id: ENV["APP_STORE_CONNECT_API_KEY_KEY_ID"],
-      issuer_id: ENV["APP_STORE_CONNECT_API_KEY_ISSUER_ID"],
-      key_content: ENV["APP_STORE_CONNECT_API_KEY_KEY"],
-      is_key_content_base64: true
-    )
-
-    # US-202: TestFlight builds are distributed through the App Store pipeline and
-    # receive *production* APNs tokens, so they need an appstore profile and the
-    # Release entitlements — a development profile cannot sign an app-store export.
-    match(type: "appstore", readonly: true)
-
-    build_number = ENV["CI_BUILD_NUMBER"] || Time.now.strftime("%Y%m%d%H%M")
-    increment_build_number(build_number: build_number)
-
-    build_app(
-      project: "Lociate.xcodeproj",
-      scheme: "Lociate",
-      configuration: "Release",
-      export_method: "app-store",
-      clean: true,
-      output_directory: "./build",
-      output_name: "Lociate.ipa"
-    )
-
-    upload_to_testflight(
-      skip_waiting_for_build_processing: true,
-      distribute_external: false
-    )
-  end
-
   desc "Build and upload to TestFlight"
-  lane :release do
-    app_store_connect_api_key(
-      key_id: ENV["APP_STORE_CONNECT_API_KEY_KEY_ID"],
-      issuer_id: ENV["APP_STORE_CONNECT_API_KEY_ISSUER_ID"],
-      key_content: ENV["APP_STORE_CONNECT_API_KEY_KEY"],
-      is_key_content_base64: true
-    )
-
-    match(type: "appstore", readonly: true)
-
-    build_app(
-      project: "Lociate.xcodeproj",
-      scheme: "Lociate",
-      configuration: "Release",
-      export_method: "app-store",
-      clean: true,
-      output_directory: "./build",
-      output_name: "Lociate.ipa"
-    )
+  desc "MARKETING_VERSION overrides the version in the Xcode project"
+  lane :beta do |options|
+    connect_to_app_store
+    archive(version: options[:version] || ENV["MARKETING_VERSION"])
 
     upload_to_testflight(
       skip_waiting_for_build_processing: true,
@@ -79,41 +43,130 @@ platform :ios do
     )
   end
 
-  desc "Build and submit to App Store for review"
+  desc "Build and submit to App Store review"
+  desc "Reads MARKETING_VERSION, WHATS_NEW and FIRST_RELEASE from the environment"
   lane :app_store_release do |options|
-    version = options[:version]
-    whats_new = options[:whats_new] || "Bug fixes and performance improvements."
+    version = options[:version] || ENV["MARKETING_VERSION"]
+    UI.user_error!("Set MARKETING_VERSION or pass version:1.2.3") if version.to_s.empty?
 
-    app_store_connect_api_key(
-      key_id: ENV["APP_STORE_CONNECT_API_KEY_KEY_ID"],
-      issuer_id: ENV["APP_STORE_CONNECT_API_KEY_ISSUER_ID"],
-      key_content: ENV["APP_STORE_CONNECT_API_KEY_KEY"],
-      is_key_content_base64: true
-    )
+    # From the environment first: a lane option on the command line goes through the
+    # shell, which mangles quotes, backticks and $ in ordinary release notes.
+    whats_new = ENV["WHATS_NEW"].to_s
+    whats_new = options[:whats_new].to_s if whats_new.empty?
+    whats_new = "Bug fixes and performance improvements." if whats_new.empty?
+    first_release = ENV["FIRST_RELEASE"] == "true"
 
-    match(type: "appstore", readonly: true)
+    connect_to_app_store
+    archive(version: version)
 
-    build_app(
-      project: "Lociate.xcodeproj",
-      scheme: "Lociate",
-      configuration: "Release",
-      export_method: "app-store",
-      clean: true,
-      output_directory: "./build",
-      output_name: "Lociate.ipa"
-    )
-
-    upload_to_app_store(
+    submission = {
+      app_version: version,
       skip_metadata: false,
       skip_screenshots: true,
       submit_for_review: true,
-      automatic_release: true,
+      # Approval parks the version. Someone presses Release in App Store Connect.
+      automatic_release: false,
+      # App Store Connect offers a phased release for updates only.
+      phased_release: !first_release,
       force: true,
-      release_notes: { "en-US" => whats_new },
       submission_information: {
         add_id_info_uses_idfa: false
       },
       precheck_include_in_app_purchases: false
+    }
+    submission[:release_notes] = { "en-US" => whats_new } unless first_release
+    upload_to_app_store(submission)
+  end
+
+  private_lane :connect_to_app_store do
+    app_store_connect_api_key(
+      key_id: ENV["APP_STORE_CONNECT_API_KEY_KEY_ID"],
+      issuer_id: ENV["APP_STORE_CONNECT_API_KEY_ISSUER_ID"],
+      key_content: ENV["APP_STORE_CONNECT_API_KEY_KEY"],
+      is_key_content_base64: true
     )
+  end
+
+  desc "Sign and archive the app and the widget with one version and build number"
+  private_lane :archive do |options|
+    # Edits to the generated project below must never reach a commit, and
+    # generate-xcodeproj.py --check would reject them anyway.
+    ensure_ci_or_confirmed
+    setup_ci
+
+    # US-202: TestFlight and App Store builds both use an appstore profile and receive
+    # production APNs tokens.
+    match(type: "appstore", readonly: true)
+    profiles = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
+
+    # Per target rather than as global build settings: Swift package targets reject a
+    # provisioning profile.
+    SHIPPED_TARGETS.each do |target, bundle_id|
+      update_code_signing_settings(
+        path: "Lociate.xcodeproj",
+        use_automatic_signing: false,
+        team_id: ENV["FASTLANE_TEAM_ID"],
+        targets: [target],
+        build_configurations: ["Release"],
+        code_sign_identity: "Apple Distribution",
+        profile_name: profiles.fetch(bundle_id)
+      )
+    end
+
+    # The only place a build number is decided. App Store Connect knows about every
+    # upload, whichever workflow made it.
+    build_number = latest_testflight_build_number(
+      app_identifier: APP_ID,
+      initial_build_number: 0
+    ).to_i + 1
+
+    # Settings on the command line win over the project for every target, so the app
+    # and its widget cannot disagree.
+    settings = ["CURRENT_PROJECT_VERSION=#{build_number}"]
+    settings << "MARKETING_VERSION=#{options[:version]}" unless options[:version].to_s.empty?
+
+    build_app(
+      project: "Lociate.xcodeproj",
+      scheme: "Lociate",
+      configuration: "Release",
+      clean: true,
+      xcargs: settings.join(" "),
+      output_directory: "./build",
+      output_name: "Lociate",
+      export_method: "app-store",
+      export_options: {
+        signingStyle: "manual",
+        teamID: ENV["FASTLANE_TEAM_ID"],
+        provisioningProfiles: profiles
+      }
+    )
+
+    verify_archive_versions
+  end
+
+  desc "Fail when the archived app and widget carry different versions"
+  private_lane :verify_archive_versions do
+    app = File.join(
+      lane_context[SharedValues::XCODEBUILD_ARCHIVE],
+      "Products", "Applications", "Lociate.app"
+    )
+    bundles = [app] + Dir[File.join(app, "PlugIns", "*.appex")]
+    UI.user_error!("The archive has no widget extension.") if bundles.length < 2
+
+    versions = bundles.map do |bundle|
+      plist = File.join(bundle, "Info.plist")
+      %w[CFBundleShortVersionString CFBundleVersion].map do |key|
+        get_info_plist_value(path: plist, key: key)
+      end
+    end
+    UI.user_error!("App and widget versions differ: #{versions.inspect}") if versions.uniq.length > 1
+    UI.success("Archived version #{versions.first.join(' build ')}")
+  end
+
+  private_lane :ensure_ci_or_confirmed do
+    next if is_ci
+    next if UI.confirm("This rewrites signing settings in Lociate.xcodeproj. Continue?")
+
+    UI.user_error!("Stopped. Run scripts/generate-xcodeproj.py to restore the project afterwards.")
   end
 end
