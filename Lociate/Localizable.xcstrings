@@ -1360,7 +1360,7 @@
     "This recording isn't on this iPhone.": {
       "extractionState": "manual"
     },
-    "This removes the recordings of all archived notes from this iPhone. Synced ones can be downloaded again, the others are gone for good. The text stays.": {
+    "This removes archived recordings from this iPhone. Only synced ones can be downloaded again.": {
       "extractionState": "manual"
     },
     "This will permanently delete all archived voice notes and their audio files. This cannot be undone.": {

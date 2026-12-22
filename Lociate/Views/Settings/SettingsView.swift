@@ -164,7 +164,7 @@ struct SettingsView: View {
                     showDeletedArchivedAlert = true
                 }
             } message: {
-                Text(String(localized: "This removes the recordings of all archived notes from this iPhone. Synced ones can be downloaded again, the others are gone for good. The text stays."))
+                Text(String(localized: "This removes archived recordings from this iPhone. Only synced ones can be downloaded again."))
             }
             .alert(
                 String(localized: "Archived Audio Deleted"),
