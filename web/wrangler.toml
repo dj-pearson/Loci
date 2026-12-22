@@ -15,7 +15,8 @@ pages_build_output_dir = "dist"
 NODE_VERSION = "24"
 # Required; the build stops while one is empty.
 APPLE_TEAM_ID = ""
-# The Play App Signing certificate, not the upload key: 32 hex pairs with colons.
+# The Play App Signing certificates, not the upload key: each 32 hex pairs with colons, and
+# commas between them. Play lists three for a new app.
 ANDROID_SHA256_CERT_FP = ""
 # Fill these in when the app is live in that store; its button appears with the next deploy.
 # The digits from the App Store address, without "id".

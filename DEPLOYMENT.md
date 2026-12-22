@@ -159,7 +159,7 @@ base64 < google-services.json | tr -d '\n' | gh secret set GOOGLE_SERVICES_JSON
 | Supabase | `ANON_KEY` in the Coolify environment | `SUPABASE_URL`, `SUPABASE_ANON_KEY` |
 | RevenueCat | Project > API keys: the public Apple key (`appl_`) and the public Google key (`goog_`) | `REVENUECAT_API_KEY`, `REVENUECAT_ANDROID_API_KEY` |
 | TelemetryDeck | App > Settings, the app ID | `TELEMETRYDECK_APP_ID` |
-| Google Maps | Cloud Console, restricted to `app.lociate.android` and the Play signing SHA-1, which Google shows with the first bundle | `MAPS_API_KEY` |
+| Google Maps | Cloud Console, restricted to `app.lociate.android` and every Play signing SHA-1, which Google shows with the first bundle | `MAPS_API_KEY` |
 | Sentry | Project > Client keys | `SENTRY_DSN` |
 
 These all end up inside the apps, where anyone can read them. Never put the Supabase
@@ -284,7 +284,7 @@ of them are public values.
 | Variable | Needed | Value |
 |---|---|---|
 | `APPLE_TEAM_ID` | yes | 10 characters, Membership details |
-| `ANDROID_SHA256_CERT_FP` | yes | The **Play App Signing** SHA-256 fingerprint |
+| `ANDROID_SHA256_CERT_FP` | yes | The **Play App Signing** SHA-256 fingerprints, all that Play lists (three for a new app), with commas between them |
 | `PUBLIC_APP_STORE_ID` | once the iPhone app is live | The digits in the App Store address |
 | `PUBLIC_PLAY_STORE_URL` | once the Android app is live | The full Play address |
 

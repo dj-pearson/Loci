@@ -32,10 +32,9 @@ Without one, Play Console doesn't let you create a paid product.
 3. With the bundle in place, open the **Play app signing** page: Protected with Play, Play Store
    distribution, Go to Play app signing. Under **App signing key**, not the upload key, Google
    lists three keys for a new app: one for Android 16 and lower, and two for Android 17 and
-   higher. Put the SHA-1 of each on the Google Maps key. The SHA-256 goes where DEPLOYMENT.md
-   asks for `ANDROID_SHA256_CERT_FP`, which so far takes one fingerprint: use the key for
-   Android 16 and lower. Links to a note open in the app on Android 17 only once
-   `assetlinks.json` lists the other two as well. See
+   higher. Put the SHA-1 of each on the Google Maps key. All three SHA-256 values go into
+   `ANDROID_SHA256_CERT_FP` (DEPLOYMENT.md, section 8), with commas between them. If one is
+   missing, links to a note don't open in the app on the phones that use that key. See
    [Google's page on it](https://support.google.com/googleplay/android-developer/answer/9842756).
 4. Add yourself as an internal tester, open the opt-in link on a phone and install the app
    from Play. Purchases and App Links work only in a copy that came from Play.

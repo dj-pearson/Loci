@@ -200,7 +200,8 @@ then, because `user_id` alone doesn't tell: a note recorded on this device by an
 that has since signed out also has another author. That one stays on the device whatever
 the current account's memberships are. It can be edited, archived and deleted there, but
 the current account never pushes or shares it, and the note's screen says why. Its changes
-go up when its author signs in on the device again, deletions included.
+go up when its author signs in on the device again, deletions included. Deleting the current
+account leaves it, with its recording, too.
 
 A row the device already has keeps its mark when a later pull updates it, so a note recorded
 here stays even while its author shares it with the current account's household. Received

@@ -88,7 +88,7 @@ weeks, and nothing you do later makes them faster.
    (`DEPLOYMENT.md` §3, §5, §6), with the `RUNNER_MACOS` variable. In the same sitting, the
    repository settings in [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on).
 7. The first Android bundle, which goes to Play by hand (Play guide, section 2). Google then
-   shows the signing fingerprint that the website and the Maps key need.
+   shows the signing fingerprints that the website and the Maps key need.
 8. The website (`DEPLOYMENT.md` §8). Its build stops without the Apple team ID and that
    fingerprint, and both stores ask for its privacy page.
 9. RevenueCat's own service account for Google Play, which can take 36 hours to work, and

@@ -9,7 +9,8 @@
  * in web/wrangler.toml.
  *
  *   APPLE_TEAM_ID          10-char Apple Developer Team ID (e.g. A1B2C3D4E5)
- *   ANDROID_SHA256_CERT_FP Play App Signing SHA-256 fingerprint, colon-separated
+ *   ANDROID_SHA256_CERT_FP Play App Signing SHA-256 fingerprints, each colon-separated,
+ *                          with commas between them. Play lists three for a new app.
  *
  * In production (CF_PAGES=1 or NODE_ENV=production) a missing value is a hard
  * error: shipping a placeholder is worse than failing the build, because broken
@@ -61,12 +62,12 @@ const teamId = required(
   /^[A-Z0-9]{10}$/,
   '10 uppercase letters and digits'
 );
-const fingerprint = required(
+const fingerprints = required(
   'ANDROID_SHA256_CERT_FP',
   'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:' +
     'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
-  /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/i,
-  '32 colon-separated hex pairs'
+  /^[0-9A-F]{2}(:[0-9A-F]{2}){31}(\s*,\s*[0-9A-F]{2}(:[0-9A-F]{2}){31})*$/i,
+  'fingerprints of 32 colon-separated hex pairs, with commas between them'
 );
 
 const aasa = {
@@ -94,7 +95,7 @@ const assetlinks = [
       // Must be the Play App Signing certificate, not the local upload keystore:
       // Play re-signs the bundle, so the upload fingerprint never matches in
       // production.
-      sha256_cert_fingerprints: [fingerprint.toUpperCase()],
+      sha256_cert_fingerprints: fingerprints.toUpperCase().split(/\s*,\s*/),
     },
   },
 ];

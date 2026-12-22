@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -59,4 +61,20 @@ test('the launch steps end with turning on the store links', () => {
     const text = read(`../${file}`);
     assert.ok(text.includes('PUBLIC_APP_STORE_ID') && text.includes('PUBLIC_PLAY_STORE_URL'), file);
   }
+});
+
+test('every signing key that Play lists ends up in assetlinks.json', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'lociate-association-'));
+  const script = join(folder, 'scripts', 'generate.mjs');
+  cpSync(new URL('scripts/generate-association-files.mjs', web), script);
+  const keys = ['0a', '1B', '2c'].map((pair) => Array(32).fill(pair).join(':'));
+  const run = (value: string) =>
+    spawnSync(process.execPath, [script], {
+      env: { PATH: process.env.PATH, CF_PAGES: '1', APPLE_TEAM_ID: 'A1B2C3D4E5', ANDROID_SHA256_CERT_FP: value },
+      encoding: 'utf8',
+    });
+  assert.equal(run(keys.join(', ')).status, 0);
+  const links = JSON.parse(readFileSync(join(folder, 'public', '.well-known', 'assetlinks.json'), 'utf8'));
+  assert.deepEqual(links[0].target.sha256_cert_fingerprints, keys.map((key) => key.toUpperCase()));
+  assert.equal(run(`${keys[0]},${keys[1].slice(3)}`).status, 1, 'a cut-off key stops the build');
 });

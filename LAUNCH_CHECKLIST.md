@@ -489,7 +489,8 @@ Branches → add a rule for `master`:
   - [ ] `Secret Scan`
   - [ ] `Lint & Static Analysis`, `Build & Test`, `Minified Release Bundle`,
         `Instrumented Smoke Tests` (Android)
-  - [ ] `SwiftLint`, `Build (iOS Simulator)`, `Unit Tests` (iOS)
+  - [ ] `SwiftLint`, `Build (iOS Simulator)`, `Unit Tests`,
+        `Interface checks and logic tests (Linux)` (iOS)
 - [ ] Require branches to be up to date before merging
 - [ ] Do not allow bypassing the above settings
 - [ ] Every other setting under "Repository settings" in [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on),
@@ -542,9 +543,9 @@ on Android. Both files are now generated at build time by
 - [ ] **⚠️** `APPLE_TEAM_ID` filled in under `[vars]` in `web/wrangler.toml`. While the
       file is there Pages takes no variables from the dashboard (the build fails
       without it in production, by design)
-- [ ] **⚠️** `ANDROID_SHA256_CERT_FP` in the same place, set to the **Play App Signing** SHA-256
-      fingerprint — not the local upload keystore, since Play re-signs the bundle
-      (Play Console → Setup → App signing)
+- [ ] **⚠️** `ANDROID_SHA256_CERT_FP` in the same place, set to every **Play App Signing** SHA-256
+      fingerprint that Play lists, with commas between them. Not the local upload keystore,
+      since Play re-signs the bundle (`android/PLAY_CONSOLE.md`, section 2)
 - [ ] Verify both files are served as `application/json` with no redirect:
       ```
       curl -sI https://lociate.app/.well-known/apple-app-site-association | grep -i content-type
