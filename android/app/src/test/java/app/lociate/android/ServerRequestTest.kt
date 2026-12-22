@@ -207,6 +207,19 @@ class ServerRequestTest {
         assertThat(failure.code).isEqualTo("reauth_required")
     }
 
+    @Test
+    fun aPhoneIsAddedToTheAccountAndTakenOffIt() = runBlocking {
+        status = HttpStatusCode.NoContent
+        answer = ""
+        profiles.registerPushToken("token")
+        assertThat(last().first.url.encodedPath).isEqualTo("/rest/v1/rpc/register_push_token")
+        assertThat(last().second).isEqualTo("""{"p_platform":"android","p_token":"token"}""")
+
+        profiles.unregisterPushToken("token")
+        assertThat(last().first.url.encodedPath).isEqualTo("/rest/v1/rpc/unregister_push_token")
+        assertThat(last().second).isEqualTo("""{"p_token":"token"}""")
+    }
+
     /** Without a session row level security changes nothing and reports success. */
     @Test
     fun aProfileChangeThatReachedNoRowIsAFailure() = runBlocking {

@@ -4,12 +4,15 @@ import app.lociate.android.data.local.entity.UserProfileEntity
 import app.lociate.android.data.remote.SupabaseClientProvider
 import app.lociate.android.domain.model.SubscriptionTier
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Serializable
 data class ProfileDto(
@@ -40,6 +43,12 @@ interface ProfileRemote {
 
     /** @param values column names and what to write to them. */
     suspend fun update(authId: String, values: JsonObject)
+
+    /** Sends the signed-in user's pushes to this phone too, and to nobody else's any more. */
+    suspend fun registerPushToken(token: String)
+
+    /** Stops the signed-in user's pushes to this phone. Their other phones keep theirs. */
+    suspend fun unregisterPushToken(token: String)
 }
 
 @Singleton
@@ -72,5 +81,26 @@ class SupabaseProfileRemote @Inject constructor(
         // Row level security hides the row from a request without a session, so nothing is
         // changed and nothing is reported.
         if (changed.isEmpty()) throw ApiException(ApiFailure.SESSION_ENDED)
+    }
+
+    override suspend fun registerPushToken(token: String) {
+        apiCall {
+            supabaseProvider.client.postgrest.rpc(
+                "register_push_token",
+                buildJsonObject {
+                    put("p_platform", "android")
+                    put("p_token", token)
+                }
+            )
+        }
+    }
+
+    override suspend fun unregisterPushToken(token: String) {
+        apiCall {
+            supabaseProvider.client.postgrest.rpc(
+                "unregister_push_token",
+                buildJsonObject { put("p_token", token) }
+            )
+        }
     }
 }

@@ -103,7 +103,15 @@ class HouseholdViewModel @Inject constructor(
     }
 
     fun createHousehold(name: String) = act {
-        households.create(InputSanitizer.sanitize(name, MAX_NAME_LENGTH).trim())
+        val cleaned = InputSanitizer.sanitize(name, MAX_NAME_LENGTH).trim()
+        try {
+            households.create(cleaned)
+        } catch (e: ApiException) {
+            val isPlanUnknown = HouseholdError.from(e) == HouseholdError.FAMILY_PLAN_NEEDED &&
+                entitlements.tier.value.hasFamilySharing
+            if (!isPlanUnknown || !entitlements.confirmRefusedPlan()) throw e
+            households.create(cleaned)
+        }
         done()
     }
 

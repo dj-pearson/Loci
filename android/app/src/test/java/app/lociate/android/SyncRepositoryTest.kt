@@ -13,6 +13,7 @@ import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.SyncProblem
 import com.google.common.truth.Truth.assertThat
+import io.mockk.coVerify
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -275,6 +276,16 @@ class SyncRepositoryTest {
         sync()
         // Only the first time, not at every later edit.
         assertThat(f.remote.announced).containsExactly(shared)
+    }
+
+    /** Paid for on this phone, but the server has not heard of it (US-241). */
+    @Test
+    fun aRefusedPlanIsLookedUpOnceAndTheNotesTriedAgain() {
+        repeat(2) { record() }
+        f.remote.refuse = { ApiFailure.TIER_LIMIT }
+        assertThat(sync().retryable).isTrue()
+        assertThat(f.sync.progress.value.problem).isEqualTo(SyncProblem.PLAN_PENDING)
+        coVerify(exactly = 1) { f.entitlements.confirmRefusedPlan() }
     }
 
     @Test

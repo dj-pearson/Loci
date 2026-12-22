@@ -78,7 +78,7 @@ class WidgetTest {
     @Test
     fun aChangeOfPlanRedrawsIt() = runTest(dispatcher) {
         val entitlements =
-            EntitlementRepository(FakeStore(), f.database.householdDao(), preferences, updater)
+            EntitlementRepository(FakeStore(), f.database.householdDao(), preferences, updater, mockk())
         entitlements.acceptServerTier("auth", SubscriptionTier.PREMIUM)
         coVerify(exactly = 1) { updater.requestUpdate() }
     }

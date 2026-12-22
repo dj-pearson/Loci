@@ -12,16 +12,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import timber.log.Timber
 
 /**
- * Keeps `users.fcm_token` on the account that is signed in on this phone (US-197, US-331).
+ * Sends the pushes of the account that is signed in on this phone here (US-197, US-331).
+ * The account's other phones are registered on their own and stay so.
  *
- * [reconcile] compares what the server should have with what it was last told, so it can be
- * repeated at any time. [PushTokenWorker] runs it once there is a connection.
+ * [reconcile] can be repeated at any time. [PushTokenWorker] runs it once there is a
+ * connection.
  */
 @Singleton
 class PushRegistrationService @Inject constructor(
@@ -32,6 +30,9 @@ class PushRegistrationService @Inject constructor(
     private val securePreferences: SecurePreferences
 ) {
     private val mutex = Mutex()
+
+    /** `<auth id> <token>`. Not stored: the server may have dropped it since the last start. */
+    private var registered: String? = null
 
     /** At app start, after a sign-in, and when Firebase has replaced the token. */
     fun requestReconcile() {
@@ -50,13 +51,13 @@ class PushRegistrationService @Inject constructor(
 
         val authId = session.authId() ?: return@withLock
         val token = tokens.current()
-        if (securePreferences.getString(KEY_REGISTERED) == "$authId $token") return@withLock
-        write(authId, token)
-        securePreferences.putString(KEY_REGISTERED, "$authId $token")
+        if (registered == "$authId $token") return@withLock
+        profiles.registerPushToken(token)
+        registered = "$authId $token"
     }
 
     /**
-     * Call while there is still a session: afterwards nobody may clear the column.
+     * Call while there is still a session: afterwards nobody may take the phone off the account.
      *
      * When that fails, the account would go on sending its household's notes to a phone it
      * has left, so the token itself is deleted as soon as there is a connection.
@@ -64,29 +65,24 @@ class PushRegistrationService @Inject constructor(
     suspend fun onSignOut() = mutex.withLock {
         if (!tokens.isAvailable) return@withLock
         val isCleared = try {
-            val authId = session.authId()
-            if (authId != null) write(authId, token = null)
-            authId != null
+            val hasSession = session.authId() != null
+            if (hasSession) profiles.unregisterPushToken(tokens.current())
+            hasSession
+        } catch (e: IOException) {
+            Timber.w("Push token not known: ${e.message}")
+            false
         } catch (e: ApiException) {
             Timber.w("Push token not cleared: ${e.message}")
             false
         }
-        securePreferences.remove(KEY_REGISTERED)
+        registered = null
         if (!isCleared) {
             securePreferences.putBoolean(KEY_IS_TOKEN_STALE, true)
             PushTokenWorker.enqueue(context)
         }
     }
 
-    private suspend fun write(authId: String, token: String?) = profiles.update(
-        authId,
-        JsonObject(mapOf("fcm_token" to (token?.let(::JsonPrimitive) ?: JsonNull)))
-    )
-
     companion object {
-        /** `<auth id> <token>`, as last written to the server. */
-        const val KEY_REGISTERED = "push_registered"
-
         /** Survives a restart: the sign-out may have been offline. */
         const val KEY_IS_TOKEN_STALE = "push_token_stale"
 

@@ -276,6 +276,8 @@ class SyncRepository @Inject constructor(
             // Every other note would fail in the same way.
             ApiFailure.OFFLINE, ApiFailure.SESSION_ENDED -> throw e
             ApiFailure.TIER_LIMIT -> if (pass.scope == SyncScope.EVERYTHING) {
+                // The retry goes through once the server knows about the plan.
+                if (pass.problem != SyncProblem.PLAN_PENDING) entitlements.confirmRefusedPlan()
                 pass.fail(SyncProblem.PLAN_PENDING, retry = true)
             } else {
                 save(pass) { it.copy(limited = it.limited + (note.id to note.updatedAt)) }

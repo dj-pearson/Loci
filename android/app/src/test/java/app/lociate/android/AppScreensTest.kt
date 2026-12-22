@@ -83,6 +83,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dagger.hilt.android.testing.UninstallModules
 import dagger.hilt.components.SingletonComponent
+import io.mockk.coEvery
 import io.mockk.mockk
 import java.io.File
 import javax.inject.Inject
@@ -93,6 +94,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -161,7 +163,7 @@ class AppScreensTest {
     val push: PushTokens = mockk(relaxed = true)
 
     @BindValue
-    val edge: EdgeApi = mockk(relaxed = true)
+    val edge: EdgeApi = mockk { coEvery { post(any(), any()) } returns JsonObject(emptyMap()) }
 
     @BindValue
     val store: Store = fakeStore

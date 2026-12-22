@@ -175,6 +175,19 @@ class FakeProfileRemote : ProfileRemote {
     var failure: ApiFailure? = null
     val updates = mutableListOf<Pair<String, JsonObject>>()
 
+    /** Every change to where pushes go: the token, and whether it was added. */
+    val pushTokens = mutableListOf<Pair<String, Boolean>>()
+
+    override suspend fun registerPushToken(token: String) {
+        failure?.let { throw ApiException(it) }
+        pushTokens += token to true
+    }
+
+    override suspend fun unregisterPushToken(token: String) {
+        failure?.let { throw ApiException(it) }
+        pushTokens += token to false
+    }
+
     override suspend fun fetch(authId: String): ProfileDto? {
         failure?.let { throw ApiException(it) }
         return profile

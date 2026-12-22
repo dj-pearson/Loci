@@ -44,7 +44,8 @@ class PaywallTest {
         store,
         mockk(relaxed = true) { coEvery { getUserProfile() } returns null },
         inMemoryPreferences(),
-        mockk(relaxed = true)
+        mockk(relaxed = true),
+        mockk()
     )
     private val month = BillingPeriod(1, PeriodUnit.MONTH)
     private val offers = listOf(

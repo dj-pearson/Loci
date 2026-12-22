@@ -15,8 +15,6 @@ import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -57,7 +55,7 @@ class PushRegistrationTest {
     fun tearDown() = f.close()
 
     private fun reconcile() = runBlocking { push.reconcile() }
-    private fun written() = f.profileRemote.updates.map { it.first to it.second["fcm_token"] }
+    private fun written() = f.profileRemote.pushTokens
     private fun jobs() = WorkManager.getInstance(f.context)
         .getWorkInfosForUniqueWork(PushTokenWorker.WORK_NAME).get()
 
@@ -69,7 +67,18 @@ class PushRegistrationTest {
         signedIn = AUTH
         reconcile()
         reconcile()
-        assertThat(written()).containsExactly(AUTH to JsonPrimitive("token-1"))
+        assertThat(written()).containsExactly("token-1" to true)
+    }
+
+    /** Another phone of the account may have pushed it out, or the server dropped it. */
+    @Test
+    fun everyAppStartRegistersAgain() {
+        signedIn = AUTH
+        reconcile()
+        val restarted =
+            PushRegistrationService(f.context, tokens, f.profileRemote, session, f.preferences)
+        runBlocking { restarted.reconcile() }
+        assertThat(written()).containsExactly("token-1" to true, "token-1" to true)
     }
 
     @Test
@@ -78,7 +87,7 @@ class PushRegistrationTest {
         reconcile()
         tokens.generation = 2
         reconcile()
-        assertThat(written().last()).isEqualTo(AUTH to JsonPrimitive("token-2"))
+        assertThat(written().last()).isEqualTo("token-2" to true)
     }
 
     @Test
@@ -86,11 +95,11 @@ class PushRegistrationTest {
         signedIn = AUTH
         reconcile()
         runBlocking { push.onSignOut() }
-        assertThat(written().last()).isEqualTo(AUTH to JsonNull)
+        assertThat(written().last()).isEqualTo("token-1" to false)
 
         signedIn = "auth-second"
         reconcile()
-        assertThat(written().last()).isEqualTo("auth-second" to JsonPrimitive("token-1"))
+        assertThat(written().last()).isEqualTo("token-1" to true)
     }
 
     /** The first account's row still names the old token, which therefore has to die. */
@@ -109,7 +118,7 @@ class PushRegistrationTest {
 
         signedIn = "auth-second"
         reconcile()
-        assertThat(written().last()).isEqualTo("auth-second" to JsonPrimitive("token-2"))
+        assertThat(written().last()).isEqualTo("token-2" to true)
         assertThat(tokens.generation).isEqualTo(2)
     }
 

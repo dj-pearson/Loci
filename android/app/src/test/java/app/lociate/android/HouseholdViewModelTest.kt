@@ -17,6 +17,7 @@ import app.lociate.android.ui.screen.household.HouseholdViewModel
 import app.lociate.android.ui.screen.household.shareInvite
 import app.lociate.android.ui.screen.household.text
 import com.google.common.truth.Truth.assertThat
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -160,6 +161,19 @@ class HouseholdViewModelTest {
         f.tier.value = SubscriptionTier.FREE
         model.createHousehold("Home")
         model.await { it.action.error == HouseholdError.FAMILY_PLAN_NEEDED }
+    }
+
+    @Test
+    fun aPlanTheServerMissedIsLookedUpAndTheHouseholdCreated() {
+        f.tier.value = SubscriptionTier.FAMILY
+        coEvery { f.entitlements.confirmRefusedPlan() } answers {
+            f.householdRemote.failure = null
+            true
+        }
+        val model = viewModel()
+        f.householdRemote.failure = refused("family_required")
+        model.createHousehold("Home")
+        model.await { it.action.isDone }
     }
 
     @Test

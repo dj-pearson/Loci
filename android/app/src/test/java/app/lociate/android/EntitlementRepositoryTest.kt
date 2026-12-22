@@ -7,7 +7,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lociate.android.data.local.LociateDatabase
 import app.lociate.android.data.local.entity.UserProfileEntity
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.ApiFailure
 import app.lociate.android.data.remote.api.AuthState
+import app.lociate.android.data.remote.api.EdgeApi
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.SubscriptionTier.FAMILY
 import app.lociate.android.domain.model.SubscriptionTier.FREE
@@ -22,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +47,16 @@ class EntitlementRepositoryTest {
     private val preferences = inMemoryPreferences()
     private val widget = mockk<WidgetUpdater>(relaxed = true)
     private val store = FakeStore()
+    private var serverPlan = "free"
+    private var questions = 0
+    private val edge = object : EdgeApi {
+        override suspend fun post(path: String, body: Map<String, String>): JsonObject {
+            assertThat(path).isEqualTo("api/subscription/refresh")
+            questions++
+            if (serverPlan.isEmpty()) throw ApiException(ApiFailure.OFFLINE)
+            return JsonObject(mapOf("tier" to JsonPrimitive(serverPlan)))
+        }
+    }
     private val auth = MutableStateFlow<AuthState>(AuthState.Loading)
     private val ana = AuthState.Authenticated("AUTH-ANA", "ana@b.co")
     private val ben = AuthState.Authenticated("auth-ben", "ben@b.co")
@@ -51,7 +66,7 @@ class EntitlementRepositoryTest {
 
     /** What a cold start creates. */
     private fun launchApp() =
-        EntitlementRepository(store, database.householdDao(), preferences, widget)
+        EntitlementRepository(store, database.householdDao(), preferences, widget, edge)
 
     private fun test(block: suspend TestScope.() -> Unit) =
         runTest(UnconfinedTestDispatcher()) { block() }
@@ -137,6 +152,41 @@ class EntitlementRepositoryTest {
 
         assertThat(repository.acceptServerTier("AUTH-ANA", FREE)).isEqualTo(PREMIUM)
         assertThat(repository.tier.value).isEqualTo(PREMIUM)
+    }
+
+    /** The purchase was made before signing in, so its receipt named no account. */
+    @Test
+    fun theServerIsAskedToLookAPlanUpUntilItKnowsIt() = test {
+        store.tiers["auth-ana"] = PREMIUM
+        serverPlan = ""
+        val repository = following()
+        auth.value = ana
+        assertThat(questions).isEqualTo(1)
+
+        serverPlan = "premium"
+        repository.refresh()
+        repository.refresh()
+        assertThat(questions).isEqualTo(2)
+
+        // It refused something the plan allows, so what it said before does not count.
+        assertThat(repository.confirmRefusedPlan()).isTrue()
+        assertThat(questions).isEqualTo(3)
+
+        store.tiers["auth-ana"] = FAMILY
+        assertThat(repository.restore()).isEqualTo(FAMILY)
+        assertThat(questions).isEqualTo(4)
+        assertThat(repository.confirmRefusedPlan()).isFalse()
+    }
+
+    @Test
+    fun thereIsNothingToLookUpWithoutAPlanOrAnAccount() = test {
+        store.tiers[null] = PREMIUM
+        val repository = following()
+        auth.value = AuthState.Unauthenticated
+        assertThat(repository.tier.value).isEqualTo(PREMIUM)
+        auth.value = ben
+        assertThat(repository.confirmRefusedPlan()).isFalse()
+        assertThat(questions).isEqualTo(0)
     }
 
     @Test

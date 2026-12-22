@@ -1,7 +1,9 @@
 package app.lociate.android.data.repository
 
 import app.lociate.android.data.local.dao.HouseholdDao
+import app.lociate.android.data.remote.api.ApiException
 import app.lociate.android.data.remote.api.AuthState
+import app.lociate.android.data.remote.api.EdgeApi
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.PurchaseOutcome
 import app.lociate.android.service.Store
@@ -19,6 +21,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import timber.log.Timber
 
 /**
@@ -33,7 +37,8 @@ class EntitlementRepository @Inject constructor(
     private val store: Store,
     private val householdDao: HouseholdDao,
     private val securePreferences: SecurePreferences,
-    private val widgetUpdater: WidgetUpdater
+    private val widgetUpdater: WidgetUpdater,
+    private val edgeApi: EdgeApi
 ) {
     private val _tier = MutableStateFlow(stored())
     val tier: StateFlow<SubscriptionTier> = _tier.asStateFlow()
@@ -63,7 +68,12 @@ class EntitlementRepository @Inject constructor(
      * Asks RevenueCat again, first making sure it acts for the signed-in account. Call it
      * when the app comes to the foreground, which also retries a failed attempt.
      */
-    suspend fun refresh() = mutex.withLock {
+    suspend fun refresh() {
+        askStore()
+        confirmPlan()
+    }
+
+    private suspend fun askStore() = mutex.withLock {
         if (!store.isConfigured) return@withLock
         try {
             when (val state = account) {
@@ -102,7 +112,40 @@ class EntitlementRepository @Inject constructor(
     suspend fun restore(): SubscriptionTier {
         val restored = store.restore()
         mutex.withLock { accept(restored) }
+        confirmPlan()
         return restored
+    }
+
+    /**
+     * Has the server look the plan up after it treated the account as having less.
+     *
+     * @return whether it has the plan now, so that what it refused is worth another try.
+     */
+    suspend fun confirmRefusedPlan(): Boolean = confirmPlan(isRefused = true)
+
+    /**
+     * Makes sure the server knows about the plan this phone has (US-241). Google tells it
+     * about a purchase, but not whose it was if it was made before signing in.
+     *
+     * Asks once for each account and plan, and again for as long as the server disagrees.
+     */
+    private suspend fun confirmPlan(isRefused: Boolean = false): Boolean {
+        val authId = (account as? AuthState.Authenticated)?.userId?.lowercase() ?: return false
+        val plan = _tier.value
+        if (!storeHasAnswered || plan == SubscriptionTier.FREE) return false
+        val key = "$authId ${plan.name}"
+        if (!isRefused && securePreferences.getString(KEY_CONFIRMED_PLAN) == key) return true
+
+        return try {
+            val answer = edgeApi.post("api/subscription/refresh")["tier"] as? JsonPrimitive
+            val isKnown = plan.name.equals(answer?.contentOrNull, ignoreCase = true)
+            if (isKnown) securePreferences.putString(KEY_CONFIRMED_PLAN, key)
+            isKnown
+        } catch (e: ApiException) {
+            // Asked again the next time the app comes to the foreground.
+            Timber.d("Plan not confirmed: ${e.message}")
+            false
+        }
     }
 
     /** One account's plan must not carry over to the next one on this phone. */
@@ -136,5 +179,8 @@ class EntitlementRepository @Inject constructor(
 
     companion object {
         const val KEY_TIER = "subscription_tier"
+
+        /** `<auth id> <plan>` that the server last agreed with. */
+        const val KEY_CONFIRMED_PLAN = "subscription_confirmed"
     }
 }
