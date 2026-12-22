@@ -232,7 +232,9 @@ services:
     networks:
       supabase:
         aliases: [lociate-kong]
+      # A value is needed: Coolify before 4.7.7 drops a network entry that has none.
       proxy:
+        priority: 0
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${PROXY_NETWORK:-coolify}"
@@ -347,7 +349,9 @@ services:
     networks:
       supabase:
         aliases: [lociate-edge-functions]
+      # A value is needed: Coolify before 4.7.7 drops a network entry that has none.
       proxy:
+        priority: 0
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${PROXY_NETWORK:-coolify}"

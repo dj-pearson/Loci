@@ -547,7 +547,8 @@ lets anyone register an address without confirming it.
    curl -sS -H "Authorization: Bearer <INTERNAL_JOB_TOKEN>" https://edge.lociate.app/api/health
    ```
 
-The defaults fit the proxy that Coolify installs: entry point `https`, network `coolify`. For
+The networks in the compose file were checked against the source of Coolify 4.0.0 to 4.7.13,
+not on a running Coolify. The defaults fit the proxy that Coolify installs: entry point `https`, network `coolify`. For
 another Traefik, set `TRAEFIK_ENTRYPOINT` and `PROXY_NETWORK`.
 
 **Option B — Coolify-native Supabase template:**

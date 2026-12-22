@@ -87,14 +87,21 @@ RESET ROLE;
 
 -- 2026-07-05 is a Sunday; Chicago is UTC-5 in July.
 CREATE TEMP TABLE digest_ids AS
-SELECT tests.make_user('Chi') AS chi, tests.make_user('Utc') AS utc, tests.make_user('Bad') AS bad,
-       tests.make_user('Off') AS opted_out, tests.make_user('Idle') AS idle,
-       tests.make_user('Bare') AS tokenless;
+SELECT tests.make_user('Chi', 'premium') AS chi, tests.make_user('Utc') AS utc,
+       tests.make_user('Bad', 'family') AS bad, tests.make_user('Off', 'premium') AS opted_out,
+       tests.make_user('Idle', 'premium') AS idle, tests.make_user('Bare', 'premium') AS tokenless,
+       tests.make_user('Lapsed') AS lapsed;
+-- Utc is on the free plan but belongs to a household, so their notes sync too.
+WITH h AS (INSERT INTO public.households (name, owner_id, invite_code)
+           SELECT 'Digest', bad, 'DIGEST' FROM digest_ids RETURNING id)
+INSERT INTO public.household_members (household_id, user_id, display_name, role)
+SELECT h.id, m.id, m.name, m.role FROM h, digest_ids d,
+    LATERAL (VALUES (d.bad, 'Bad', 'owner'), (d.utc, 'Utc', 'member')) m (id, name, role);
 GRANT SELECT ON digest_ids TO service_role;
 UPDATE public.users u SET apns_token = 'tok-' || u.id, timezone = v.tz, digest_enabled = v.enabled
 FROM digest_ids d, LATERAL (VALUES
     (d.chi, 'America/Chicago', true), (d.utc, NULL, true), (d.bad, 'Mars/Base', true),
-    (d.opted_out, NULL, false), (d.idle, NULL, true)) v (id, tz, enabled)
+    (d.opted_out, NULL, false), (d.idle, NULL, true), (d.lapsed, NULL, true)) v (id, tz, enabled)
 WHERE u.id = v.id;
 INSERT INTO public.loci (user_id, location, location_name, created_at, is_archived)
 SELECT v.id, 'SRID=4326;POINT(1 1)', v.place, v.at::timestamptz, v.archived
@@ -103,7 +110,7 @@ FROM digest_ids d, LATERAL (VALUES
     (d.chi, 'Park', '2026-07-03', false), (d.chi, 'Gym', '2026-06-01', true),
     (d.utc, NULL, '2026-07-01', false), (d.bad, NULL, '2026-07-01', false),
     (d.opted_out, NULL, '2026-07-01', false), (d.idle, NULL, '2026-05-01', false),
-    (d.tokenless, NULL, '2026-07-01', false)) v (id, place, at, archived);
+    (d.tokenless, NULL, '2026-07-01', false), (d.lapsed, NULL, '2026-07-01', false)) v (id, place, at, archived);
 
 SET ROLE service_role;
 DO $$
@@ -115,7 +122,7 @@ BEGIN
     PERFORM tests.assert_equals(
         (SELECT array_agg(user_id ORDER BY user_id) FROM public.weekly_digest_batch('2026-07-05 10:00Z')),
         (SELECT array_agg(x ORDER BY x) FROM unnest(ARRAY[d.utc, d.bad]) x),
-        'at 10:00 UTC: users without a usable zone; not the opted-out, idle or tokenless');
+        'at 10:00 UTC: users without a usable zone; not the opted-out, idle, tokenless or lapsed');
     PERFORM tests.assert_equals(
         (SELECT row(user_id, weekly_count, total_count, top_location)::text
          FROM public.weekly_digest_batch('2026-07-05 15:00Z')),

@@ -127,6 +127,14 @@ class ComposeTest(unittest.TestCase):
         network = json.loads(compose(PROD, self.env).stdout)["networks"]["proxy"]
         self.assertEqual((network["name"], network["external"]), ("coolify", True))
 
+    def test_no_network_entry_is_empty(self):
+        """Coolify before 4.7.7 drops an entry without a value, and the proxy loses the container."""
+        for block in re.findall(r"^    networks:\n((?:      .*\n)+)", PROD.read_text(), re.M):
+            lines = [line for line in block.splitlines() if not line.lstrip().startswith("#")]
+            for line, following in zip(lines, lines[1:] + [""]):
+                if re.fullmatch(r"      [\w-]+:\s*", line):
+                    self.assertTrue(following.startswith("        "), block)
+
     def test_containers_use_names_that_only_this_stack_has(self):
         """Coolify's network has a `redis` of its own, and Docker may resolve to that one."""
         for file, services in self.stacks.items():
