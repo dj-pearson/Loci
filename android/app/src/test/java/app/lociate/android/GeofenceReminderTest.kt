@@ -18,13 +18,18 @@ import app.lociate.android.data.local.converter.toEntity
 import app.lociate.android.data.local.dao.LocusDao
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.repository.LocusRepository
+import app.lociate.android.service.AlertPreferences
+import app.lociate.android.service.AlertSettings
 import app.lociate.android.service.GeofenceEventHandler
 import app.lociate.android.service.GeofenceReconciler
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.service.GeofenceRegistry
 import app.lociate.android.service.GeofenceService
 import app.lociate.android.service.GeofenceTarget
+import app.lociate.android.service.HeldAlertsWorker
 import app.lociate.android.service.LocationService
+import app.lociate.android.service.NoteActionReceiver
+import app.lociate.android.service.QuietHours
 import app.lociate.android.util.AppConstants
 import app.lociate.android.util.AppPermissions
 import app.lociate.android.util.DeepLinkValidator
@@ -34,11 +39,15 @@ import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.tasks.Tasks
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -65,10 +74,17 @@ class GeofenceReminderTest {
         every { removeGeofences(any<List<String>>()) } returns Tasks.forResult(null)
     }
     private val service = GeofenceService(context, client, AppPermissions(context), registry)
-    private val repository = mockk<LocusRepository>(relaxed = true)
+    private val repository = mockk<LocusRepository>(relaxed = true) {
+        every { observeIsSharedByOther(any()) } returns flowOf(false)
+    }
     private val widget = WidgetUpdater(context, preferences)
+
+    /** Quiet hours are off unless a test is about them, or the time of day would matter. */
+    private val alerts = AlertSettings(preferences).apply {
+        set(AlertPreferences(quietHours = QuietHours(isEnabled = false)))
+    }
     private val handler =
-        GeofenceEventHandler(context, repository, service, registry, widget)
+        GeofenceEventHandler(context, repository, service, registry, widget, alerts)
 
     @Before
     fun setUp() {
@@ -208,7 +224,8 @@ class GeofenceReminderTest {
                     dao,
                     service,
                     location,
-                    widget
+                    widget,
+                    alerts
                 )
             })
             .build()
@@ -290,6 +307,120 @@ class GeofenceReminderTest {
         handler.onError(1000)
         assertThat(registry.registered()).containsExactly(note.key, "")
         assertThat(reconcileJobs()).hasSize(1)
+    }
+
+    // --- US-335: what the user chose ---
+
+    /** A window of two hours around [NOW], whatever the time zone of this machine. */
+    private fun quietAround(now: Long): QuietHours {
+        val time = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+        val minute = time.hour * 60 + time.minute
+        return QuietHours(true, (minute + 1380) % 1440, (minute + 60) % 1440)
+    }
+
+    private fun heldJobs(): List<WorkInfo> = WorkManager.getInstance(context)
+        .getWorkInfosForUniqueWork(HeldAlertsWorker.WORK_NAME).get()
+        .filter { !it.state.isFinished }
+
+    @Test
+    fun turnedOffNothingRingsAndTheGeofencesGoAlsoAfterARestart() = runBlocking {
+        val note = note()
+        service.reconcile(listOf(note), 1.0, 1.0)
+        alerts.set(alerts.preferences.value.copy(isEnabled = false))
+        handler.onSettingsChanged()
+        assertThat(reconcileJobs()).hasSize(1)
+
+        handler.onEntered(listOf(note.key), NOW)
+        assertThat(notifications()).isEmpty()
+
+        val dao = mockk<LocusDao> {
+            coEvery { observeAllActiveOnce() } returns listOf(note.toEntity())
+        }
+        run(dao, attempt = 0)
+        assertThat(registry.registered()).isEmpty()
+
+        assertThat(AlertSettings(preferences).preferences.value.isEnabled).isFalse()
+    }
+
+    @Test
+    fun quietHoursHoldAReminderUntilTheyEnd() = runBlocking {
+        val note = note()
+        alerts.set(AlertPreferences(quietHours = quietAround(NOW)))
+        handler.onEntered(listOf(note.key), NOW)
+        assertThat(notifications()).isEmpty()
+        assertThat(heldJobs()).hasSize(1)
+
+        // Too early, so it goes on waiting.
+        handler.releaseHeld(NOW + 60_000)
+        assertThat(notifications()).isEmpty()
+        assertThat(heldJobs()).hasSize(1)
+
+        handler.releaseHeld(NOW + 2 * 60 * 60_000)
+        assertThat(notifications()).hasSize(1)
+        assertThat(registry.held()).isEmpty()
+        handler.releaseHeld(NOW + 3 * 60 * 60_000)
+        assertThat(notifications()).hasSize(1)
+    }
+
+    @Test
+    fun aHeldReminderIsDroppedWithItsNoteOrWithTheAlerts() = runBlocking {
+        val note = note()
+        alerts.set(AlertPreferences(quietHours = quietAround(NOW)))
+        handler.onEntered(listOf(note.key), NOW)
+        coEvery { repository.getById(note.key) } returns note.copy(isArchived = true)
+        handler.releaseHeld(NOW + 2 * 60 * 60_000)
+        assertThat(notifications()).isEmpty()
+
+        val other = note()
+        handler.onEntered(listOf(other.key), NOW)
+        alerts.set(alerts.preferences.value.copy(isEnabled = false))
+        handler.onSettingsChanged()
+        assertThat(registry.held()).isEmpty()
+    }
+
+    @Test
+    fun quietHoursMayCrossMidnight() {
+        fun at(time: String) = Instant.parse("2026-03-01T$time:00Z")
+        val night = QuietHours(true, 22 * 60, 7 * 60)
+        for ((time, isQuiet) in mapOf(
+            "21:59" to false,
+            "22:00" to true,
+            "23:59" to true,
+            "00:00" to true,
+            "06:59" to true,
+            "07:00" to false,
+            "12:00" to false
+        )) {
+            assertThat(night.contains(at(time), ZoneOffset.UTC)).isEqualTo(isQuiet)
+        }
+        assertThat(night.nextEnd(at("23:00"), ZoneOffset.UTC))
+            .isEqualTo(Instant.parse("2026-03-02T07:00:00Z"))
+        assertThat(night.nextEnd(at("03:00"), ZoneOffset.UTC)).isEqualTo(at("07:00"))
+
+        val siesta = QuietHours(true, 13 * 60, 15 * 60)
+        assertThat(siesta.contains(at("14:00"), ZoneOffset.UTC)).isTrue()
+        assertThat(siesta.contains(at("15:00"), ZoneOffset.UTC)).isFalse()
+        assertThat(siesta.copy(isEnabled = false).contains(at("14:00"), ZoneOffset.UTC)).isFalse()
+    }
+
+    @Test
+    fun theReminderOffersToArchiveOnlyOnesOwnNote(): Unit = runBlocking {
+        val mine = note()
+        handler.onEntered(listOf(mine.key), NOW)
+        val shown = notifications().single()
+        assertThat(shown.actions.map { it.title.toString() })
+            .containsExactly("View", "Archive").inOrder()
+        assertThat(shadowOf(shown.actions[1].actionIntent).savedIntent.component?.className)
+            .isEqualTo(NoteActionReceiver::class.java.name)
+        handler.archive(mine.key)
+        coVerify { repository.archive(mine.key) }
+        assertThat(notifications()).isEmpty()
+
+        val theirs = note()
+        every { repository.observeIsSharedByOther(theirs.key) } returns flowOf(true)
+        handler.onEntered(listOf(theirs.key), NOW)
+        assertThat(notifications().single().actions.map { it.title.toString() })
+            .containsExactly("View")
     }
 }
 

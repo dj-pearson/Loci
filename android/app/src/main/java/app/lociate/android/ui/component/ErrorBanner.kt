@@ -22,7 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.lociate.android.R
 
 @Composable
 fun ErrorBanner(
@@ -51,7 +53,7 @@ fun ErrorBanner(
             ) {
                 Icon(
                     Icons.Default.ErrorOutline,
-                    contentDescription = "Error",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onErrorContainer
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -65,7 +67,7 @@ fun ErrorBanner(
                     IconButton(onClick = onRetry) {
                         Icon(
                             Icons.Default.Refresh,
-                            contentDescription = "Retry",
+                            contentDescription = stringResource(R.string.try_again),
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
                     }

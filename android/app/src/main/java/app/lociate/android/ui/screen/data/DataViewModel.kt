@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -76,6 +77,10 @@ class DataViewModel @Inject constructor(
             progress = progress
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DataUiState())
+
+    /** What the recordings take up on this phone, in bytes; null until it has been counted. */
+    val recordingsSize: StateFlow<Long?> = flow<Long?> { emit(exporter.recordingsSize()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     fun export(destination: Uri) {
         if (progress.value.isExporting) return

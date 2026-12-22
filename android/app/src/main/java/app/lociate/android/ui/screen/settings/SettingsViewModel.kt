@@ -15,6 +15,8 @@ import app.lociate.android.data.remote.api.SyncProgress
 import app.lociate.android.data.remote.api.SyncRepository
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.service.AlertPreferences
+import app.lociate.android.service.AlertSettings
 import app.lociate.android.service.BiometricLockService
 import app.lociate.android.service.SyncScheduler
 import app.lociate.android.util.AppPermissions
@@ -45,7 +47,8 @@ class SettingsViewModel @Inject constructor(
     syncRepository: SyncRepository,
     private val syncScheduler: SyncScheduler,
     entitlements: EntitlementRepository,
-    private val appPermissions: AppPermissions
+    private val appPermissions: AppPermissions,
+    alertSettings: AlertSettings
 ) : ViewModel() {
 
     /** US-312: who is signed in, from the live auth state and the cached profile. */
@@ -129,10 +132,13 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private val _remindersOn = MutableStateFlow(appPermissions.canDeliverReminders)
+    private val _canRemind = MutableStateFlow(appPermissions.canDeliverReminders)
 
     /** US-314: true when every permission a proximity reminder needs is granted. */
-    val remindersOn: StateFlow<Boolean> = _remindersOn.asStateFlow()
+    val canRemind: StateFlow<Boolean> = _canRemind.asStateFlow()
+
+    /** US-335: whether the user wants them, and when. */
+    val alerts: StateFlow<AlertPreferences> = alertSettings.preferences
 
     data class SecurityState(
         /** False means a fingerprint, face or screen lock has to be set up first. */
@@ -159,7 +165,7 @@ class SettingsViewModel @Inject constructor(
     /** Re-reads what system settings can change while the app is backgrounded. */
     fun refresh() {
         _securityState.value = readSecurityState()
-        _remindersOn.value = appPermissions.canDeliverReminders
+        _canRemind.value = appPermissions.canDeliverReminders
     }
 
     private fun readSecurityState() = SecurityState(

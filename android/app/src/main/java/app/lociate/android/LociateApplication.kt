@@ -17,6 +17,7 @@ import app.lociate.android.service.SyncScheduler
 import app.lociate.android.service.SyncWorker
 import app.lociate.android.util.CrashReporting
 import app.lociate.android.util.SecurePreferences
+import app.lociate.android.widget.WidgetRefresher
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,9 @@ class LociateApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var geofenceRegistry: GeofenceRegistry
+
+    @Inject
+    lateinit var widgetRefresher: WidgetRefresher
 
     @Inject
     lateinit var recordingDraftStore: RecordingDraftStore
@@ -93,6 +97,9 @@ class LociateApplication : Application(), Configuration.Provider {
         // and does not say so, so every cold start registers them again.
         geofenceRegistry.assumeLost()
         GeofenceRegistrationWorker.enqueue(this)
+
+        // US-338: notes, the app lock and the position all change what the widget shows.
+        applicationScope.launch { widgetRefresher.run() }
 
         // US-318: a process that died while recording left a file nothing can play.
         applicationScope.launch { recordingDraftStore.deleteOrphans() }

@@ -46,9 +46,6 @@ class LocusRepositoryImpl @Inject constructor(
     override suspend fun getUnsynced(): List<Locus> =
         locusDao.getUnsynced().map { it.toDomain() }
 
-    override fun observeActiveCount(): Flow<Int> =
-        locusDao.observeActiveCount()
-
     override fun observeOwnActiveCount(): Flow<Int> =
         locusDao.observeOwnActiveCount()
 
@@ -77,6 +74,25 @@ class LocusRepositoryImpl @Inject constructor(
         )
         syncScheduler.requestSync()
     }
+
+    override suspend fun edit(
+        id: String,
+        category: LocusCategory,
+        transcription: String,
+        locationName: String?
+    ) {
+        if (locusDao.isSharedByOther(id)) return
+        locusDao.edit(
+            id,
+            category.name,
+            transcription.trim(),
+            locationName?.trim()?.ifEmpty { null }
+        )
+        syncScheduler.requestSync()
+    }
+
+    override fun observeArchived(): Flow<List<Locus>> =
+        locusDao.observeArchived().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun fillLocationName(id: String, name: String) {
         if (locusDao.isSharedByOther(id)) return
@@ -122,6 +138,9 @@ class LocusRepositoryImpl @Inject constructor(
 
     override fun observeIsSharedByOther(id: String): Flow<Boolean> =
         locusDao.observeIsSharedByOther(id)
+
+    override fun observeIdsSharedByOthers(): Flow<Set<String>> =
+        locusDao.observeIdsSharedByOthers().map { it.toSet() }
 
     override suspend fun setShared(id: String, householdId: String?) {
         val note = locusDao.getById(id)?.toDomain() ?: return

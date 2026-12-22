@@ -29,8 +29,8 @@
 | Keychain Services | EncryptedSharedPreferences (AES-256-GCM) | AndroidX Security library. Holds the Supabase session through `SecureSessionManager`. If the Keystore fails, the file is recreated once; after that, values stay in memory and are never written in the clear. |
 | AVFoundation (AVAudioRecorder/AVAudioPlayer) | MediaRecorder + MediaPlayer | Same M4A/AAC 64kbps mono format. Foreground service required for background recording. |
 | Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognizer only (Android 12+), so audio never leaves the phone. Without it the user types the transcript. |
-| MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Marker` for annotations, `CameraPositionState` for viewport. |
-| WidgetKit + AppIntents | Glance (Jetpack Compose widgets) | Future implementation. Glance uses Compose-like API for RemoteViews. |
+| MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Clustering` from maps-compose-utils, `CameraPositionState` for viewport. |
+| WidgetKit + AppIntents | Glance (Jetpack Compose widgets) | `NearbyLociWidget`, Premium only. `WidgetRefresher` redraws it when notes, the position or the app lock change. With the lock on it shows categories and distances, no text and no place names. |
 | RevenueCat SDK | Google Play Billing Library | RevenueCat optional for cross-platform receipt unification. |
 | supabase-swift | supabase-kt | Same Supabase backend, same API. Ktor engine for HTTP transport. |
 | Observation framework (`@Observable`) | StateFlow / SharedFlow | Kotlin coroutines and Flow replace Apple's Observation/Combine. ViewModels expose `StateFlow`. |
@@ -89,7 +89,7 @@ Android 8.0+ requires notification channels. Lociate defines three:
 
 Android supports **100 simultaneous geofences** per app (vs iOS's 20). One is reserved, so up to 99 notes are monitored and most users never need rotation. With more, the nearest 99 are chosen and the reserved geofence covers an area around the user; leaving it picks the nearest notes again.
 
-`GeofenceService.reconcile` compares the notes with `GeofenceRegistry`, which records what is registered because Play Services cannot list it. It then removes and adds only the difference. `LocusRepository` requests this after every save, archive and delete, and `GeofenceRegistrationWorker` retries it on failure. `GeofenceEventHandler` checks each note again before notifying: archived and deleted notes stay quiet, as do notes from the last 30 minutes and notes that rang in the last 4 hours.
+`GeofenceService.reconcile` compares the notes with `GeofenceRegistry`, which records what is registered because Play Services cannot list it. It then removes and adds only the difference. `LocusRepository` requests this after every save, archive and delete, and `GeofenceRegistrationWorker` retries it on failure. `GeofenceEventHandler` checks each note again before notifying: archived and deleted notes stay quiet, as do notes from the last 30 minutes and notes that rang in the last 4 hours. During quiet hours (`AlertSettings`) it holds the reminder, and `HeldAlertsWorker` delivers it when they end. With place alerts turned off no geofences are registered.
 
 ### Foreground Services
 
@@ -191,6 +191,7 @@ android/
         │   │   ├── record/                 # RecordingScreen, RecordingViewModel
         │   │   ├── detail/                 # LocusDetailScreen, LocusDetailViewModel
         │   │   ├── search/                 # SearchScreen
+        │   │   ├── archive/                # Archived notes, restore and delete
         │   │   ├── settings/               # SettingsScreen
         │   │   ├── auth/                   # Sign in, sign up, password reset
         │   │   ├── onboarding/             # OnboardingScreen (first launch only)

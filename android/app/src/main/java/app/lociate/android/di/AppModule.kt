@@ -12,6 +12,7 @@ import app.lociate.android.util.HapticManager
 import app.lociate.android.util.LoginAttemptTracker
 import app.lociate.android.util.NetworkMonitor
 import app.lociate.android.util.SecurePreferences
+import app.lociate.android.widget.WidgetUpdater
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.GeofencingClient
 import com.google.android.gms.location.LocationServices
@@ -40,8 +41,10 @@ object AppModule {
     @Singleton
     fun provideLocationService(
         @ApplicationContext context: Context,
-        fusedLocationClient: FusedLocationProviderClient
-    ): LocationService = LocationService(context, fusedLocationClient)
+        fusedLocationClient: FusedLocationProviderClient,
+        widgetUpdater: WidgetUpdater
+    ): LocationService =
+        LocationService(context, fusedLocationClient, onFix = widgetUpdater::recordLocation)
 
     @Provides
     @Singleton
@@ -51,9 +54,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAudioPlayerService(
-        @ApplicationContext context: Context
-    ): AudioPlayerService = AudioPlayerService(context)
+    fun provideAudioPlayerService(): AudioPlayerService = AudioPlayerService()
 
     @Provides
     @Singleton

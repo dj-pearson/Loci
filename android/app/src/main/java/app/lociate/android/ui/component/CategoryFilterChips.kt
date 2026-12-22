@@ -12,7 +12,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.lociate.android.R
 import app.lociate.android.domain.model.LocusCategory
 
 @Composable
@@ -30,7 +32,7 @@ fun CategoryFilterChips(
         FilterChip(
             selected = selectedCategory == null,
             onClick = { onCategorySelected(null) },
-            label = { Text("All") }
+            label = { Text(stringResource(R.string.filter_all)) }
         )
 
         LocusCategory.entries.forEach { category ->

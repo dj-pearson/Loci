@@ -189,7 +189,7 @@ class LociateDatabaseMigrationTest {
             assertThat(dao.observeAllActive().first()).isEmpty()
             assertThat(dao.getNearby(1.0, 1.0)).isEmpty()
             assertThat(dao.getById("gone")).isNull()
-            assertThat(dao.observeActiveCount().first()).isEqualTo(0)
+            assertThat(dao.observeOwnActiveCount().first()).isEqualTo(0)
             assertThat(dao.getByIdIncludingDeleted("gone")).isNotNull()
             assertThat(dao.getUnsynced()).hasSize(1)
         } finally {

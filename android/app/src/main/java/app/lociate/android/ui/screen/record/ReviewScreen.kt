@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import app.lociate.android.R
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.ui.component.CategorySelector
+import app.lociate.android.util.formatDuration
 
 /** Everything about to be saved, shown before it is (US-321). */
 @Composable

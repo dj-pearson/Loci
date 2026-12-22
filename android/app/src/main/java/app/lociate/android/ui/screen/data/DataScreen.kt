@@ -1,6 +1,7 @@
 package app.lociate.android.ui.screen.data
 
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,6 +50,16 @@ fun DataScreen(
     }
 
     AuthScaffold(title = stringResource(R.string.data_title), onBack = onBack) {
+        val size by viewModel.recordingsSize.collectAsState()
+        size?.let {
+            Text(
+                text = stringResource(
+                    R.string.storage_used,
+                    Formatter.formatShortFileSize(LocalContext.current, it)
+                ),
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
         ExportSection(state.progress, onExport = viewModel::export)
         if (state.email != null) {
             HorizontalDivider()

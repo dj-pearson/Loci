@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -33,6 +36,7 @@ import androidx.glance.text.TextStyle
 import app.lociate.android.R
 import app.lociate.android.ui.MainActivity
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 /**
@@ -45,20 +49,18 @@ import timber.log.Timber
 class NearbyLociWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = try {
-            EntryPointAccessors
-                .fromApplication(context, WidgetEntryPoint::class.java)
-                .widgetDataSource()
-                .load()
-        } catch (e: Exception) {
-            // A failed load must render an empty widget, never crash the launcher.
-            // Defaulting to isPremium=true avoids falsely telling a paying user to
-            // upgrade because the database was momentarily unreadable.
-            Timber.e(e, "Widget data load failed")
-            WidgetSnapshot(isPremium = true, loci = emptyList())
-        }
+        val dependencies = EntryPointAccessors
+            .fromApplication(context, WidgetEntryPoint::class.java)
+        val source = dependencies.widgetDataSource()
+        val version = dependencies.widgetUpdater().version
+        val loadedVersion = version.value
+        val loaded = source.loadOrEmpty()
 
         provideContent {
+            val current by version.collectAsState()
+            val snapshot by produceState(loaded, current) {
+                if (current != loadedVersion) value = source.loadOrEmpty()
+            }
             GlanceTheme {
                 when {
                     !snapshot.isPremium -> LockedState()
@@ -67,6 +69,18 @@ class NearbyLociWidget : GlanceAppWidget() {
                 }
             }
         }
+    }
+
+    private suspend fun WidgetDataSource.loadOrEmpty(): WidgetSnapshot = try {
+        load()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // A failed load must render an empty widget, never crash the launcher.
+        // Defaulting to isPremium=true avoids falsely telling a paying user to
+        // upgrade because the database was momentarily unreadable.
+        Timber.e(e, "Widget data load failed")
+        WidgetSnapshot(isPremium = true, loci = emptyList())
     }
 
     @Composable
@@ -107,14 +121,16 @@ class NearbyLociWidget : GlanceAppWidget() {
                                 color = GlanceTheme.colors.onSurface
                             )
                         )
-                        Text(
-                            text = locus.transcription,
-                            maxLines = 1,
-                            style = TextStyle(
-                                fontSize = 11.sp,
-                                color = GlanceTheme.colors.onSurfaceVariant
+                        if (locus.transcription.isNotBlank()) {
+                            Text(
+                                text = locus.transcription,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    color = GlanceTheme.colors.onSurfaceVariant
+                                )
                             )
-                        )
+                        }
                     }
                     Text(
                         text = locus.formattedDistance,

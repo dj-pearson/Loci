@@ -10,6 +10,7 @@ import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lociate.android.service.LocationService
+import app.lociate.android.widget.WidgetUpdater
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -58,6 +59,23 @@ class LocationServiceTest {
     private fun current(cached: Location?, timeoutMs: Long = 200) = runBlocking {
         every { client.lastLocation } returns Tasks.forResult(cached)
         service.currentLocation(timeoutMs)
+    }
+
+    /** US-338: the widget measures from wherever the app last saw the user. */
+    @Test
+    fun everyFixMovesTheWidget() = runBlocking {
+        val widget = WidgetUpdater(app, inMemoryPreferences())
+        val service = LocationService(app, client, onFix = widget::recordLocation)
+        val known = fix(ageSeconds = 5).apply {
+            latitude = 1.0
+            longitude = 2.0
+        }
+        every { client.lastLocation } returns Tasks.forResult(known)
+        service.currentLocation()
+        assertThat(widget.lastRecordedLocation()).isEqualTo(1.0 to 2.0)
+        known.latitude = 3.0
+        service.lastKnownLocation()
+        assertThat(widget.lastRecordedLocation()).isEqualTo(3.0 to 2.0)
     }
 
     @Test

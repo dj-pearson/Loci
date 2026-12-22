@@ -37,6 +37,16 @@ class GeofenceRegistry @Inject constructor(private val securePreferences: Secure
         write(KEY_NOTIFIED, read<Long>(KEY_NOTIFIED) - ids.toSet())
     }
 
+    /** Notes the user came back to during quiet hours, with the time of the visit. */
+    @Synchronized
+    fun held(): Map<String, Long> = read(KEY_HELD)
+
+    @Synchronized
+    fun hold(id: String, now: Long) = write(KEY_HELD, held() + (id to now))
+
+    @Synchronized
+    fun release(ids: Collection<String>) = write(KEY_HELD, held() - ids.toSet())
+
     /**
      * Android may have dropped every registration (a reboot, a force stop, location turned
      * off). The next reconcile registers them all again.
@@ -66,5 +76,6 @@ class GeofenceRegistry @Inject constructor(private val securePreferences: Secure
     private companion object {
         const val KEY_REGISTERED = "geofences_registered"
         const val KEY_NOTIFIED = "geofences_notified"
+        const val KEY_HELD = "geofences_held"
     }
 }

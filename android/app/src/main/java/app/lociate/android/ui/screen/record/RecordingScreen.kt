@@ -51,6 +51,7 @@ import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openAppSettings
 import app.lociate.android.util.AppConstants
 import app.lociate.android.util.AppPermissions
+import app.lociate.android.util.formatDuration
 
 /**
  * Records a note, then reviews it on the same screen.
@@ -384,6 +385,3 @@ private fun NoticeText(notice: RecordingNotice, modifier: Modifier = Modifier) {
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }
     )
 }
-
-/** 65 becomes "1:05". */
-internal fun formatDuration(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)

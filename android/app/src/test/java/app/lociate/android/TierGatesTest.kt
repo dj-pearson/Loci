@@ -2,6 +2,7 @@ package app.lociate.android
 
 import android.app.Application
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,6 +14,7 @@ import app.lociate.android.data.repository.LocusRepositoryImpl
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.AICategoryService
+import app.lociate.android.ui.screen.search.SearchState
 import app.lociate.android.ui.screen.search.SearchViewModel
 import app.lociate.android.widget.WidgetDataSource
 import com.google.common.truth.Truth.assertThat
@@ -89,14 +91,15 @@ class TierGatesTest {
     @Test
     fun search() = runTest(dispatcher) {
         database.locusDao().insert(note)
-        val viewModel = SearchViewModel(loci, entitlements)
-        backgroundScope.launch { viewModel.results.collect {} }
+        val viewModel = SearchViewModel(SavedStateHandle(), loci, entitlements)
+        backgroundScope.launch { viewModel.state.collect {} }
         viewModel.search("third pot")
         for ((plan, allowed) in paid) {
             tier.value = plan
             advanceTimeBy(1_000)
             assertThat(viewModel.canSearch.value).isEqualTo(allowed)
-            assertThat(viewModel.results.value.size).isEqualTo(if (allowed) 1 else 0)
+            val results = (viewModel.state.value as? SearchState.Results)?.notes.orEmpty()
+            assertThat(results.size).isEqualTo(if (allowed) 1 else 0)
         }
     }
 

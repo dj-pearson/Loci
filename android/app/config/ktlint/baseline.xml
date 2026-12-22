@@ -13,30 +13,9 @@
         <error line="24" column="1" source="standard:no-unused-imports" />
         <error line="33" column="1" source="standard:no-unused-imports" />
     </file>
-    <file name="src/main/java/app/lociate/android/ui/component/LociateMapView.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
     <file name="src/main/java/app/lociate/android/ui/component/SkeletonView.kt">
         <error line="18" column="1" source="standard:no-unused-imports" />
         <error line="20" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/map/ListScreen.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="21" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/map/MapScreen.kt">
-        <error line="16" column="1" source="standard:no-unused-imports" />
-        <error line="24" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/map/MapViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/search/SearchScreen.kt">
-        <error line="18" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/search/SearchViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="28" column="17" source="standard:backing-property-naming" />
     </file>
     <file name="src/main/java/app/lociate/android/ui/screen/settings/SecurityAuditLogViewModel.kt">
         <error line="3" column="1" source="standard:import-ordering" />
@@ -66,9 +45,6 @@
         <error line="43" column="1" source="standard:indent" />
     </file>
     <file name="src/main/java/app/lociate/android/widget/NearbyLociWidget.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/widget/WidgetUpdater.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/test/java/app/lociate/android/DeepLinkValidatorTest.kt">

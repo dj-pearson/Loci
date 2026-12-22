@@ -17,6 +17,7 @@ import app.lociate.android.data.repository.AccountRepository
 import app.lociate.android.data.repository.DataExporter
 import app.lociate.android.data.repository.ExportedNotes
 import app.lociate.android.data.repository.LocalDataEraser
+import app.lociate.android.service.AlertSettings
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.ui.screen.data.DataProgress
 import app.lociate.android.ui.screen.data.DataViewModel
@@ -71,7 +72,13 @@ class AccountDataTest {
         }
     }
     private val eraser = LocalDataEraser(
-        f.context, f.database, f.geofences, f.sync, f.preferences, mockk(relaxed = true)
+        f.context,
+        f.database,
+        f.geofences,
+        f.sync,
+        f.preferences,
+        mockk(relaxed = true),
+        AlertSettings(f.preferences)
     )
     private val exporter = DataExporter(f.context, f.loci)
     private val recording = File(AudioRecorderService.audioDirectory(f.context), "a.m4a")

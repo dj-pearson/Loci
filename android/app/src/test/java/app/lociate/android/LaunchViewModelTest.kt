@@ -13,6 +13,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.data.remote.api.AuthFailure
 import app.lociate.android.data.remote.api.EmailLink
 import app.lociate.android.data.remote.api.EmailLinkResult
+import app.lociate.android.service.AlertSettings
 import app.lociate.android.ui.LaunchViewModel
 import app.lociate.android.ui.navigation.Screen
 import app.lociate.android.ui.screen.reminders.ReminderStep
@@ -113,7 +114,12 @@ class LaunchViewModelTest {
 
     @Test
     fun grantingBackgroundLocationRegistersGeofences() {
-        val viewModel = RemindersViewModel(AppPermissions(context), context)
+        val viewModel = RemindersViewModel(
+            AppPermissions(context),
+            AlertSettings(inMemoryPreferences()),
+            mockk(relaxed = true),
+            context
+        )
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         viewModel.refresh()
         assertThat(viewModel.state.value.nextStep).isEqualTo(ReminderStep.BACKGROUND)

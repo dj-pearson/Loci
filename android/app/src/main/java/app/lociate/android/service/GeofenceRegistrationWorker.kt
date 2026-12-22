@@ -29,16 +29,21 @@ class GeofenceRegistrationWorker @AssistedInject constructor(
     private val geofenceService: GeofenceService,
     private val locationService: LocationService,
     private val widgetUpdater: WidgetUpdater,
+    private val alertSettings: AlertSettings,
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
         return try {
             // An empty list is not a reason to stop early: the last note's geofence still
             // has to go.
-            val loci = locusDao.observeAllActiveOnce().map { it.toDomain() }
+            val loci = if (alertSettings.preferences.value.isEnabled) {
+                locusDao.observeAllActiveOnce().map { it.toDomain() }
+            } else {
+                emptyList()
+            }
 
+            // Records the position as well.
             locationService.lastKnownLocation()
-                ?.let { widgetUpdater.recordLocation(it.latitude, it.longitude) }
             val from = widgetUpdater.lastRecordedLocation()
 
             geofenceService.reconcile(loci, from?.first, from?.second)

@@ -137,6 +137,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- The Archive button on a place reminder -->
+        <receiver
+            android:name=".service.NoteActionReceiver"
+            android:exported="false" />
+
         <!-- US-197: Firebase Cloud Messaging receiver. Android previously had no
              push transport at all, so household shares and the weekly digest
              reached iOS devices only. -->

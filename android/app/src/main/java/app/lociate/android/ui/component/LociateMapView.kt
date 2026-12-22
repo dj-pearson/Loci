@@ -1,107 +1,129 @@
 package app.lociate.android.ui.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
-import com.google.android.gms.maps.model.CameraPosition
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.lociate.android.R
+import app.lociate.android.ui.screen.map.ListedNote
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
+import com.google.maps.android.clustering.ClusterItem
+import com.google.maps.android.compose.CameraPositionState
+import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
-import com.google.maps.android.compose.rememberCameraPositionState
-import app.lociate.android.domain.model.Locus
-import app.lociate.android.domain.model.LocusCategory
+import com.google.maps.android.compose.MapsComposeExperimentalApi
+import com.google.maps.android.compose.clustering.Clustering
 
-/**
- * Premium styled map (US-167).
- *
- * Each marker is tinted with a category-specific hue using
- * [BitmapDescriptorFactory.defaultMarker] so Lociate notes are visually
- * distinguishable at a glance without shipping custom raster assets.
- *
- * POI clutter is suppressed and indoor mode is disabled to keep the map
- * focused on the user's saved loci.
- */
+/** The notes on a map, grouped where they would overlap (US-336). */
+@OptIn(MapsComposeExperimentalApi::class)
 @Composable
 fun LociateMapView(
-    loci: List<Locus>,
-    onLocusClick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    selectedLocusId: String? = null
+    notes: List<ListedNote>,
+    camera: CameraPositionState,
+    /** Only with the location permission: the map throws without it. */
+    showsUser: Boolean,
+    mapType: MapType,
+    onNoteClick: (String) -> Unit,
+    onClusterClick: (List<ListedNote>) -> Unit,
+    onMapLoaded: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val defaultPosition = if (loci.isNotEmpty()) {
-        LatLng(loci.first().latitude, loci.first().longitude)
-    } else {
-        LatLng(37.7749, -122.4194) // San Francisco default
-    }
-
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(defaultPosition, 14f)
-    }
-
-    val mapProperties = remember {
-        MapProperties(
-            mapType = MapType.NORMAL,
-            isBuildingEnabled = true,
-            isIndoorEnabled = false,
-            isTrafficEnabled = false
-        )
-    }
-
-    val uiSettings = remember {
+    val settings = remember {
         MapUiSettings(
             compassEnabled = true,
+            // The screen has its own, which also asks for the permission.
             myLocationButtonEnabled = false,
             mapToolbarEnabled = false,
-            zoomControlsEnabled = false,
-            rotationGesturesEnabled = true,
-            tiltGesturesEnabled = true
+            zoomControlsEnabled = false
         )
     }
+    val sharedBy = stringResource(R.string.note_shared_by)
+    val markers = remember(notes, sharedBy) { notes.map { NoteMarker(it, sharedBy) } }
 
     GoogleMap(
         modifier = modifier,
-        cameraPositionState = cameraPositionState,
-        properties = mapProperties,
-        uiSettings = uiSettings
+        cameraPositionState = camera,
+        properties = MapProperties(
+            mapType = mapType,
+            isIndoorEnabled = false,
+            isMyLocationEnabled = showsUser
+        ),
+        uiSettings = settings,
+        mapColorScheme = ComposeMapColorScheme.FOLLOW_SYSTEM,
+        onMapLoaded = onMapLoaded
     ) {
-        loci.forEach { locus ->
-            val isSelected = locus.id.toString() == selectedLocusId
-            Marker(
-                state = MarkerState(
-                    position = LatLng(locus.latitude, locus.longitude)
-                ),
-                title = locus.locationName ?: locus.category.displayName,
-                snippet = locus.transcription.take(50),
-                icon = BitmapDescriptorFactory.defaultMarker(locus.category.markerHue()),
-                zIndex = if (isSelected) 10f else 1f,
-                onClick = {
-                    onLocusClick(locus.id.toString())
-                    true
+        Clustering(
+            items = markers,
+            onClusterClick = { cluster ->
+                onClusterClick(cluster.items.map { it.item })
+                true
+            },
+            onClusterItemClick = {
+                onNoteClick(it.item.id)
+                true
+            },
+            clusterContent = { ClusterBadge(it.size) },
+            clusterItemContent = { marker ->
+                Surface(
+                    shape = CircleShape,
+                    border = BorderStroke(2.dp, Color.White),
+                    shadowElevation = 2.dp
+                ) {
+                    CategoryBadge(marker.item.note.category, size = 40.dp, shape = CircleShape)
                 }
-            )
+            }
+        )
+    }
+}
+
+@Composable
+private fun ClusterBadge(count: Int) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        border = BorderStroke(2.dp, Color.White),
+        shadowElevation = 2.dp,
+        modifier = Modifier.size(48.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(text = count.toString(), style = MaterialTheme.typography.titleMedium)
         }
     }
 }
 
-/**
- * Maps each category to an approximate hue on Google Maps' default marker
- * hue scale (0–360). Values are hand-picked to match the Compose Color
- * tokens in [LocusCategory] so the map matches the rest of the app.
- */
-private fun LocusCategory.markerHue(): Float = when (this) {
-    LocusCategory.GENERAL -> BitmapDescriptorFactory.HUE_BLUE       // 240
-    LocusCategory.FOOD -> BitmapDescriptorFactory.HUE_RED           // 0
-    LocusCategory.SHOPPING -> BitmapDescriptorFactory.HUE_VIOLET    // 270
-    LocusCategory.PARKING -> BitmapDescriptorFactory.HUE_AZURE      // 210
-    LocusCategory.HEALTH -> BitmapDescriptorFactory.HUE_GREEN       // 120
-    LocusCategory.TRAVEL -> BitmapDescriptorFactory.HUE_ORANGE      // 30
-    LocusCategory.TIP -> BitmapDescriptorFactory.HUE_YELLOW         // 60
-    LocusCategory.WARNING -> BitmapDescriptorFactory.HUE_ORANGE     // 30
-    LocusCategory.HOME -> BitmapDescriptorFactory.HUE_ROSE          // 330
-    LocusCategory.OUTDOOR -> BitmapDescriptorFactory.HUE_CYAN       // 180
+/** What the clusterer reads; TalkBack reads the title and the snippet. */
+private data class NoteMarker(val item: ListedNote, private val sharedBy: String) : ClusterItem {
+    override fun getPosition() = LatLng(item.note.latitude, item.note.longitude)
+    override fun getTitle(): String =
+        item.note.locationName?.takeIf { it.isNotBlank() } ?: item.note.category.displayName
+    override fun getSnippet(): String? =
+        item.note.createdByName?.takeIf { !item.isMine }?.let { sharedBy.format(it) }
+    override fun getZIndex(): Float? = null
 }
+
+/** The smallest area that holds all of them. */
+internal fun List<ListedNote>.bounds(): LatLngBounds = LatLngBounds.builder()
+    .also { builder -> forEach { builder.include(LatLng(it.note.latitude, it.note.longitude)) } }
+    .build()
+
+/** True when no zoom level would pull these apart, so tapping has to offer a choice. */
+internal fun LatLngBounds.isOneSpot(): Boolean =
+    northeast.latitude - southwest.latitude < ONE_SPOT_DEGREES &&
+        northeast.longitude - southwest.longitude < ONE_SPOT_DEGREES
+
+/** About 10 metres. */
+private const val ONE_SPOT_DEGREES = 0.0001

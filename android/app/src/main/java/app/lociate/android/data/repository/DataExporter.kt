@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import app.lociate.android.data.local.dao.LocusDao
 import app.lociate.android.data.local.entity.LocusEntity
+import app.lociate.android.service.AudioRecorderService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -54,6 +55,11 @@ class DataExporter @Inject constructor(
         val output = context.contentResolver.openOutputStream(destination, "wt")
             ?: throw IOException("The chosen file cannot be written")
         output.use { write(locusDao.getAllForExport(), it) }
+    }
+
+    /** What the recordings take up on this phone, in bytes. */
+    suspend fun recordingsSize(): Long = withContext(Dispatchers.IO) {
+        AudioRecorderService.audioDirectory(context).walk().filter { it.isFile }.sumOf { it.length() }
     }
 
     internal fun write(notes: List<LocusEntity>, output: OutputStream): Int {

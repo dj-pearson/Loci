@@ -38,12 +38,30 @@ interface LocusDao {
         """
         SELECT * FROM loci
         WHERE is_archived = 0 AND deleted_at IS NULL
-        AND (transcription LIKE '%' || :query || '%'
-             OR location_name LIKE '%' || :query || '%')
+        AND (transcription LIKE '%' || :escaped || '%' ESCAPE '\'
+             OR location_name LIKE '%' || :escaped || '%' ESCAPE '\')
         ORDER BY created_at DESC
         """
     )
-    fun search(query: String): Flow<List<LocusEntity>>
+    fun searchEscaped(escaped: String): Flow<List<LocusEntity>>
+
+    /** Finds [query] as it was typed: `%` and `_` stand for themselves. */
+    fun search(query: String): Flow<List<LocusEntity>> =
+        searchEscaped(query.replace(Regex("[\\\\%_]")) { "\\" + it.value })
+
+    /** The user's archived notes, last archived first. Another member's are not theirs to restore. */
+    @Query(
+        """
+        SELECT * FROM loci
+        WHERE is_archived = 1 AND deleted_at IS NULL
+        AND id NOT IN ($IDS_SHARED_BY_OTHERS)
+        ORDER BY updated_at DESC
+        """
+    )
+    fun observeArchived(): Flow<List<LocusEntity>>
+
+    @Query(IDS_SHARED_BY_OTHERS)
+    fun observeIdsSharedByOthers(): Flow<List<String>>
 
     @Query(
         """
@@ -87,8 +105,23 @@ interface LocusDao {
     )
     suspend fun fillLocationName(id: String, name: String, now: Long = System.currentTimeMillis())
 
-    @Query("SELECT COUNT(*) FROM loci WHERE is_archived = 0 AND deleted_at IS NULL")
-    fun observeActiveCount(): Flow<Int>
+    /** The fields the user can edit, and nothing sync may be writing at the same moment. */
+    @Query(
+        """
+        UPDATE loci
+        SET category = :category, transcription = :transcription, location_name = :locationName,
+            updated_at = MAX(:now, updated_at + 1), needs_sync = 1,
+            sync_status = CASE sync_status WHEN 'SYNCED' THEN 'MODIFIED' ELSE sync_status END
+        WHERE id = :id AND deleted_at IS NULL
+        """
+    )
+    suspend fun edit(
+        id: String,
+        category: String,
+        transcription: String,
+        locationName: String?,
+        now: Long = System.currentTimeMillis()
+    )
 
     /**
      * What the free plan's limit counts: this account's notes, and those that belong to no
@@ -248,6 +281,12 @@ interface LocusDao {
     )
     suspend fun updateSyncStatus(id: String, status: String)
 }
+
+private const val IDS_SHARED_BY_OTHERS = """
+    SELECT id FROM loci
+    WHERE is_shared = 1 AND server_updated_at IS NOT NULL
+    AND owner_user_id != (SELECT id FROM user_profile LIMIT 1)
+"""
 
 private const val IS_SHARED_BY_OTHER = """
     SELECT EXISTS(

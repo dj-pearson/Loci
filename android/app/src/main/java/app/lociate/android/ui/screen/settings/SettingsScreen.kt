@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
@@ -71,6 +72,7 @@ import app.lociate.android.ui.component.openScreenLockSettings
 import app.lociate.android.ui.screen.settings.SettingsViewModel.AccountState
 import app.lociate.android.util.AppConstants
 import app.lociate.android.util.InputSanitizer
+import app.lociate.android.util.formatTimeOfDay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +85,8 @@ fun SettingsScreen(
     onSecurityActivityClick: () -> Unit = {},
     onRemindersClick: () -> Unit = {},
     onDataClick: () -> Unit = {},
+    onArchivedClick: () -> Unit = {},
+    onLicensesClick: () -> Unit = {},
     // US-212: injected so the biometric toggle reflects and persists real state.
     // It was previously local `remember` state that did nothing at all.
     viewModel: SettingsViewModel = hiltViewModel()
@@ -249,17 +253,23 @@ fun SettingsScreen(
 
         // Notifications Section
         SettingsSection(title = stringResource(R.string.notifications_section)) {
-            val remindersOn by viewModel.remindersOn.collectAsState()
+            val canRemind by viewModel.canRemind.collectAsState()
+            val alerts by viewModel.alerts.collectAsState()
+            val quiet = alerts.quietHours
+            val context = LocalContext.current
             SettingsItem(
                 icon = Icons.Default.Notifications,
                 title = stringResource(R.string.reminders_title),
-                subtitle = stringResource(
-                    if (remindersOn) {
-                        R.string.reminders_settings_on
-                    } else {
-                        R.string.reminders_settings_off
-                    }
-                ),
+                subtitle = when {
+                    !canRemind -> stringResource(R.string.reminders_settings_off)
+                    !alerts.isEnabled -> stringResource(R.string.alerts_settings_off)
+                    quiet.isEnabled -> stringResource(
+                        R.string.alerts_settings_quiet,
+                        formatTimeOfDay(context, quiet.startMinute),
+                        formatTimeOfDay(context, quiet.endMinute)
+                    )
+                    else -> stringResource(R.string.reminders_settings_on)
+                },
                 onClick = onRemindersClick
             )
             if (signedIn?.hasProfile == true) {
@@ -319,6 +329,12 @@ fun SettingsScreen(
         // Data & Privacy Section
         SettingsSection(title = stringResource(R.string.data_section)) {
             SettingsItem(
+                icon = Icons.Default.Archive,
+                title = stringResource(R.string.archived_title),
+                subtitle = stringResource(R.string.archived_subtitle),
+                onClick = onArchivedClick
+            )
+            SettingsItem(
                 icon = Icons.Default.Storage,
                 title = stringResource(R.string.data_title),
                 subtitle = stringResource(
@@ -343,6 +359,12 @@ fun SettingsScreen(
                     onClick = { links.openLink(url) }
                 )
             }
+            SettingsItem(
+                icon = Icons.Default.Info,
+                title = stringResource(R.string.licenses_title),
+                subtitle = stringResource(R.string.licenses_subtitle),
+                onClick = onLicensesClick
+            )
         }
         Text(
             text = stringResource(R.string.app_version, BuildConfig.VERSION_NAME),

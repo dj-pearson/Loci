@@ -26,7 +26,9 @@ import timber.log.Timber
 class LocationService(
     private val context: Context,
     private val fusedLocationClient: FusedLocationProviderClient,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Called with every position found, so the widget measures from there (US-338). */
+    private val onFix: (latitude: Double, longitude: Double) -> Unit = { _, _ -> }
 ) {
     private val hasPreciseLocation: Boolean
         get() = isGranted(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -43,8 +45,11 @@ class LocationService(
      * last couple of minutes is still better than nothing; anything older is not where
      * the user is standing.
      */
-    @SuppressLint("MissingPermission") // Checked above; the catch covers a revoke in between.
-    suspend fun currentLocation(timeoutMs: Long = FIX_TIMEOUT_MS): Location? {
+    suspend fun currentLocation(timeoutMs: Long = FIX_TIMEOUT_MS): Location? =
+        findCurrent(timeoutMs)?.also { onFix(it.latitude, it.longitude) }
+
+    @SuppressLint("MissingPermission") // Checked first; the catch covers a revoke in between.
+    private suspend fun findCurrent(timeoutMs: Long): Location? {
         if (!hasLocationPermission) return null
         return try {
             val cached = fusedLocationClient.lastLocation.await()
@@ -66,6 +71,7 @@ class LocationService(
         if (!hasLocationPermission) return null
         return try {
             fusedLocationClient.lastLocation.await()
+                ?.also { onFix(it.latitude, it.longitude) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

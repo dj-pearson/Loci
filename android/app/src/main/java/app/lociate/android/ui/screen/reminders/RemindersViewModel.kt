@@ -2,6 +2,9 @@ package app.lociate.android.ui.screen.reminders
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import app.lociate.android.service.AlertPreferences
+import app.lociate.android.service.AlertSettings
+import app.lociate.android.service.GeofenceEventHandler
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.util.AppPermissions
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,11 +41,20 @@ data class RemindersState(
 @HiltViewModel
 class RemindersViewModel @Inject constructor(
     private val appPermissions: AppPermissions,
+    private val alertSettings: AlertSettings,
+    private val eventHandler: GeofenceEventHandler,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(read())
     val state: StateFlow<RemindersState> = _state.asStateFlow()
+
+    val alerts: StateFlow<AlertPreferences> = alertSettings.preferences
+
+    fun setAlerts(preferences: AlertPreferences) {
+        alertSettings.set(preferences)
+        eventHandler.onSettingsChanged()
+    }
 
     /** Call on resume and after each request: the user may have changed it in settings. */
     fun refresh() {

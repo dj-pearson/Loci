@@ -31,6 +31,7 @@ import app.lociate.android.R
 import app.lociate.android.data.remote.api.EmailLink
 import app.lociate.android.data.remote.api.EmailLinkResult
 import app.lociate.android.ui.LaunchViewModel
+import app.lociate.android.ui.screen.archive.ArchivedScreen
 import app.lociate.android.ui.screen.auth.AuthMessage
 import app.lociate.android.ui.screen.auth.ForgotPasswordScreen
 import app.lociate.android.ui.screen.auth.NewPasswordScreen
@@ -48,6 +49,7 @@ import app.lociate.android.ui.screen.paywall.PaywallScreen
 import app.lociate.android.ui.screen.record.RecordingScreen
 import app.lociate.android.ui.screen.reminders.RemindersScreen
 import app.lociate.android.ui.screen.search.SearchScreen
+import app.lociate.android.ui.screen.settings.LicensesScreen
 import app.lociate.android.ui.screen.settings.SecurityAuditLogScreen
 import app.lociate.android.ui.screen.settings.SettingsScreen
 import app.lociate.android.util.DeepLinkValidator
@@ -76,6 +78,10 @@ sealed class Screen(val route: String) {
 
     /** US-330: export, and account deletion. */
     data object Data : Screen("data")
+
+    /** US-333: archived notes, with the way back. */
+    data object Archived : Screen("archived")
+    data object Licenses : Screen("licenses")
 
     /** US-216: read-only security audit log, matching the iOS view. */
     data object SecurityAuditLog : Screen("security/audit-log")
@@ -219,7 +225,8 @@ fun LociateNavHost(
             composable(Screen.LocusList.route) {
                 ListScreen(
                     onLocusClick = { id -> navController.navigate(Screen.Detail.createRoute(id)) },
-                    onSearchClick = { navController.navigate(Screen.Search.route) }
+                    onSearchClick = { navController.navigate(Screen.Search.route) },
+                    onArchivedClick = { navController.navigate(Screen.Archived.route) }
                 )
             }
 
@@ -234,8 +241,22 @@ fun LociateNavHost(
                     onSecurityActivityClick = {
                         navController.navigate(Screen.SecurityAuditLog.route)
                     },
-                    onDataClick = { navController.navigate(Screen.Data.route) }
+                    onDataClick = { navController.navigate(Screen.Data.route) },
+                    onArchivedClick = { navController.navigate(Screen.Archived.route) },
+                    onLicensesClick = { navController.navigate(Screen.Licenses.route) }
                 )
+            }
+
+            composable(Screen.Archived.route) {
+                ArchivedScreen(
+                    onBack = { navController.popBackStack() },
+                    onLocusClick = { id -> navController.navigate(Screen.Detail.createRoute(id)) },
+                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) }
+                )
+            }
+
+            composable(Screen.Licenses.route) {
+                LicensesScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Screen.Data.route) {
@@ -265,11 +286,10 @@ fun LociateNavHost(
             composable(
                 route = Screen.Detail.route,
                 arguments = listOf(navArgument("locusId") { type = NavType.StringType })
-            ) { backStackEntry ->
-                val locusId = backStackEntry.arguments?.getString("locusId") ?: return@composable
+            ) {
                 LocusDetailScreen(
-                    locusId = locusId,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) }
                 )
             }
 

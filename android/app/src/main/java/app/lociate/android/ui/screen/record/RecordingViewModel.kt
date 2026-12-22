@@ -327,7 +327,6 @@ class RecordingViewModel @Inject constructor(
                 _pin.value = PinState.Unavailable
                 return@launch
             }
-            widgetUpdater.recordLocation(fix.latitude, fix.longitude)
             setPin(
                 PinState.Ready(
                     fix.latitude,

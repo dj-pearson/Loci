@@ -249,6 +249,28 @@ class AppNavigationTest {
         compose.onNodeWithText(context.getString(R.string.household_sign_in_body)).assertExists()
     }
 
+    /** US-334: the button used to set a flag that nothing read. */
+    @Test
+    fun editOnANoteOpensTheSheet() {
+        launch(intent("lociate://locus/$id"))
+        awaitText(note.transcription)
+        compose.onNodeWithContentDescription(text(R.string.edit_locus)).performClick()
+        awaitText(text(R.string.edit_note_title))
+    }
+
+    /** US-333, US-335 */
+    @Test
+    fun anArchivedNoteIsRestoredFromSettings() {
+        runBlocking { locusDao.archive(id) }
+        launch()
+        compose.onNodeWithText(text(R.string.nav_settings)).performClick()
+        compose.onNodeWithText(text(R.string.archived_title)).performScrollTo().performClick()
+        awaitText(note.transcription)
+        compose.onNodeWithContentDescription(text(R.string.restore_note)).performClick()
+        awaitText(text(R.string.archived_empty))
+        assertThat(runBlocking { locusDao.getById(id) }!!.isArchived).isFalse()
+    }
+
     @Test
     fun searchOnTheFreePlanLeadsToThePlans() {
         launch()

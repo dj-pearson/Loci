@@ -5,30 +5,55 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lociate.android.data.local.entity.HouseholdEntity
 import app.lociate.android.data.remote.api.HouseholdRepository
+import app.lociate.android.data.repository.ArchivedNotes
+import app.lociate.android.di.ApplicationScope
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.domain.repository.LocusRepository
 import app.lociate.android.service.AudioPlayerService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class Playback(
+    val isPlaying: Boolean = false,
+    val positionMs: Int = 0,
+    /** 0 until the recording is open. */
+    val durationMs: Int = 0,
+    val problem: PlaybackProblem? = null
+)
+
+enum class PlaybackProblem {
+    /** On the server, but not on this phone yet. */
+    NOT_DOWNLOADED,
+    MISSING,
+    UNPLAYABLE
+}
 
 @HiltViewModel
 class LocusDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val locusRepository: LocusRepository,
-    val audioPlayer: AudioPlayerService,
-    householdRepository: HouseholdRepository
+    private val archivedNotes: ArchivedNotes,
+    private val audioPlayer: AudioPlayerService,
+    householdRepository: HouseholdRepository,
+    @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
 
     private val locusId: String = savedStateHandle.get<String>("locusId").orEmpty().lowercase()
 
+    /** Null while loading, and when [isMissing]. */
     val locus: StateFlow<Locus?> = locusRepository.observeById(locusId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -54,60 +79,84 @@ class LocusDetailViewModel @Inject constructor(
         .map { it == null && !isDeleting }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val isPlaying = audioPlayer.isPlaying
-    val playbackProgress = audioPlayer.progress
-    val playbackDuration = audioPlayer.duration
-    val playbackPosition = audioPlayer.currentPosition
+    private val _isAtNoteLimit = MutableStateFlow(false)
 
-    private val _showEditSheet = MutableStateFlow(false)
-    val showEditSheet: StateFlow<Boolean> = _showEditSheet.asStateFlow()
+    /** Restoring was refused: the free plan has no room for another active note. */
+    val isAtNoteLimit: StateFlow<Boolean> = _isAtNoteLimit.asStateFlow()
 
-    fun playPause() {
-        val currentLocus = locus.value ?: return
+    val playback: StateFlow<Playback> = combine(
+        audioPlayer.isPlaying,
+        audioPlayer.currentPosition,
+        audioPlayer.duration,
+        audioPlayer.hasFailed,
+        locus
+    ) { isPlaying, position, duration, hasFailed, note ->
+        val problem = when {
+            !hasFailed || note == null -> null
+            File(note.audioFilePath).isFile -> PlaybackProblem.UNPLAYABLE
+            note.remoteAudioPath != null -> PlaybackProblem.NOT_DOWNLOADED
+            else -> PlaybackProblem.MISSING
+        }
+        Playback(isPlaying, position, duration, problem)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Playback())
 
-        if (audioPlayer.isPlaying.value) {
-            audioPlayer.pause()
-        } else {
-            audioPlayer.play(currentLocus.audioFilePath)
+    init {
+        // Opened at once, so the length is shown and the slider works before the first play.
+        // A recording that sync brings in later is a change too.
+        viewModelScope.launch {
+            locusRepository.observeById(locusId)
+                .filterNotNull()
+                .map { it.audioFilePath to File(it.audioFilePath).isFile }
+                .distinctUntilChanged()
+                .collect { (path, _) -> audioPlayer.load(path) }
         }
     }
 
+    fun playPause() {
+        locus.value?.let { audioPlayer.playPause(it.audioFilePath) }
+    }
+
     fun seekTo(positionMs: Int) {
-        audioPlayer.seekTo(positionMs)
+        locus.value?.let { audioPlayer.seekTo(it.audioFilePath, positionMs) }
     }
 
-    fun showEdit() {
-        _showEditSheet.value = true
-    }
+    // The writes below finish even when the user leaves the screen at once.
 
-    fun hideEdit() {
-        _showEditSheet.value = false
-    }
-
-    fun updateCategory(category: LocusCategory) {
-        val current = locus.value ?: return
-        viewModelScope.launch {
-            locusRepository.update(current.copy(category = category))
+    fun saveEdit(category: LocusCategory, transcription: String, locationName: String) {
+        applicationScope.launch {
+            locusRepository.edit(locusId, category, transcription, locationName)
         }
     }
 
     fun setShared(isShared: Boolean) {
         val householdId = household.value?.id ?: return
-        viewModelScope.launch {
+        applicationScope.launch {
             locusRepository.setShared(locusId, householdId.takeIf { isShared })
         }
     }
 
     fun archive() {
-        viewModelScope.launch {
+        applicationScope.launch {
             locusRepository.archive(locusId)
             _isFinished.value = true
         }
     }
 
+    /** Back to the list. The screen stays, because the note does. */
+    fun restore() {
+        applicationScope.launch {
+            _isAtNoteLimit.value = !archivedNotes.restore(locusId)
+        }
+    }
+
+    fun onNoteLimitShown() {
+        _isAtNoteLimit.value = false
+    }
+
     fun delete() {
         isDeleting = true
-        viewModelScope.launch {
+        audioPlayer.stop()
+        applicationScope.launch {
             locusRepository.delete(locusId)
             _isFinished.value = true
         }

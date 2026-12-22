@@ -12,6 +12,7 @@ import app.lociate.android.service.GeofenceBroadcastReceiver
 import app.lociate.android.service.GeofenceEventHandler
 import app.lociate.android.service.GeofenceRegistry
 import app.lociate.android.service.GeofenceTarget
+import app.lociate.android.service.NoteActionReceiver
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 import com.google.common.truth.Truth.assertThat
@@ -31,6 +32,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** US-320: the receivers find their dependencies and pass the event on. */
@@ -93,6 +95,13 @@ class GeofenceReceiverTest {
     fun anErrorIsPassedOnInsteadOfDropped() {
         receive(-1, error = 1000)
         verify { handler.onError(1000) }
+    }
+
+    @Test
+    fun theArchiveButtonOnAReminderArchivesItsNote() {
+        val button = NoteActionReceiver.archiveIntent(context, "a")
+        NoteActionReceiver().onReceive(context, shadowOf(button).savedIntent)
+        coVerify(timeout = 5_000) { handler.archive("a") }
     }
 
     @Test

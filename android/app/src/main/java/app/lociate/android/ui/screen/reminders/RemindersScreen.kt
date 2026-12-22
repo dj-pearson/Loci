@@ -37,6 +37,7 @@ import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.lociate.android.R
+import app.lociate.android.service.AlertPreferences
 import app.lociate.android.ui.component.BackTopBar
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openAppSettings
@@ -54,6 +55,7 @@ fun RemindersScreen(
     viewModel: RemindersViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    val alerts by viewModel.alerts.collectAsState()
     val context = LocalContext.current
 
     /** The step the system refused without offering to ask again. */
@@ -78,6 +80,8 @@ fun RemindersScreen(
 
     RemindersContent(
         state = state,
+        alerts = alerts,
+        onAlertsChange = viewModel::setAlerts,
         blockedStep = blockedStep,
         onRequest = { launcher.launch(it.permissions.toTypedArray()) },
         onOpenSettings = { context.openAppSettings() },
@@ -95,6 +99,8 @@ private val ReminderStep.permissions: List<String>
 @Composable
 internal fun RemindersContent(
     state: RemindersState,
+    alerts: AlertPreferences,
+    onAlertsChange: (AlertPreferences) -> Unit,
     blockedStep: ReminderStep?,
     onRequest: (ReminderStep) -> Unit,
     onOpenSettings: () -> Unit,
@@ -155,10 +161,7 @@ internal fun RemindersContent(
 
             val next = state.nextStep
             if (next == null) {
-                Text(
-                    text = stringResource(R.string.reminders_ready),
-                    style = MaterialTheme.typography.bodyLarge
-                )
+                AlertControls(alerts, onAlertsChange)
                 Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.done))
                 }

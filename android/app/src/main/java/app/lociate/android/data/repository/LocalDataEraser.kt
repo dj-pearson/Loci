@@ -3,6 +3,7 @@ package app.lociate.android.data.repository
 import android.content.Context
 import app.lociate.android.data.local.LociateDatabase
 import app.lociate.android.data.remote.api.SyncRepository
+import app.lociate.android.service.AlertSettings
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.GeofenceService
 import app.lociate.android.service.SyncWorker
@@ -22,7 +23,8 @@ class LocalDataEraser @Inject constructor(
     private val geofences: GeofenceService,
     private val syncRepository: SyncRepository,
     private val securePreferences: SecurePreferences,
-    private val widgetUpdater: WidgetUpdater
+    private val widgetUpdater: WidgetUpdater,
+    private val alertSettings: AlertSettings
 ) {
     suspend fun erase() = withContext(Dispatchers.IO) {
         SyncWorker.cancelSync(context)
@@ -47,5 +49,6 @@ class LocalDataEraser @Inject constructor(
         ).filter { securePreferences.getBoolean(it) }
         securePreferences.clear()
         kept.forEach { securePreferences.putBoolean(it, true) }
+        alertSettings.reload()
     }
 }

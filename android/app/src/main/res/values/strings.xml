@@ -24,11 +24,8 @@
     <string name="transcription_placeholder">Your words will appear here…</string>
 
     <!-- Map -->
-    <string name="map_empty_state_title">No loci yet</string>
-    <string name="map_empty_state_description">Tap the record button to pin your first voice note.</string>
 
     <!-- Detail -->
-    <string name="locus_detail">Locus Detail</string>
     <string name="edit_locus">Edit</string>
     <string name="delete_locus">Delete</string>
     <string name="archive_locus">Archive</string>
@@ -61,7 +58,7 @@
     <string name="biometric_unlock">Unlock</string>
     <string name="biometric_locked_message">Lociate is locked</string>
     <string name="biometric_not_enrolled">Set up Face Unlock, a fingerprint, or a screen lock in system settings to use this.</string>
-    <string name="quiet_hours">Quiet Hours</string>
+    <string name="quiet_hours">Quiet hours</string>
     <string name="delete_account">Delete Account</string>
 
     <!-- Subscription -->
@@ -434,4 +431,91 @@
 
     <string name="household_create_subtitle">Share notes with your family</string>
     <string name="household_join_subtitle">Enter an invite code</string>
+    <!-- Notes: list, map, search, detail -->
+    <string name="loading">Loading</string>
+    <string name="notes_title">Notes</string>
+    <string name="notes_empty_title">No notes yet</string>
+    <string name="notes_empty_body">Record one with the microphone button on the map. It stays pinned to where you are.</string>
+    <string name="notes_none_in_category">You have no notes in this category.</string>
+    <string name="note_untitled">Voice note</string>
+    <string name="note_distance_and_time">%1$s away, %2$s</string>
+    <string name="filter_all">All</string>
+    <string name="sort_notes">Sort notes</string>
+    <string name="sort_nearest">Nearest first</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="period_today">Today</string>
+    <string name="period_this_week">This week</string>
+    <string name="period_earlier">Earlier</string>
+    <string name="more_options">More options</string>
+    <string name="select_notes">Select notes</string>
+    <string name="stop_selecting">Stop selecting</string>
+    <plurals name="notes_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="notes_archived">
+        <item quantity="one">Note archived</item>
+        <item quantity="other">%1$d notes archived</item>
+    </plurals>
+    <plurals name="delete_notes_title">
+        <item quantity="one">Delete this note?</item>
+        <item quantity="other">Delete %1$d notes?</item>
+    </plurals>
+    <plurals name="delete_notes_body">
+        <item quantity="one">Its recording is deleted too. This can\'t be undone.</item>
+        <item quantity="other">Their recordings are deleted too. This can\'t be undone.</item>
+    </plurals>
+    <string name="location_unknown">Your location isn\'t available. Check that location is on, then try again.</string>
+    <string name="offline_banner">You\'re offline. Your notes still work.</string>
+    <string name="sync_problem_server_short">Some notes couldn\'t be synced.</string>
+    <string name="map_recentre">Show my location</string>
+    <string name="map_location_blocked_body">To see where you are on the map, open settings, tap Permissions, then allow Location.</string>
+    <string name="map_type">Map type</string>
+    <string name="map_type_standard">Standard</string>
+    <string name="map_type_satellite">Satellite</string>
+    <string name="map_type_terrain">Terrain</string>
+    <string name="notes_here_title">Notes at this spot</string>
+    <string name="search_placeholder">Words or a place</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_no_results">No results for \"%1$s\"</string>
+    <string name="note_details">Details</string>
+    <string name="note_recorded_at">Recorded %1$s</string>
+    <string name="note_is_archived">This note is archived. It doesn\'t appear on the map and won\'t remind you.</string>
+    <string name="no_transcript">This note has no text.</string>
+    <string name="playback_position">Position in the recording</string>
+    <string name="playback_position_state">%1$s of %2$s</string>
+    <string name="playback_not_downloaded">This recording hasn\'t been downloaded to this phone yet. It arrives with the next sync.</string>
+    <string name="playback_missing">The recording is missing from this phone.</string>
+    <string name="playback_unplayable">This recording can\'t be played. The file may be damaged.</string>
+    <string name="edit_note_title">Edit note</string>
+    <string name="place_name_label">Place</string>
+    <string name="discard_edit_title">Discard your changes?</string>
+    <string name="keep_editing">Keep editing</string>
+
+    <!-- Archive -->
+    <string name="archived_title">Archived notes</string>
+    <string name="archived_subtitle">Restore or delete them</string>
+    <string name="archived_empty">Notes you archive are kept here. You can restore them at any time.</string>
+    <string name="restore_note">Restore</string>
+    <string name="restore_limit_title">Your list is full</string>
+    <string name="restore_limit_body">The Free plan holds %1$d notes. Archive or delete one first, or upgrade.</string>
+
+    <!-- Place alerts -->
+    <string name="nearby_action_view">View</string>
+    <string name="alerts_title">Place alerts</string>
+    <string name="alerts_off_body">Lociate won\'t notify you when you\'re back near a note.</string>
+    <string name="alerts_settings_off">Off</string>
+    <string name="alerts_settings_quiet">On, quiet from %1$s to %2$s</string>
+    <string name="quiet_hours_body">Alerts wait until these hours are over.</string>
+    <string name="quiet_hours_start">From</string>
+    <string name="quiet_hours_end">To</string>
+
+    <!-- Data and about -->
+    <string name="storage_used">Your recordings use %1$s on this phone.</string>
+    <string name="licenses_title">Open-source licenses</string>
+    <string name="licenses_subtitle">The software Lociate is built with</string>
+    <string name="licenses_apache">Apache License 2.0</string>
+    <string name="licenses_mit">MIT License</string>
+    <string name="licenses_read">Read the Apache License</string>
 </resources>

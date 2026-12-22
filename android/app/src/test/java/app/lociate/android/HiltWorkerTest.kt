@@ -13,6 +13,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.service.GeofenceRegistrationWorker
+import app.lociate.android.service.HeldAlertsWorker
 import app.lociate.android.service.SyncWorker
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -83,6 +84,14 @@ class HiltWorkerTest {
             ListenableWorker.Result.success(),
             ListenableWorker.Result.retry()
         )
+    }
+
+    @Test
+    fun heldAlertsWorkerIsBuiltByTheFactoryAndRuns() = runBlocking {
+        val worker = TestListenableWorkerBuilder<HeldAlertsWorker>(context)
+            .setWorkerFactory(workerFactory)
+            .build()
+        assertThat(worker.doWork()).isEqualTo(ListenableWorker.Result.success())
     }
 
     @Test
