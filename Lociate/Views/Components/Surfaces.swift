@@ -43,7 +43,15 @@ struct PaperForm<Content: View>: View {
                 .foregroundStyle(Palette.ink)
         }
         .textCase(nil)
+        .contentMargins(.top, Space.xs, for: .scrollContent)
         .onPaper()
+    }
+}
+
+extension View {
+    /// The color of a button in a `PaperForm`, where text is ink unless it says otherwise.
+    func rowAction(_ color: Color = Palette.brand) -> some View {
+        foregroundStyle(color)
     }
 }
 

@@ -85,8 +85,7 @@ struct LocusDetailView: View {
             .padding(Space.md)
         }
         .onPaper()
-        .navigationTitle(String(localized: "Note"))
-        .navigationBarTitleDisplayMode(.inline)
+        .mapScreenTitle(String(localized: "Note"))
         .onAppear {
             AnalyticsService.shared.trackLocusViewed()
         }

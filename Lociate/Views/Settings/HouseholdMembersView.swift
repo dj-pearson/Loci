@@ -90,6 +90,7 @@ struct HouseholdMembersView: View {
             Text(String(localized: "Members"))
         } footer: {
             Text(String(localized: "\(viewModel.memberCount.formatted()) of \(AppConstants.maxHouseholdMembers.formatted()) places taken"))
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 
@@ -162,12 +163,14 @@ struct HouseholdMembersView: View {
                     showDeleteConfirmation = true
                 } label: {
                     Label(String(localized: "Delete Family"), systemImage: "trash")
+                        .rowAction(Palette.signal)
                 }
             } else {
                 Button(role: .destructive) {
                     showLeaveConfirmation = true
                 } label: {
                     Label(String(localized: "Leave Family"), systemImage: "rectangle.portrait.and.arrow.right")
+                        .rowAction(Palette.signal)
                 }
             }
         }

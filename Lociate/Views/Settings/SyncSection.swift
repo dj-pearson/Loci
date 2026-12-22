@@ -30,6 +30,7 @@ struct SyncSection: View {
             Text(String(localized: "Sync"))
         } footer: {
             Text(explanation)
+                .foregroundStyle(Palette.inkSecondary)
         }
         .sheet(isPresented: $showPaywall) {
             PaywallView(subscriptionService: subscriptionService, blockedFeature: .cloudSync)
@@ -73,10 +74,12 @@ struct SyncSection: View {
                 }
             }
         }
+        .rowAction()
         .disabled(syncManager.isSyncing)
     }
 
     private var seePlansButton: some View {
         Button(String(localized: "See Plans")) { showPaywall = true }
+            .rowAction()
     }
 }

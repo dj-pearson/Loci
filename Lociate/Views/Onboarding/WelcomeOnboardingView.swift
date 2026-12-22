@@ -5,7 +5,7 @@ struct WelcomeOnboardingView: View {
 
     var body: some View {
         OnboardingPage(
-            title: String(localized: "Leave notes where they matter"),
+            title: String(localized: "Leave Notes Where They Matter"),
             text: String(localized: "Lociate pins your voice notes to places.")
         ) {
             VStack(alignment: .leading, spacing: Space.md) {

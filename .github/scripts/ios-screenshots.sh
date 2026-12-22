@@ -2,13 +2,14 @@
 # Photographs the main screens on simulators: light, dark, and the largest text size on
 # the smallest iPhone. Fails if the app does not stay running on one of them.
 #
-#   ios-screenshots.sh <Lociate.app built for the simulator, Debug> <output directory>
+#   ios-screenshots.sh <phone|small> <Lociate.app built for the simulator, Debug> <output directory>
 #
 # The app opens each screen itself, with sample data. See Lociate/Utilities/DemoMode.swift.
 set -euo pipefail
 
-app="$1"
-out="$2"
+set="$1"
+app="$2"
+out="$3"
 bundle_id=app.lociate.ios
 
 all=(map emptyMap list emptyList detail sharedDetail archive settings paywall
@@ -44,6 +45,7 @@ shoot() { # udid, folder, seconds to wait, screens...
       -demo "$screen" -loci_has_completed_onboarding YES -loci_last_known_tier "$tier" \
       | sed 's/.*: //')
     sleep "$delay"
+    echo "$(date +%T) $folder/$screen"
     xcrun simctl io "$udid" screenshot "$folder/$screen.png" > /dev/null 2>&1
     sips -Z 1400 "$folder/$screen.png" > /dev/null
     if ! ps -p "$pid" > /dev/null; then
@@ -53,16 +55,25 @@ shoot() { # udid, folder, seconds to wait, screens...
   done
 }
 
-phone=$(boot "Screenshots" "iPhone 17")
-# The first launch of a new simulator is slow, and the map has tiles to load.
-shoot "$phone" light 20 map
-shoot "$phone" light 5 "${all[@]}"
-xcrun simctl ui "$phone" appearance dark
-shoot "$phone" dark 5 "${dark[@]}"
-xcrun simctl shutdown "$phone"
-
-small=$(boot "Screenshots small" "iPhone SE (3rd generation)")
-xcrun simctl ui "$small" content_size accessibility-extra-extra-extra-large
-shoot "$small" largest-text 20 list
-shoot "$small" largest-text 5 "${largest[@]}"
-xcrun simctl shutdown "$small"
+case "$set" in
+  phone)
+    phone=$(boot "Screenshots" "iPhone 17")
+    # The first launch of a new simulator is slow, and the map has tiles to load.
+    shoot "$phone" light 20 map
+    shoot "$phone" light 5 "${all[@]}"
+    xcrun simctl ui "$phone" appearance dark
+    shoot "$phone" dark 5 "${dark[@]}"
+    xcrun simctl shutdown "$phone"
+    ;;
+  small)
+    small=$(boot "Screenshots small" "iPhone SE (3rd generation)")
+    xcrun simctl ui "$small" content_size accessibility-extra-extra-extra-large
+    shoot "$small" largest-text 20 list
+    shoot "$small" largest-text 5 "${largest[@]}"
+    xcrun simctl shutdown "$small"
+    ;;
+  *)
+    echo "::error::Unknown set: $set"
+    exit 1
+    ;;
+esac

@@ -55,6 +55,9 @@ struct OnboardingPoint: View {
     var title: String?
     let text: String
 
+    /// The same for every symbol, so the text of the points lines up.
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
+
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
@@ -70,6 +73,7 @@ struct OnboardingPoint: View {
         } icon: {
             Image(systemName: systemImage)
                 .foregroundStyle(Palette.brand)
+                .frame(width: iconWidth)
         }
         .accessibilityElement(children: .combine)
     }
@@ -123,6 +127,10 @@ struct MapPicture: View {
             PinView(color: Palette.brand, systemImage: symbol, height: 96)
         } else {
             BrandMark(size: 96)
+                // Keeps the map from showing through the hole in the pin.
+                .background(alignment: .top) {
+                    Circle().fill(Palette.card).frame(width: 36, height: 36).padding(.top, 14)
+                }
         }
     }
 }

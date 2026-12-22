@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import SwiftData
 import UIKit
 import XCTest
@@ -9,6 +10,7 @@ import XCTest
 /// cannot do without.
 final class InterfaceTests: XCTestCase {
     private let all = Set(LocusCategory.allCases)
+    private let here = CLLocationCoordinate2D(latitude: 51.5, longitude: -0.12)
 
     // MARK: - Filter
 
@@ -52,6 +54,35 @@ final class InterfaceTests: XCTestCase {
         let distance: Double = 1500
         XCTAssertTrue(distance.formattedDistance(in: Locale(identifier: "de_DE")).contains("km"))
         XCTAssertTrue(distance.formattedDistance(in: Locale(identifier: "en_US")).contains("mi"))
+    }
+
+    // MARK: - Map
+
+    /// The height of the map was measured with the width of the screen, so notes above each
+    /// other were counted together long before they touched.
+    func testNotesClusterAtTheSameDistanceInEveryDirection() {
+        let region = MKCoordinateRegion(
+            center: here, span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+        )
+        func clusters(north: Double, east: Double) -> Int {
+            let meter = 1 / 111_195.0
+            let notes = [(0.0, 0.0), (north, east)].map { north, east in
+                Locus(
+                    latitude: here.latitude + north * meter,
+                    longitude: here.longitude + east * meter / cos(here.latitude * .pi / 180),
+                    audioFileURL: "",
+                    transcription: ""
+                )
+            }
+            return LocusClusterEngine.cluster(
+                loci: notes, region: region, screenWidth: 400, thresholdPoints: 44
+            ).clusters.count
+        }
+        // 400 points are 1384 meters here, so 44 are 152.
+        XCTAssertEqual(clusters(north: 0, east: 140), 1)
+        XCTAssertEqual(clusters(north: 140, east: 0), 1)
+        XCTAssertEqual(clusters(north: 0, east: 165), 0)
+        XCTAssertEqual(clusters(north: 165, east: 0), 0)
     }
 
     // MARK: - Files

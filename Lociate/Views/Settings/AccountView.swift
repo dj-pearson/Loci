@@ -69,6 +69,7 @@ struct AccountView: View {
                         }
                     }
                     .buttonStyle(.borderless)
+                    .rowAction()
                     .frame(minHeight: TapTarget.minimum)
                 }
             } else {
@@ -103,6 +104,7 @@ struct AccountView: View {
                 showSignOutConfirmation = true
             } label: {
                 Label(String(localized: "Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
+                    .rowAction(Palette.signal)
             }
             .confirmationDialog(
                 String(localized: "Sign Out"),

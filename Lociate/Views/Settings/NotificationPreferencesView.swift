@@ -30,6 +30,7 @@ struct NotificationPreferencesView: View {
                     .disabled(isDenied)
             } footer: {
                 Text(String(localized: "Lociate alerts you when you return to a place where you left a note."))
+                    .foregroundStyle(Palette.inkSecondary)
             }
 
             if viewModel.notificationsEnabled && !isDenied {
@@ -47,6 +48,7 @@ struct NotificationPreferencesView: View {
                     .disabled(isDenied)
                 } footer: {
                     Text(String(localized: "One notification a week about your notes."))
+                        .foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
@@ -78,6 +80,7 @@ struct NotificationPreferencesView: View {
             Text(viewModel.quietHoursEnabled && notificationService.isQuietHoursActive
                 ? String(localized: "Quiet hours are on now. If you pass a note, the alert arrives when they end.")
                 : String(localized: "If you pass a note during quiet hours, the alert arrives when they end."))
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 }

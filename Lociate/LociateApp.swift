@@ -79,6 +79,7 @@ struct LociateApp: App {
                     )
                 }
             }
+            .tint(Palette.brand)
             .onAppear(perform: updateShield)
             .onChange(of: biometricService.isLocked, updateShield)
             .onChange(of: scenePhase) { _, newPhase in

@@ -23,6 +23,7 @@ struct DeleteAccountButton: View {
                 }
             } else {
                 Label(String(localized: "Delete Account"), systemImage: "trash")
+                    .rowAction(Palette.signal)
             }
         }
         // US-184: refuse on compromised devices.

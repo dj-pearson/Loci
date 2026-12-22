@@ -65,13 +65,14 @@ enum LocusClusterEngine {
         loci: [Locus],
         region: MKCoordinateRegion,
         screenWidth: CGFloat,
-        thresholdPoints: CGFloat = 60
+        thresholdPoints: CGFloat
     ) -> (singles: [Locus], clusters: [LocusCluster]) {
         guard !loci.isEmpty else { return ([], []) }
 
-        // Convert threshold from screen points to degrees (approximate)
-        let degreesPerPointLat = region.span.latitudeDelta / Double(screenWidth)
+        // Convert the threshold from screen points to degrees. A point is as many meters
+        // north as it is east, and a degree of longitude shrinks towards the poles.
         let degreesPerPointLon = region.span.longitudeDelta / Double(screenWidth)
+        let degreesPerPointLat = degreesPerPointLon * cos(region.center.latitude * .pi / 180)
         let thresholdLat = Double(thresholdPoints) * degreesPerPointLat
         let thresholdLon = Double(thresholdPoints) * degreesPerPointLon
 

@@ -15,6 +15,8 @@ struct IntegrityWarningBanner: View {
                 onDismiss: { withAnimation(Motion.smooth) { isDismissed = true } }
             )
             .background(Palette.card)
+            // It stays above every screen, so it must leave room for them.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .transition(.opacity)
         }
     }

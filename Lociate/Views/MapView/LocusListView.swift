@@ -67,19 +67,6 @@ struct LocusListView: View {
         let contents = contents
 
         return List {
-            if !allLoci.isEmpty {
-                Section {
-                    CategoryFilterBar(
-                        selectedCategories: $viewModel.selectedCategories,
-                        lociCounts: Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +),
-                        showFamilyLoci: hasHousehold ? $viewModel.showFamilyLoci : nil
-                    )
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listSectionSpacing(Space.xs)
-            }
-
             if !canSearch && !allLoci.isEmpty {
                 Section {
                     searchUpgradeRow
@@ -199,7 +186,18 @@ struct LocusListView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .contentMargins(.top, Space.xs, for: .scrollContent)
         .onPaper()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !allLoci.isEmpty {
+                CategoryFilterBar(
+                    selectedCategories: $viewModel.selectedCategories,
+                    lociCounts: Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +),
+                    showFamilyLoci: hasHousehold ? $viewModel.showFamilyLoci : nil
+                )
+                .background(Palette.paper)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // US-181: Toggle bulk-edit mode.

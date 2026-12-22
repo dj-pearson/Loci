@@ -25,6 +25,7 @@ struct StoreRecoveryView: View {
                     Text(String(localized: "Your notes and recordings are still on this device. Restarting your phone or updating Lociate may fix this."))
                         .foregroundStyle(Palette.inkSecondary)
                     Button(String(localized: "Try Again"), action: onRetry)
+                        .rowAction()
                 }
 
                 recordingsSection
@@ -33,8 +34,10 @@ struct StoreRecoveryView: View {
                     Button(String(localized: "Start Over"), role: .destructive) {
                         showStartOverConfirmation = true
                     }
+                    .rowAction(Palette.signal)
                 } footer: {
                     Text(String(localized: "Opens Lociate with no notes. The old file is kept in case it can be repaired."))
+                        .foregroundStyle(Palette.inkSecondary)
                 }
             }
             .navigationTitle("Lociate")

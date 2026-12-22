@@ -69,6 +69,7 @@ struct JoinHouseholdView: View {
                 Section {
                     Text(String(localized: "You need an account to join a family."))
                     Button(String(localized: "Sign In")) { showSignIn = true }
+                        .rowAction()
                 }
             }
 
@@ -95,6 +96,7 @@ struct JoinHouseholdView: View {
                 Text(String(localized: "Enter the 6-character code from your family member"))
             } footer: {
                 Text(String(localized: "Invite codes are case-insensitive and expire after 48 hours."))
+                    .foregroundStyle(Palette.inkSecondary)
             }
         }
         .pinnedActions {

@@ -27,6 +27,12 @@ struct CategoryFilterBar: View {
                     ) {
                         showFamilyLoci.wrappedValue.toggle()
                     }
+
+                    // Adds shared notes. The others choose between categories.
+                    Capsule()
+                        .fill(Palette.line)
+                        .frame(width: 1.5, height: 24)
+                        .accessibilityHidden(true)
                 }
 
                 ForEach(LocusCategory.allCases) { category in

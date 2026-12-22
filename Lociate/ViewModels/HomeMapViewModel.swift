@@ -178,7 +178,8 @@ final class HomeMapViewModel {
         }
 
         let visible = visibleLoci(from: allLoci)
-        var threshold: CGFloat = 60
+        // A pin is 32 points wide.
+        var threshold: CGFloat = 44
         var result = LocusClusterEngine.cluster(
             loci: visible,
             region: debouncedMapRegion,

@@ -152,6 +152,7 @@ struct SettingsView: View {
                 showDeleteArchivedConfirmation = true
             } label: {
                 Label(String(localized: "Delete Archived Audio"), systemImage: "waveform.slash")
+                    .rowAction(Palette.signal)
             }
             .confirmationDialog(
                 String(localized: "Delete Archived Audio"),
@@ -257,6 +258,7 @@ struct SettingsView: View {
             Text(String(localized: "About"))
         } footer: {
             Text(String(localized: "Made by Pearson Media LLC"))
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 

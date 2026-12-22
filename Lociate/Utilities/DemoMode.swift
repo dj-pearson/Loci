@@ -51,7 +51,7 @@ enum DemoMode {
     static let household = Household(
         name: "Mill Lane 4",
         ownerId: user.id,
-        inviteCode: "K7QM2XPA",
+        inviteCode: "K7QM2X",
         inviteExpiresAt: Date().addingTimeInterval(47 * 3600)
     )
     static let members = [
@@ -149,24 +149,25 @@ enum DemoMode {
 
     /// Example prices. The app itself only ever shows the ones the App Store sends.
     static let plans: [SubscriptionService.Plan] = [
-        plan(RevenueCatConfiguration.OfferingID.premiumMonthly, 3.99, .init(value: 1, unit: .month)),
-        plan(RevenueCatConfiguration.OfferingID.premiumYearly, 29.99, .init(value: 1, unit: .year)),
-        plan(RevenueCatConfiguration.OfferingID.familyMonthly, 5.99, .init(value: 1, unit: .month)),
-        plan(RevenueCatConfiguration.OfferingID.familyYearly, 44.99, .init(value: 1, unit: .year)),
+        plan(RevenueCatConfiguration.OfferingID.premiumMonthly, "3.99", .init(value: 1, unit: .month)),
+        plan(RevenueCatConfiguration.OfferingID.premiumYearly, "29.99", .init(value: 1, unit: .year)),
+        plan(RevenueCatConfiguration.OfferingID.familyMonthly, "5.99", .init(value: 1, unit: .month)),
+        plan(RevenueCatConfiguration.OfferingID.familyYearly, "44.99", .init(value: 1, unit: .year)),
     ]
 
-    private static func plan(_ id: String, _ price: Decimal, _ period: PlanOffer.Period) -> SubscriptionService.Plan {
+    private static func plan(_ id: String, _ priceText: String, _ period: PlanOffer.Period) -> SubscriptionService.Plan {
+        let price = Decimal(string: priceText) ?? 0
         let product = TestStoreProduct(
             localizedTitle: id,
             price: price,
-            localizedPriceString: "$\(price)",
+            localizedPriceString: "$\(priceText)",
             productIdentifier: id,
             productType: .autoRenewableSubscription,
             localizedDescription: id
         )
         return SubscriptionService.Plan(
             package: Package(identifier: id, packageType: .custom, storeProduct: product.toStoreProduct(), offeringIdentifier: "demo"),
-            offer: PlanOffer(id: id, price: price, priceText: "$\(price)", period: period, freeTrial: nil)
+            offer: PlanOffer(id: id, price: price, priceText: "$\(priceText)", period: period, freeTrial: nil)
         )
     }
 
@@ -198,7 +199,8 @@ struct DemoRootView: View {
     @State private var lock = BiometricLockService(checkOwner: { _ in false })
 
     var body: some View {
-        content
+        // A stack, because a group without content never runs its task.
+        ZStack { content }
             .environment(DemoMode.auth)
             .environment(DemoMode.householdViewModel)
             .task { await open() }

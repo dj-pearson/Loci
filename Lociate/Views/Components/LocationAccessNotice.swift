@@ -85,11 +85,13 @@ struct LocationAccessSection: View {
                 Button(title) {
                     locationService.performAccessStep()
                 }
+                .rowAction()
             }
         } header: {
             Text(String(localized: "Location"))
         } footer: {
             Text(locationService.accessExplanation)
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 

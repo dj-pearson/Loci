@@ -220,8 +220,12 @@ jobs:
   # Every main screen as an image, to look at before a release. Also starts the app for
   # real on each one, which the unit tests do not.
   screenshots:
-    name: Screenshots
+    name: Screenshots (${{ matrix.set }})
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [phone, small]
     if: github.ref != 'refs/heads/master'
     timeout-minutes: 45
     steps:
@@ -257,13 +261,15 @@ jobs:
             ARCHS=arm64
 
       - name: Take the screenshots
-        run: .github/scripts/ios-screenshots.sh build/screenshots/Build/Products/Debug-iphonesimulator/Lociate.app build/images
+        env:
+          SET: ${{ matrix.set }}
+        run: .github/scripts/ios-screenshots.sh "$SET" build/screenshots/Build/Products/Debug-iphonesimulator/Lociate.app build/images
 
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-screenshots
+          name: ios-screenshots-${{ matrix.set }}
           path: build/images
           if-no-files-found: warn
           retention-days: 14

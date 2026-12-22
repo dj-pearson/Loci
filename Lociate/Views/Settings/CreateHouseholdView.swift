@@ -74,11 +74,13 @@ struct CreateHouseholdView: View {
                 Section {
                     Text(String(localized: "You need an account to create a family."))
                     Button(String(localized: "Sign In")) { showSignIn = true }
+                        .rowAction()
                 }
             } else if !subscriptionService.currentTier.limits.hasFamilySharing {
                 Section {
                     Text(String(localized: "Creating a family is part of the Family plan. Joining one is free."))
                     Button(String(localized: "See Plans")) { showPaywall = true }
+                        .rowAction()
                 }
             }
 
@@ -91,6 +93,7 @@ struct CreateHouseholdView: View {
                 Text(String(localized: "Give your family group a name"))
             } footer: {
                 Text(String(localized: "You can invite up to 5 other family members to share voice notes at your favorite places."))
+                    .foregroundStyle(Palette.inkSecondary)
             }
         }
         .pinnedActions {

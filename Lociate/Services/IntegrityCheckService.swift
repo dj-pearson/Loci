@@ -35,6 +35,15 @@ final class IntegrityCheckService {
 
     /// Run all integrity checks. Call on app launch and periodically.
     func performChecks() {
+        #if targetEnvironment(simulator)
+        // A Mac's file system and libraries are behind the simulator, so every check fails.
+        logger.info("Integrity checks skipped on the simulator")
+        #else
+        runChecks()
+        #endif
+    }
+
+    private func runChecks() {
         var issues: [IntegrityIssue] = []
 
         if checkJailbreakPaths() { issues.append(.jailbreakPaths) }

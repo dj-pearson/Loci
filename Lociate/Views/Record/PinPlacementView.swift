@@ -49,8 +49,7 @@ struct PinPlacementView: View {
                     .padding(Space.md)
             }
             .background(Palette.paper.ignoresSafeArea())
-            .navigationTitle(String(localized: "Place the Pin"))
-            .navigationBarTitleDisplayMode(.inline)
+            .mapScreenTitle(String(localized: "Place the Pin"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "Cancel")) {
