@@ -15,6 +15,7 @@ struct LocalDataWiper {
         "loci_alerted_at",
         "loci_deferred_alerts",
         "loci_geofence_last_place",
+        "loci_account_link_purpose",
     ]
     private static let defaultsPrefixes = ["loci_edited_transcription_", "loci_pending_profile_"]
     private static let widgetKeys = ["widget_last_latitude", "widget_last_longitude", "widget_is_premium"]
@@ -75,12 +76,7 @@ struct LocalDataWiper {
             }
         }
         AudioEncryptionService.cleanupTempFiles()
-        let temporary = (try? fileManager.contentsOfDirectory(
-            at: temporaryDirectory, includingPropertiesForKeys: nil
-        )) ?? []
-        for item in temporary where item.lastPathComponent.hasPrefix("loci-export-") {
-            try? fileManager.removeItem(at: item)
-        }
+        DataExportService(temporaryDirectory: temporaryDirectory).deleteExports()
     }
 
     private func deleteSettings() {

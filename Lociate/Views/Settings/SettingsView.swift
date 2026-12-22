@@ -10,16 +10,14 @@ struct SettingsView: View {
 
     @Bindable var viewModel: SettingsViewModel
     var householdViewModel: HouseholdViewModel
-    var biometricService: BiometricLockService?
+    var biometricService: BiometricLockService
 
     @State private var showSignOutConfirmation = false
     @State private var showSignOutFailure = false
     @State private var clearCacheMessage: String?
     @State private var showCreateHousehold = false
     @State private var showJoinHousehold = false
-    @State private var isExportingData = false
-    @State private var exportURL: URL?
-    @State private var showExportShare = false
+    @State private var showSignIn = false
 
     /// Read from the services, never copied: they are the only record of who is signed in.
     private var account: AccountSummary {
@@ -31,7 +29,7 @@ struct SettingsView: View {
             accountHeaderCard
             accountSection
             SyncSection()
-            privacySection
+            PrivacySection(isSignedIn: account.isSignedIn, biometricService: biometricService)
             notificationsSection
             LocationAccessSection()
             dataSection
@@ -39,6 +37,9 @@ struct SettingsView: View {
             aboutSection
         }
         .navigationTitle(String(localized: "Settings"))
+        .sheet(isPresented: $showSignIn) {
+            SignInView()
+        }
     }
 
     // MARK: - Account Header Card (US-173)
@@ -111,91 +112,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Privacy Section
-
-    private var privacySection: some View {
-        Section(String(localized: "Privacy")) {
-            if let biometricService, biometricService.canUseBiometrics() {
-                Toggle(isOn: Binding(
-                    get: { biometricService.isBiometricLockEnabled },
-                    set: { newValue in
-                        // US-184: Refuse to enable biometric lock on a
-                        // compromised device — the OS-level biometric API
-                        // cannot be trusted under jailbreak.
-                        if IntegrityCheckService.shared.shouldBlockSensitiveOperations {
-                            return
-                        }
-                        if newValue {
-                            Task {
-                                do {
-                                    let authenticated = try await biometricService.authenticate()
-                                    if authenticated {
-                                        biometricService.isBiometricLockEnabled = true
-                                    }
-                                } catch {
-                                    // Authentication failed — don't enable
-                                }
-                            }
-                        } else {
-                            biometricService.isBiometricLockEnabled = false
-                        }
-                    }
-                )) {
-                    Label(
-                        String(localized: "Require \(biometricService.biometricType.displayName)"),
-                        systemImage: biometricService.biometricType.systemImageName
-                    )
-                }
-                .disabled(IntegrityCheckService.shared.shouldBlockSensitiveOperations)
-            } else {
-                Label(
-                    String(localized: "Biometric Lock"),
-                    systemImage: "lock"
-                )
-                .foregroundStyle(.secondary)
-
-                Text(String(localized: "Biometric authentication is not available on this device."))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-
-            // US-149: Security audit log for transparency
-            NavigationLink {
-                SecurityAuditLogView()
-            } label: {
-                Label(
-                    String(localized: "Security Log"),
-                    systemImage: "shield.checkered"
-                )
-            }
-
-            // Data export — US-184: refuse on compromised devices.
-            Button {
-                Task { await exportData() }
-            } label: {
-                if isExportingData {
-                    HStack {
-                        Label(String(localized: "Exporting Data..."), systemImage: "square.and.arrow.up")
-                        Spacer()
-                        ProgressView()
-                    }
-                } else {
-                    Label(String(localized: "Export My Data"), systemImage: "square.and.arrow.up")
-                }
-            }
-            .disabled(isExportingData || IntegrityCheckService.shared.shouldBlockSensitiveOperations)
-            .sheet(isPresented: $showExportShare) {
-                if let url = exportURL {
-                    ShareSheet(items: [url])
-                }
-            }
-
-            if account.isSignedIn {
-                DeleteAccountButton()
-            }
-        }
-    }
-
     // MARK: - Account Section
 
     private var accountSection: some View {
@@ -235,8 +151,8 @@ struct SettingsView: View {
                 }
 
                 // US-176: Real Sign In destination (was a Text placeholder).
-                NavigationLink {
-                    SignInView()
+                Button {
+                    showSignIn = true
                 } label: {
                     Label(String(localized: "Sign In"), systemImage: "person.badge.plus")
                 }
@@ -403,6 +319,10 @@ struct SettingsView: View {
             }
             .clearCacheAlert(message: $clearCacheMessage)
 
+            NavigationLink(value: AppRoute.archivedNotes) {
+                Label(String(localized: "Archived Notes"), systemImage: "archivebox")
+            }
+
             Button(role: .destructive) {
                 showDeleteArchivedConfirmation = true
             } label: {
@@ -428,8 +348,6 @@ struct SettingsView: View {
             } message: {
                 Text(String(localized: "\(deletedArchivedCount) audio file(s) deleted."))
             }
-            // US-176: Removed duplicate "Export Data" NavigationLink stub — the
-            // working "Export My Data" button already lives in the Privacy section.
         }
     }
 
@@ -528,82 +446,6 @@ struct SettingsView: View {
         formatter.countStyle = .file
         return formatter.string(fromByteCount: bytes)
     }
-
-    // MARK: - Data Export
-
-    private func exportData() async {
-        isExportingData = true
-        defer { isExportingData = false }
-
-        let descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.deletedAt == nil })
-        guard let loci = try? modelContext.fetch(descriptor) else { return }
-
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("loci-export-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-
-        // Export loci as JSON
-        let lociData = loci.map { locus -> [String: Any] in
-            [
-                "id": locus.id.uuidString,
-                "latitude": locus.latitude,
-                "longitude": locus.longitude,
-                "locationName": locus.locationName ?? "",
-                "transcription": locus.transcription,
-                "category": locus.categoryRawValue,
-                "isShared": locus.isShared,
-                "isArchived": locus.isArchived,
-                "createdAt": locus.createdAt.ISO8601Format(),
-                "updatedAt": locus.updatedAt.ISO8601Format(),
-            ]
-        }
-
-        if let jsonData = try? JSONSerialization.data(withJSONObject: lociData, options: .prettyPrinted) {
-            try? jsonData.write(to: tempDir.appendingPathComponent("loci.json"))
-        }
-
-        // Copy audio files
-        let audioDir = tempDir.appendingPathComponent("audio")
-        try? FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
-        let documentsURL = URL.documentsDirectory
-
-        for locus in loci {
-            let sourceURL = documentsURL.appendingPathComponent(locus.audioFileURL)
-            if FileManager.default.fileExists(atPath: sourceURL.path) {
-                try? FileManager.default.copyItem(
-                    at: sourceURL,
-                    to: audioDir.appendingPathComponent(locus.audioFileURL)
-                )
-            }
-        }
-
-        // Export user profile
-        let profileDescriptor = FetchDescriptor<UserProfile>()
-        if let profile = try? modelContext.fetch(profileDescriptor).first {
-            let profileData: [String: Any] = [
-                "displayName": profile.displayName,
-                "subscriptionTier": profile.subscriptionTier.rawValue,
-            ]
-            if let data = try? JSONSerialization.data(withJSONObject: profileData, options: .prettyPrinted) {
-                try? data.write(to: tempDir.appendingPathComponent("profile.json"))
-            }
-        }
-
-        // Create ZIP (using a simple directory share since ZIPFoundation isn't available)
-        exportURL = tempDir
-        showExportShare = true
-    }
-}
-
-// MARK: - ShareSheet
-
-private struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - SubscriptionTier Display Name

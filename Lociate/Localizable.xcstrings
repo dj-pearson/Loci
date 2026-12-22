@@ -4,15 +4,6 @@
     "\"Great coffee spot, try the oat milk latte\"": {
       "extractionState": "manual"
     },
-    "/mo": {
-      "extractionState": "manual"
-    },
-    "/yr": {
-      "extractionState": "manual"
-    },
-    "7-day free trial": {
-      "extractionState": "manual"
-    },
     "AI Categorization": {
       "extractionState": "manual"
     },
@@ -61,6 +52,9 @@
     "An unnamed place": {
       "extractionState": "manual"
     },
+    "And \\(names.count - limit) more, marked in loci.json.": {
+      "extractionState": "manual"
+    },
     "Another app or a call interrupted the recording. Everything up to then is kept.": {
       "extractionState": "manual"
     },
@@ -70,19 +64,16 @@
     "Archive": {
       "extractionState": "manual"
     },
+    "Archive a note to stop its alerts and take it off the map without deleting it.": {
+      "extractionState": "manual"
+    },
     "Archived Audio Deleted": {
       "extractionState": "manual"
     },
-    "Archived Loci": {
+    "Archived Notes": {
       "extractionState": "manual"
     },
     "Are you sure you want to remove \\(member.displayName) from the family?": {
-      "extractionState": "manual"
-    },
-    "Audio Files": {
-      "extractionState": "manual"
-    },
-    "Audio Storage": {
       "extractionState": "manual"
     },
     "Audio engine error: \\(message)": {
@@ -95,6 +86,9 @@
       "extractionState": "manual"
     },
     "Authentication failed: \\(underlying.localizedDescription)": {
+      "extractionState": "manual"
+    },
+    "Billing": {
       "extractionState": "manual"
     },
     "Biometric Lock": {
@@ -115,6 +109,9 @@
     "Cancel": {
       "extractionState": "manual"
     },
+    "Categories picked for you": {
+      "extractionState": "manual"
+    },
     "Category": {
       "extractionState": "manual"
     },
@@ -124,10 +121,13 @@
     "Change or Cancel Plan": {
       "extractionState": "manual"
     },
+    "Check Your Email": {
+      "extractionState": "manual"
+    },
     "Choose Your Plan": {
       "extractionState": "manual"
     },
-    "Clear": {
+    "Choose a New Password": {
       "extractionState": "manual"
     },
     "Clear Cache": {
@@ -142,9 +142,6 @@
     "Cloud sync": {
       "extractionState": "manual"
     },
-    "Cloud sync & backup": {
-      "extractionState": "manual"
-    },
     "Cloud sync requires a Premium subscription. Upgrade to back up and sync across devices.": {
       "extractionState": "manual"
     },
@@ -155,6 +152,12 @@
       "extractionState": "manual"
     },
     "Confirm Your Identity": {
+      "extractionState": "manual"
+    },
+    "Confirm it's you to export your notes": {
+      "extractionState": "manual"
+    },
+    "Confirm your email first. Open the link we sent you.": {
       "extractionState": "manual"
     },
     "Continue": {
@@ -193,22 +196,19 @@
     "Data": {
       "extractionState": "manual"
     },
-    "Data Management": {
-      "extractionState": "manual"
-    },
-    "Database (est.)": {
-      "extractionState": "manual"
-    },
     "Delete": {
       "extractionState": "manual"
     },
     "Delete Account": {
       "extractionState": "manual"
     },
-    "Delete All Archived": {
+    "Delete All": {
       "extractionState": "manual"
     },
     "Delete All Archived Audio": {
+      "extractionState": "manual"
+    },
+    "Delete All Archived Notes": {
       "extractionState": "manual"
     },
     "Delete Archived Audio": {
@@ -224,9 +224,6 @@
       "extractionState": "manual"
     },
     "Delete Voice Notes": {
-      "extractionState": "manual"
-    },
-    "Delete \\(archivedLoci.count) Archived Loci": {
       "extractionState": "manual"
     },
     "Delete \\(selectedOwnLoci().count)": {
@@ -304,6 +301,9 @@
     "Email": {
       "extractionState": "manual"
     },
+    "Email Confirmed": {
+      "extractionState": "manual"
+    },
     "Enable Location": {
       "extractionState": "manual"
     },
@@ -334,16 +334,10 @@
     "Everything in Premium": {
       "extractionState": "manual"
     },
-    "Export": {
-      "extractionState": "manual"
-    },
-    "Export Data": {
+    "Export Failed": {
       "extractionState": "manual"
     },
     "Export My Data": {
-      "extractionState": "manual"
-    },
-    "Export coming in a future update.": {
       "extractionState": "manual"
     },
     "Exporting Data...": {
@@ -382,13 +376,10 @@
     "Family Sharing": {
       "extractionState": "manual"
     },
-    "Family member management": {
+    "Family for Life": {
       "extractionState": "manual"
     },
     "Family sharing": {
-      "extractionState": "manual"
-    },
-    "Family sharing (up to 6)": {
       "extractionState": "manual"
     },
     "Family sharing disabled on this device.": {
@@ -403,9 +394,6 @@
     "Feature Comparison": {
       "extractionState": "manual"
     },
-    "Find voice notes by keyword, category, or location name.": {
-      "extractionState": "manual"
-    },
     "Finishing your recording...": {
       "extractionState": "manual"
     },
@@ -418,13 +406,10 @@
     "Free": {
       "extractionState": "manual"
     },
-    "Free trial": {
+    "Free for \\(freeTrial.text), then \\(billedText). Renews automatically until you cancel in your App Store settings, at least 24 hours before the trial or the current period ends.": {
       "extractionState": "manual"
     },
     "Full-Text Search": {
-      "extractionState": "manual"
-    },
-    "Full-text search": {
       "extractionState": "manual"
     },
     "Full-text search requires a Premium subscription. Upgrade to search all your voice notes.": {
@@ -439,6 +424,9 @@
     "Get Started": {
       "extractionState": "manual"
     },
+    "Getting prices...": {
+      "extractionState": "manual"
+    },
     "Getting the note...": {
       "extractionState": "manual"
     },
@@ -449,6 +437,9 @@
       "extractionState": "manual"
     },
     "Guest": {
+      "extractionState": "manual"
+    },
+    "Have Premium pick the category for you": {
       "extractionState": "manual"
     },
     "Having trouble? Try resetting your password.": {
@@ -475,10 +466,7 @@
     "Hybrid": {
       "extractionState": "manual"
     },
-    "If this email is available, you will receive a confirmation.": {
-      "extractionState": "manual"
-    },
-    "If this email is registered, a password reset link has been sent.": {
+    "If \\(email) has an account, we sent it a link. Open it on this iPhone to choose a new password.": {
       "extractionState": "manual"
     },
     "If you pass a note during quiet hours, the alert arrives when they end.": {
@@ -487,7 +475,7 @@
     "Invalid Apple ID credential. Please try again.": {
       "extractionState": "manual"
     },
-    "Invalid email or password.": {
+    "Invalid email or password. After several wrong tries, sign-in pauses for 15 minutes. Wait, or reset your password.": {
       "extractionState": "manual"
     },
     "Invite Code": {
@@ -508,13 +496,13 @@
     "Join my family on Lociate! Use invite code: \\(code)": {
       "extractionState": "manual"
     },
+    "Keep as many notes as you like, on all your devices. Family adds sharing with up to 6 people.": {
+      "extractionState": "manual"
+    },
     "Last Sync": {
       "extractionState": "manual"
     },
     "Later": {
-      "extractionState": "manual"
-    },
-    "Launch promo pricing — limited time!": {
       "extractionState": "manual"
     },
     "Leave": {
@@ -529,12 +517,6 @@
     "Let's Go!": {
       "extractionState": "manual"
     },
-    "Lifetime Family": {
-      "extractionState": "manual"
-    },
-    "Lifetime Individual": {
-      "extractionState": "manual"
-    },
     "List": {
       "extractionState": "manual"
     },
@@ -542,9 +524,6 @@
       "extractionState": "manual"
     },
     "Loading map": {
-      "extractionState": "manual"
-    },
-    "Loading more...": {
       "extractionState": "manual"
     },
     "Loading voice note": {
@@ -625,6 +604,9 @@
     "Lociate uses notifications to alert you when you return to a saved location. Enable notifications to receive proximity alerts.": {
       "extractionState": "manual"
     },
+    "Lock Not Turned On": {
+      "extractionState": "manual"
+    },
     "Locus Not Found": {
       "extractionState": "manual"
     },
@@ -688,6 +670,9 @@
     "Never": {
       "extractionState": "manual"
     },
+    "New Password": {
+      "extractionState": "manual"
+    },
     "New Voice Note": {
       "extractionState": "manual"
     },
@@ -697,7 +682,7 @@
     "Next": {
       "extractionState": "manual"
     },
-    "No Loci": {
+    "No Archived Notes": {
       "extractionState": "manual"
     },
     "No Loci Yet": {
@@ -706,10 +691,10 @@
     "No Results": {
       "extractionState": "manual"
     },
-    "No Results Found": {
+    "No connection. Nothing was deleted on this iPhone.": {
       "extractionState": "manual"
     },
-    "No connection. Nothing was deleted on this iPhone.": {
+    "No connection. Open the link again when you're back online.": {
       "extractionState": "manual"
     },
     "No connection. Your notes are safe on this iPhone and will sync later.": {
@@ -727,13 +712,16 @@
     "No nearby loci": {
       "extractionState": "manual"
     },
+    "No purchases were found for the Apple Account this iPhone uses in the App Store.": {
+      "extractionState": "manual"
+    },
     "No recordings could be read.": {
       "extractionState": "manual"
     },
     "No transcription available": {
       "extractionState": "manual"
     },
-    "No voice notes match \"\\(debouncedSearchText)\"": {
+    "No voice notes match \"\\(query)\"": {
       "extractionState": "manual"
     },
     "Not Now": {
@@ -752,6 +740,12 @@
       "extractionState": "manual"
     },
     "Notes you passed during quiet hours": {
+      "extractionState": "manual"
+    },
+    "Nothing Matches the Filter": {
+      "extractionState": "manual"
+    },
+    "Nothing is for sale right now. Please try again later.": {
       "extractionState": "manual"
     },
     "Notifications": {
@@ -773,6 +767,9 @@
       "extractionState": "manual"
     },
     "One More Step": {
+      "extractionState": "manual"
+    },
+    "One payment of \\(priceText). It doesn't renew.": {
       "extractionState": "manual"
     },
     "Only the household owner can perform this action.": {
@@ -811,6 +808,9 @@
     "Password": {
       "extractionState": "manual"
     },
+    "Password Changed": {
+      "extractionState": "manual"
+    },
     "Password does not meet security requirements.": {
       "extractionState": "manual"
     },
@@ -832,10 +832,7 @@
     "Pause recording": {
       "extractionState": "manual"
     },
-    "Permanently Delete All Archived": {
-      "extractionState": "manual"
-    },
-    "Pin more memories, sync everywhere, and share with family.": {
+    "Pay Once": {
       "extractionState": "manual"
     },
     "Pinned at": {
@@ -865,10 +862,13 @@
     "Please wait \\(formattedTime(remaining)) before trying again.": {
       "extractionState": "manual"
     },
-    "Prefer a one-time purchase?": {
+    "Premium": {
       "extractionState": "manual"
     },
-    "Premium": {
+    "Premium and Family": {
+      "extractionState": "manual"
+    },
+    "Premium for Life": {
       "extractionState": "manual"
     },
     "Premium for up to 6 household members.": {
@@ -881,6 +881,9 @@
       "extractionState": "manual"
     },
     "Preview": {
+      "extractionState": "manual"
+    },
+    "Prices could not be loaded. Check your connection and try again.": {
       "extractionState": "manual"
     },
     "Privacy": {
@@ -904,6 +907,9 @@
     "Proximity notifications will be suppressed during quiet hours.": {
       "extractionState": "manual"
     },
+    "Purchases": {
+      "extractionState": "manual"
+    },
     "Quiet Hours": {
       "extractionState": "manual"
     },
@@ -925,9 +931,6 @@
     "Re-record Audio": {
       "extractionState": "manual"
     },
-    "Recent Searches": {
-      "extractionState": "manual"
-    },
     "Record Again": {
       "extractionState": "manual"
     },
@@ -938,9 +941,6 @@
       "extractionState": "manual"
     },
     "Record a Voice Note": {
-      "extractionState": "manual"
-    },
-    "Record a voice note to pin it here.": {
       "extractionState": "manual"
     },
     "Record a voice note to pin it to your current location.": {
@@ -1003,9 +1003,6 @@
     "Reset Password": {
       "extractionState": "manual"
     },
-    "Restore Failed": {
-      "extractionState": "manual"
-    },
     "Restore Purchases": {
       "extractionState": "manual"
     },
@@ -1027,12 +1024,6 @@
     "Save": {
       "extractionState": "manual"
     },
-    "Save 37%": {
-      "extractionState": "manual"
-    },
-    "Save \\(Int(savings.rounded()))%": {
-      "extractionState": "manual"
-    },
     "Save \\(export.files.count) recordings": {
       "extractionState": "manual"
     },
@@ -1042,13 +1033,10 @@
     "Search": {
       "extractionState": "manual"
     },
-    "Search Your Loci": {
-      "extractionState": "manual"
-    },
-    "Search loci...": {
-      "extractionState": "manual"
-    },
     "Search voice notes...": {
+      "extractionState": "manual"
+    },
+    "Search your notes": {
       "extractionState": "manual"
     },
     "Security": {
@@ -1075,10 +1063,16 @@
     "Selected": {
       "extractionState": "manual"
     },
+    "Send It Again": {
+      "extractionState": "manual"
+    },
     "Send Password Reset Email": {
       "extractionState": "manual"
     },
     "Send Reset Link": {
+      "extractionState": "manual"
+    },
+    "Sent. Only the newest link works.": {
       "extractionState": "manual"
     },
     "Settings": {
@@ -1087,7 +1081,13 @@
     "Share": {
       "extractionState": "manual"
     },
+    "Share Anyway": {
+      "extractionState": "manual"
+    },
     "Share Invite Code": {
+      "extractionState": "manual"
+    },
+    "Share notes with up to 6 people": {
       "extractionState": "manual"
     },
     "Share this code with your family members so they can join.": {
@@ -1108,13 +1108,16 @@
     "Shared by \\(name)": {
       "extractionState": "manual"
     },
-    "Shared household loci": {
-      "extractionState": "manual"
-    },
     "Shared with family": {
       "extractionState": "manual"
     },
     "Shopping": {
+      "extractionState": "manual"
+    },
+    "Show All": {
+      "extractionState": "manual"
+    },
+    "Shows the plans that include search": {
       "extractionState": "manual"
     },
     "Sign In": {
@@ -1136,6 +1139,9 @@
       "extractionState": "manual"
     },
     "Skip": {
+      "extractionState": "manual"
+    },
+    "Some Recordings Are Missing": {
       "extractionState": "manual"
     },
     "Some notes didn't sync because your account is at the free limit.": {
@@ -1180,9 +1186,6 @@
     "Stop recording": {
       "extractionState": "manual"
     },
-    "Storage": {
-      "extractionState": "manual"
-    },
     "Storage Used": {
       "extractionState": "manual"
     },
@@ -1213,6 +1216,9 @@
     "Sync Now": {
       "extractionState": "manual"
     },
+    "Sync and backup": {
+      "extractionState": "manual"
+    },
     "Sync failed. Will retry automatically.": {
       "extractionState": "manual"
     },
@@ -1240,6 +1246,12 @@
     "That code isn't valid. Check it and try again.": {
       "extractionState": "manual"
     },
+    "That is your current password. Choose a different one.": {
+      "extractionState": "manual"
+    },
+    "The filter hides all of your notes.": {
+      "extractionState": "manual"
+    },
     "The home screen widget is a Premium feature. Upgrade to see nearby loci at a glance.": {
       "extractionState": "manual"
     },
@@ -1249,16 +1261,34 @@
     "The owner's Family plan isn't active, so nobody can join right now.": {
       "extractionState": "manual"
     },
+    "The text of these notes is in the export, but their recordings are not:": {
+      "extractionState": "manual"
+    },
+    "This Link Didn't Work": {
+      "extractionState": "manual"
+    },
     "This Week": {
       "extractionState": "manual"
     },
     "This device may have been modified. Some security features may be reduced.": {
       "extractionState": "manual"
     },
+    "This doesn't cancel a subscription you already have. Do that in your App Store settings.": {
+      "extractionState": "manual"
+    },
     "This household is full (maximum 6 members).": {
       "extractionState": "manual"
     },
     "This invite code has expired.": {
+      "extractionState": "manual"
+    },
+    "This is your plan.": {
+      "extractionState": "manual"
+    },
+    "This link can't sign you in. It may be old, already used, or meant for another device. Your email may be confirmed, so try signing in with your password.": {
+      "extractionState": "manual"
+    },
+    "This link is old, already used, or was asked for on another device. Ask for a new one from the sign-in screen on this iPhone.": {
       "extractionState": "manual"
     },
     "This note may have been deleted.": {
@@ -1294,9 +1324,6 @@
     "This will permanently remove the family group and all members. This cannot be undone.": {
       "extractionState": "manual"
     },
-    "This will remove orphaned audio files that are no longer associated with any locus.": {
-      "extractionState": "manual"
-    },
     "This will replace the current audio recording. This cannot be undone.": {
       "extractionState": "manual"
     },
@@ -1312,7 +1339,7 @@
     "Too many failed attempts. Try again in \\(formattedTime(remaining)).": {
       "extractionState": "manual"
     },
-    "Total Loci": {
+    "Too many requests. Wait a few minutes, then try again.": {
       "extractionState": "manual"
     },
     "Touch ID": {
@@ -1330,13 +1357,13 @@
     "Try again in \\(tracker.formattedTime(tracker.remainingLockoutSeconds))": {
       "extractionState": "manual"
     },
-    "Try broadening your search or using different keywords.": {
-      "extractionState": "manual"
-    },
     "Turn On Location": {
       "extractionState": "manual"
     },
     "Unable to determine your location. Please try again.": {
+      "extractionState": "manual"
+    },
+    "Unarchive": {
       "extractionState": "manual"
     },
     "Undo": {
@@ -1348,16 +1375,13 @@
     "Unknown location": {
       "extractionState": "manual"
     },
-    "Unlimited loci": {
-      "extractionState": "manual"
-    },
     "Unlimited loci, AI categorization, cloud sync, widget.": {
       "extractionState": "manual"
     },
-    "Unlock Lociate to access your notes": {
+    "Unlimited notes": {
       "extractionState": "manual"
     },
-    "Unlock the Full Lociate Experience": {
+    "Unlock Lociate to access your notes": {
       "extractionState": "manual"
     },
     "Unlock with \\(biometricService.biometricType.displayName)": {
@@ -1378,9 +1402,6 @@
     "Upgrade": {
       "extractionState": "manual"
     },
-    "Upgrade to Family": {
-      "extractionState": "manual"
-    },
     "Upgrade to Premium": {
       "extractionState": "manual"
     },
@@ -1391,6 +1412,9 @@
       "extractionState": "manual"
     },
     "Use This Spot": {
+      "extractionState": "manual"
+    },
+    "Use it the next time you sign in.": {
       "extractionState": "manual"
     },
     "User": {
@@ -1421,6 +1445,12 @@
       "extractionState": "manual"
     },
     "Warning": {
+      "extractionState": "manual"
+    },
+    "We sent a link to \\(email). Open it on this iPhone to finish. If you already have an account with this address, sign in or reset your password instead.": {
+      "extractionState": "manual"
+    },
+    "We sent you a link. Open it on this iPhone to choose a new password.": {
       "extractionState": "manual"
     },
     "Weak": {
@@ -1480,6 +1510,9 @@
     "You're In!": {
       "extractionState": "manual"
     },
+    "You're signed in.": {
+      "extractionState": "manual"
+    },
     "You've reached the free limit of \\(AppConstants.maxFreeLocis) loci. Upgrade to Premium for unlimited voice notes.": {
       "extractionState": "manual"
     },
@@ -1489,7 +1522,13 @@
     "Your Spatial Memory": {
       "extractionState": "manual"
     },
+    "Your account could not be created. Please try again.": {
+      "extractionState": "manual"
+    },
     "Your current location": {
+      "extractionState": "manual"
+    },
+    "Your data could not be exported. Check that your iPhone has free space, then try again.": {
       "extractionState": "manual"
     },
     "Your local data will be kept, but cloud sync will stop.": {
@@ -1525,6 +1564,15 @@
     "Your notes will no longer appear in Lociate. Save your recordings first if you want to keep listening to them.": {
       "extractionState": "manual"
     },
+    "Your password could not be changed. Ask for a new link and try again.": {
+      "extractionState": "manual"
+    },
+    "Your plan includes this.": {
+      "extractionState": "manual"
+    },
+    "Your purchases are restored.": {
+      "extractionState": "manual"
+    },
     "Your session could not be refreshed. Please sign in again.": {
       "extractionState": "manual"
     },
@@ -1549,6 +1597,9 @@
     "\\(author) left a note here:": {
       "extractionState": "manual"
     },
+    "\\(billedText). Renews automatically until you cancel in your App Store settings, at least 24 hours before the current period ends.": {
+      "extractionState": "manual"
+    },
     "\\(bulkArchivedLoci.count) voice notes archived": {
       "extractionState": "manual"
     },
@@ -1564,15 +1615,6 @@
     "\\(count) audio file(s) deleted.": {
       "extractionState": "manual"
     },
-    "\\(days)-day free trial": {
-      "extractionState": "manual"
-    },
-    "\\(days)-month free trial": {
-      "extractionState": "manual"
-    },
-    "\\(days)-week free trial": {
-      "extractionState": "manual"
-    },
     "\\(deletedArchivedCount) audio file(s) deleted.": {
       "extractionState": "manual"
     },
@@ -1585,10 +1627,22 @@
     "\\(locus.latitude, specifier: ": {
       "extractionState": "manual"
     },
-    "\\(results.count) results": {
+    "\\(percent)% less than paying monthly": {
       "extractionState": "manual"
     },
-    "\\(results.count) results for \"\\(query)\"": {
+    "\\(priceText) every \\(period.text)": {
+      "extractionState": "manual"
+    },
+    "\\(priceText) per day": {
+      "extractionState": "manual"
+    },
+    "\\(priceText) per month": {
+      "extractionState": "manual"
+    },
+    "\\(priceText) per week": {
+      "extractionState": "manual"
+    },
+    "\\(priceText) per year": {
       "extractionState": "manual"
     },
     "\\(selectedLocusIDs.count) selected": {

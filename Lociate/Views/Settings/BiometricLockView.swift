@@ -1,9 +1,13 @@
 import SwiftUI
 
 struct BiometricLockView: View {
-    var biometricService: BiometricLockService
+    let biometricService: BiometricLockService
+    let phase: ScenePhase
 
     @State private var errorMessage: String?
+    /// Face ID's own prompt makes the app inactive for a moment, so becoming active again
+    /// is no reason to ask again. Having been in the background is.
+    @State private var hasAsked = false
 
     var body: some View {
         ZStack {
@@ -44,11 +48,20 @@ struct BiometricLockView: View {
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Spacing.sm))
                 }
+                .disabled(biometricService.isAuthenticating)
                 .padding(.horizontal, Theme.Spacing.xl)
             }
         }
-        .task {
-            await unlock()
+        .onChange(of: phase, initial: true) { _, phase in
+            switch phase {
+            case .background:
+                hasAsked = false
+            case .active where !hasAsked:
+                hasAsked = true
+                Task { await unlock() }
+            default:
+                break
+            }
         }
     }
 

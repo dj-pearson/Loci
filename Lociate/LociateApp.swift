@@ -20,6 +20,7 @@ struct LociateApp: App {
     @State private var notificationService = AppServices.shared.notificationService
     @State private var locationService = AppServices.shared.locationService
     @State private var biometricService = BiometricLockService()
+    @State private var privacyShield = PrivacyShield()
     @State private var networkMonitor = AppServices.shared.networkMonitor
     @State private var authService = AppServices.shared.authService
     @State private var subscriptionService = AppServices.shared.subscriptionService
@@ -55,7 +56,7 @@ struct LociateApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
+            Group {
                 switch store {
                 case .ready(let container):
                     mainView(container: container)
@@ -70,29 +71,19 @@ struct LociateApp: App {
                         }
                     )
                 }
-
-                // Over both, because the recovery screen can hand out recordings.
-                if biometricService.isLocked {
-                    BiometricLockView(biometricService: biometricService)
-                        .transition(.opacity)
-                }
-
-                // US-175: Cover sensitive content (maps, transcripts, location names)
-                // whenever the app is not .active so the iOS app switcher snapshot
-                // and brief .inactive states (Control Center, Notification Center) do
-                // not leak user data.
-                if scenePhase != .active {
-                    PrivacyScreenOverlay()
-                        .transition(.opacity)
-                        .ignoresSafeArea()
-                }
             }
-            .animation(.easeInOut(duration: 0.15), value: biometricService.isLocked)
-            .animation(.easeInOut(duration: 0.15), value: scenePhase)
+            .onAppear(perform: updateShield)
+            .onChange(of: biometricService.isLocked, updateShield)
             .onChange(of: scenePhase) { _, newPhase in
                 scenePhaseDidChange(to: newPhase)
+                privacyShield.update(phase: newPhase, lock: biometricService)
             }
         }
+    }
+
+    /// Covers both screens, because the recovery screen can hand out recordings.
+    private func updateShield() {
+        privacyShield.update(phase: scenePhase, lock: biometricService)
     }
 
     private func mainView(container: ModelContainer) -> some View {
@@ -107,7 +98,13 @@ struct LociateApp: App {
             .environment(householdViewModel)
             .environment(syncManager)
             .onOpenURL { url in
-                navigationRouter.handleURL(url)
+                guard AccountLink.isCallback(url) else {
+                    navigationRouter.handleURL(url)
+                    return
+                }
+                Task {
+                    navigationRouter.openAccountLink(await authService.handleAccountLink(url))
+                }
             }
             .modelContainer(container)
     }
@@ -144,26 +141,6 @@ struct LociateApp: App {
     }
 }
 
-/// US-175: Full-screen overlay that masks sensitive UI whenever the scene is not
-/// .active. Renders a branded blurred surface with the app mark.
-private struct PrivacyScreenOverlay: View {
-    var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(.ultraThickMaterial)
-            VStack(spacing: 12) {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.system(size: 44, weight: .semibold))
-                    .foregroundStyle(.tint)
-                Text("Lociate")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(NavigationRouter.self) private var navigationRouter
@@ -176,7 +153,6 @@ struct ContentView: View {
     @Environment(HouseholdViewModel.self) private var householdViewModel
     @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil }) private var loci: [Locus]
 
-    @State private var selectedTab: AppTab = .map
     @State private var mapViewModel: HomeMapViewModel?
     @State private var settingsViewModel = SettingsViewModel()
     @State private var audioCacheManager = AudioCacheManager()
@@ -211,6 +187,8 @@ struct ContentView: View {
             IntegrityCheckService.shared.performChecks()
 
             Task.detached(priority: .background) {
+                // Left behind if the app was closed while sharing an export.
+                DataExportService().deleteExports()
                 AudioEncryptionService.migrateUnencryptedFiles { fileName in
                     RecordingDraftStore().all.contains { $0.fileName == fileName }
                 }
@@ -221,9 +199,9 @@ struct ContentView: View {
     private var mainAppView: some View {
         @Bindable var router = navigationRouter
 
-        return TabView(selection: $selectedTab) {
+        return TabView(selection: $router.selectedTab) {
             // Map Tab
-            NavigationStack {
+            NavigationStack(path: $router.mapPath) {
                 ZStack(alignment: .top) {
                     if let vm = mapViewModel {
                         HomeMapView(
@@ -241,9 +219,7 @@ struct ContentView: View {
                         .background(.ultraThinMaterial)
                     }
                 }
-                .navigationDestination(item: $router.selectedLocusId) { locusId in
-                    LocusDeepLinkView(locusId: locusId)
-                }
+                .appRoutes()
             }
             .tabItem {
                 Label(String(localized: "Map"), systemImage: "map.fill")
@@ -253,7 +229,7 @@ struct ContentView: View {
             .accessibilityHint(String(localized: "View voice notes on a map"))
 
             // List Tab
-            NavigationStack {
+            NavigationStack(path: $router.listPath) {
                 if let vm = mapViewModel {
                     LocusListView(
                         viewModel: vm,
@@ -261,9 +237,7 @@ struct ContentView: View {
                         navigationRouter: navigationRouter
                     )
                     .navigationTitle(String(localized: "Loci"))
-                    .navigationDestination(item: $router.selectedLocusId) { locusId in
-                        LocusDeepLinkView(locusId: locusId)
-                    }
+                    .appRoutes()
                 }
             }
             .tabItem {
@@ -274,12 +248,13 @@ struct ContentView: View {
             .accessibilityHint(String(localized: "Browse voice notes in a list"))
 
             // Settings Tab
-            NavigationStack {
+            NavigationStack(path: $router.settingsPath) {
                 SettingsView(
                     viewModel: settingsViewModel,
                     householdViewModel: householdViewModel,
                     biometricService: biometricService
                 )
+                .appRoutes()
             }
             .tabItem {
                 Label(String(localized: "Settings"), systemImage: "gearshape.fill")
@@ -289,11 +264,19 @@ struct ContentView: View {
             .accessibilityHint(String(localized: "App preferences and account"))
         }
         .symbolRenderingMode(.hierarchical)
+        .sheet(item: $router.rootSheet) { sheet in
+            switch sheet {
+            case .paywall(let feature):
+                PaywallView(subscriptionService: subscriptionService, blockedFeature: feature)
+            case .accountLink(let outcome):
+                AccountLinkView(outcome: outcome)
+            }
+        }
         .onAppear {
             if mapViewModel == nil {
                 mapViewModel = HomeMapViewModel(locationService: locationService)
             }
-            navigationRouter.consumePendingDeepLink()
+            navigationRouter.mainScreenDidAppear()
             audioCacheManager.cleanupIfNeeded(modelContext: modelContext)
         }
     }
@@ -311,8 +294,17 @@ struct ContentView: View {
     }
 }
 
-enum AppTab: Hashable {
-    case map
-    case list
-    case settings
+private extension View {
+    /// The screens every tab can push. Goes on the root of its navigation stack.
+    func appRoutes() -> some View {
+        navigationDestination(for: AppRoute.self) { route in
+            switch route {
+            case .note(let id):
+                LocusDeepLinkView(locusId: id)
+                    .id(id)
+            case .archivedNotes:
+                ArchivedNotesView()
+            }
+        }
+    }
 }

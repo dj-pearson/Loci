@@ -56,6 +56,7 @@ PLURALS: dict[str, dict[str, str]] = {
 # catalog — iOS reads them from a separate table.
 INFO_PLIST_KEYS = [
     "CFBundleDisplayName",
+    "NSFaceIDUsageDescription",
     "NSLocationAlwaysAndWhenInUseUsageDescription",
     "NSLocationWhenInUseUsageDescription",
     "NSMicrophoneUsageDescription",
@@ -133,7 +134,8 @@ def build_info_catalog() -> dict:
         if key == "CFBundleDisplayName":
             value = "Lociate"
         if not value:
-            continue
+            # iOS ends an app that asks for something without its purpose text.
+            sys.exit(f"{plist_path} has no text for {key}")
         strings[key] = {
             "extractionState": "manual",
             "localizations": {

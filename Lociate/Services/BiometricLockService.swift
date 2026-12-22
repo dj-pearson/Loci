@@ -6,7 +6,9 @@ import LocalAuthentication
 final class BiometricLockService {
     // MARK: - State
 
-    var isLocked = false
+    private(set) var isLocked: Bool
+    /// True while the system is asking for Face ID or the passcode.
+    private(set) var isAuthenticating = false
 
     // MARK: - Settings (saved to UserDefaults)
 
@@ -18,9 +20,17 @@ final class BiometricLockService {
     private static let lockEnabledKey = "loci_biometric_lock_enabled"
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    /// Asks the owner of the phone to identify themselves. Injected so tests can answer.
+    typealias OwnerCheck = @MainActor (_ reason: String) async throws -> Bool
+    private let checkOwner: OwnerCheck
+
+    init(defaults: UserDefaults = .standard, checkOwner: @escaping OwnerCheck = BiometricLockService.askOwner) {
         self.defaults = defaults
-        isBiometricLockEnabled = defaults.bool(forKey: Self.lockEnabledKey)
+        self.checkOwner = checkOwner
+        let isEnabled = defaults.bool(forKey: Self.lockEnabledKey)
+        isBiometricLockEnabled = isEnabled
+        // Locked from the first frame, before the app has even become active.
+        isLocked = isEnabled
     }
 
     // MARK: - Grace Period
@@ -55,17 +65,21 @@ final class BiometricLockService {
     /// Triggers biometric prompt with device passcode fallback.
     /// Returns `true` if authentication succeeded.
     func authenticate() async throws -> Bool {
-        let context = LAContext()
-        context.localizedFallbackTitle = String(localized: "Use Passcode")
+        try await authenticate(reason: String(localized: "Unlock Lociate to access your notes"))
+    }
 
-        // Use deviceOwnerAuthentication to allow passcode fallback
-        let reason = String(localized: "Unlock Lociate to access your notes")
+    /// Makes sure the owner is the one asking, before something leaves the app.
+    func confirmOwner(reason: String) async throws -> Bool {
+        try await authenticate(reason: reason)
+    }
+
+    private func authenticate(reason: String) async throws -> Bool {
+        guard !isAuthenticating else { return false }
+        isAuthenticating = true
+        defer { isAuthenticating = false }
 
         do {
-            let success = try await context.evaluatePolicy(
-                .deviceOwnerAuthentication,
-                localizedReason: reason
-            )
+            let success = try await checkOwner(reason)
             if success {
                 lastAuthenticatedDate = Date()
                 isLocked = false
@@ -76,6 +90,21 @@ final class BiometricLockService {
             SecurityAuditLogger.shared.log(event: .biometricFailure)
             throw BiometricError.authenticationFailed(error)
         }
+    }
+
+    static func askOwner(reason: String) async throws -> Bool {
+        let context = LAContext()
+        context.localizedFallbackTitle = String(localized: "Use Passcode")
+
+        var error: NSError?
+        // With passcode fallback.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            // A phone without a passcode has no owner to check, and locking its user out
+            // of their own notes would protect nothing.
+            if (error as? LAError)?.code == .passcodeNotSet { return true }
+            throw error ?? LAError(.authenticationFailed)
+        }
+        return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
     }
 
     // MARK: - Lock Management
@@ -89,6 +118,8 @@ final class BiometricLockService {
             isLocked = false
             return
         }
+        // The prompt itself makes the app inactive and then active again.
+        guard !isAuthenticating else { return }
 
         if let lastAuth = lastAuthenticatedDate,
            Date().timeIntervalSince(lastAuth) < Self.gracePeriod {
