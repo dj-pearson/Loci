@@ -9,6 +9,7 @@ struct AccountView: View {
     @State private var isEditingName = false
     @State private var draftDisplayName: String = ""
     @State private var showSignOutConfirmation = false
+    @State private var showSignOutEverywhereConfirmation = false
     @State private var errorMessage: String?
 
     @FocusState private var nameFieldFocused: Bool
@@ -115,7 +116,25 @@ struct AccountView: View {
                     Task { await signOut() }
                 }
             } message: {
-                Text(String(localized: "Your local data will be kept, but cloud sync will stop."))
+                Text(String(localized: "Your notes stay on this iPhone, but sync stops here. Your other devices stay signed in."))
+            }
+
+            Button(role: .destructive) {
+                showSignOutEverywhereConfirmation = true
+            } label: {
+                Label(String(localized: "Sign Out on All Devices"), systemImage: "iphone.slash")
+                    .rowAction(Palette.signal)
+            }
+            .confirmationDialog(
+                String(localized: "Sign Out on All Devices"),
+                isPresented: $showSignOutEverywhereConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "Sign Out on All Devices"), role: .destructive) {
+                    Task { await signOut(everywhere: true) }
+                }
+            } message: {
+                Text(String(localized: "Use this if you lost a device. The others can take up to an hour to sign out. Notes stay on each device."))
             }
 
             DeleteAccountButton { dismiss() }
@@ -155,9 +174,13 @@ struct AccountView: View {
         }
     }
 
-    private func signOut() async {
+    private func signOut(everywhere: Bool = false) async {
         do {
-            try await authService.signOut()
+            if everywhere {
+                try await authService.signOutEverywhere()
+            } else {
+                try await authService.signOut()
+            }
             dismiss()
         } catch {
             errorMessage = String(localized: "Could not sign out. Please try again.")

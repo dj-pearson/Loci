@@ -2,14 +2,76 @@ import Foundation
 import os.log
 import Supabase
 import UIKit
+import UserNotifications
 
-/// Registers the device with APNs and keeps `users.apns_token` in sync (US-195).
-///
-/// Everything downstream of a device token already existed — the entitlement
-/// declares `aps-environment`, Info.plist declares the `remote-notification`
-/// background mode, `users.apns_token` is a column, and the digest edge function
-/// reads it — but nothing ever called `registerForRemoteNotifications()`, so the
-/// column was always null and every server-side push was skipped.
+/// Where the server keeps the phones of an account. A protocol so tests can take the network away.
+@MainActor
+protocol PushTokenStore: AnyObject {
+    /// Whether a session is stored, without asking the server.
+    var isSignedIn: Bool { get }
+    /// Makes the token this account's, and nobody else's.
+    func save(_ token: String) async throws
+    /// Leaves the account's other phones alone.
+    func clear(_ token: String) async throws
+}
+
+/// iOS's side of push: asking for a token, and giving it up.
+@MainActor
+protocol PushRegistering: AnyObject {
+    func isAuthorized() async -> Bool
+    func register()
+    /// Works without a connection. Whatever is sent to the old token no longer arrives.
+    func unregister()
+}
+
+@MainActor
+private final class SupabasePushTokenStore: PushTokenStore {
+    private let supabase: SupabaseClient
+
+    init(supabase: SupabaseClient) {
+        self.supabase = supabase
+    }
+
+    var isSignedIn: Bool { supabase.auth.currentUser != nil }
+
+    func save(_ token: String) async throws {
+        try await requireSession()
+        try await supabase
+            .rpc("register_push_token", params: ["p_platform": "ios", "p_token": token])
+            .execute()
+    }
+
+    func clear(_ token: String) async throws {
+        try await requireSession()
+        try await supabase
+            .rpc("unregister_push_token", params: ["p_token": token])
+            .execute()
+    }
+
+    /// Asked first, because removing a token without a valid session changes nothing and
+    /// reports no error.
+    private func requireSession() async throws {
+        _ = try await supabase.auth.session
+    }
+}
+
+@MainActor
+private final class SystemPushRegistration: PushRegistering {
+    func isAuthorized() async -> Bool {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
+    }
+
+    func register() {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func unregister() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+    }
+}
+
+/// Registers this phone with APNs, and tells the server which account it belongs to
+/// (US-195, US-197). Each phone adds and removes only itself.
 @MainActor
 @Observable
 final class PushRegistrationService: PushTokenSyncing {
@@ -17,7 +79,8 @@ final class PushRegistrationService: PushTokenSyncing {
 
     private let logger = Logger(subsystem: "app.lociate.ios", category: "PushRegistration")
     private let defaults: UserDefaults
-    private let supabase: SupabaseClient
+    private let store: any PushTokenStore
+    private let device: any PushRegistering
 
     /// Last token we successfully wrote, so a repeat launch does not re-upsert.
     private static let syncedTokenKey = "push_synced_apns_token"
@@ -29,10 +92,12 @@ final class PushRegistrationService: PushTokenSyncing {
 
     init(
         defaults: UserDefaults = .standard,
-        supabase: SupabaseClient = SupabaseClientProvider.shared
+        store: (any PushTokenStore)? = nil,
+        device: (any PushRegistering)? = nil
     ) {
         self.defaults = defaults
-        self.supabase = supabase
+        self.store = store ?? SupabasePushTokenStore(supabase: SupabaseClientProvider.shared)
+        self.device = device ?? SystemPushRegistration()
         currentToken = defaults.string(forKey: Self.syncedTokenKey)
             ?? defaults.string(forKey: Self.pendingTokenKey)
     }
@@ -49,7 +114,9 @@ final class PushRegistrationService: PushTokenSyncing {
             logger.debug("Notification permission not granted — skipping APNs registration")
             return
         }
-        UIApplication.shared.registerForRemoteNotifications()
+        // Every push is about an account. Signed out, the phone stays unregistered.
+        guard store.isSignedIn else { return }
+        device.register()
     }
 
     // MARK: - Token lifecycle
@@ -83,19 +150,14 @@ final class PushRegistrationService: PushTokenSyncing {
     func syncPendingToken() async {
         guard let token = defaults.string(forKey: Self.pendingTokenKey) else { return }
 
-        guard let userId = await currentUserId() else {
+        guard store.isSignedIn else {
             // Signed out: keep the token queued for after the next sign-in.
             logger.debug("No session — leaving APNs token queued")
             return
         }
 
         do {
-            try await supabase
-                .from("users")
-                .update(["apns_token": token])
-                .eq("auth_id", value: userId)
-                .execute()
-
+            try await store.save(token)
             defaults.set(token, forKey: Self.syncedTokenKey)
             defaults.removeObject(forKey: Self.pendingTokenKey)
             logger.info("APNs token registered for the current user")
@@ -114,28 +176,28 @@ final class PushRegistrationService: PushTokenSyncing {
             defaults.set(token, forKey: Self.pendingTokenKey)
             defaults.removeObject(forKey: Self.syncedTokenKey)
         }
+        // Signing out gave the token up, so there may be none until iOS sends a new one.
+        registerIfAuthorized(isAuthorized: await device.isAuthorized())
         await syncPendingToken()
     }
 
-    /// Clears the stored token server-side and locally.
+    /// Clears the stored token server-side and locally, and gives it up on this phone.
     ///
     /// Without this, a signed-out device keeps receiving another account's
-    /// digests, and a shared device leaks notifications across users.
+    /// digests, and a shared device leaks notifications across users. Giving it up needs
+    /// no connection, so it also covers a sign-out while offline.
     func handleSignOut() async {
         defer {
+            device.unregister()
             defaults.removeObject(forKey: Self.syncedTokenKey)
             defaults.removeObject(forKey: Self.pendingTokenKey)
             currentToken = nil
         }
 
-        guard let userId = await currentUserId() else { return }
+        guard store.isSignedIn, let token = currentToken else { return }
 
         do {
-            try await supabase
-                .from("users")
-                .update(["apns_token": String?.none])
-                .eq("auth_id", value: userId)
-                .execute()
+            try await store.clear(token)
             logger.info("APNs token cleared for the signed-out user")
         } catch {
             logger.error("Failed to clear APNs token: \(error.localizedDescription, privacy: .public)")
@@ -145,18 +207,9 @@ final class PushRegistrationService: PushTokenSyncing {
     /// Drops local token state after account deletion. The row is already gone,
     /// so there is nothing to clear server-side.
     func handleAccountDeleted() {
+        device.unregister()
         defaults.removeObject(forKey: Self.syncedTokenKey)
         defaults.removeObject(forKey: Self.pendingTokenKey)
         currentToken = nil
-    }
-
-    // MARK: - Helpers
-
-    private func currentUserId() async -> String? {
-        do {
-            return try await supabase.auth.session.user.id.uuidString
-        } catch {
-            return nil
-        }
     }
 }

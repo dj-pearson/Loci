@@ -96,9 +96,10 @@ private final class FakeAuthBackend: AuthBackend {
 
     func signOut(onlyThisDevice: Bool) async throws {
         signOutScopes.append(onlyThisDevice)
-        if isOffline && !onlyThisDevice { throw URLError(.notConnectedToInternet) }
+        // Like the SDK: the stored session goes first, then the server is told.
         cachedIdentity = nil
         send(.signedOut)
+        if isOffline { throw URLError(.notConnectedToInternet) }
     }
 }
 
@@ -211,6 +212,7 @@ final class AuthServiceTests: XCTestCase {
         XCTAssertNotNil(fixture.auth.sessionNotice)
         XCTAssertNil(fixture.auth.currentUser)
         XCTAssertEqual(fixture.push.signOutCount, 1)
+        XCTAssertEqual(fixture.backend.signOutScopes, [true])
     }
 
     @MainActor
@@ -257,6 +259,7 @@ final class AuthServiceTests: XCTestCase {
 
         XCTAssertEqual(fixture.auth.accountState, .signedOut)
         XCTAssertEqual(fixture.auth.sessionNotice, SessionManager.ExpiryReason.inactivity.message)
+        XCTAssertEqual(fixture.backend.signOutScopes, [true], "A forgotten tablet must not sign the phone out")
     }
 
     // MARK: - Links from account emails (US-249, US-297)
@@ -476,8 +479,30 @@ final class AuthServiceTests: XCTestCase {
 
         XCTAssertNil(fixture.backend.cachedIdentity)
         XCTAssertEqual(fixture.push.signOutCount, 1)
-        XCTAssertEqual(fixture.backend.signOutScopes, [false])
+        XCTAssertEqual(fixture.backend.signOutScopes, [true], "The user's other devices stay signed in")
         XCTAssertNil(fixture.auth.sessionNotice, "The user asked for this, so nothing to explain")
+    }
+
+    @MainActor
+    func testSigningOutEverywhereEndsEverySession() async throws {
+        let fixture = try AuthFixture(cached: ann)
+        await fixture.auth.restoreSession()
+        try await fixture.auth.signOutEverywhere()
+
+        XCTAssertEqual(fixture.backend.signOutScopes, [false])
+        XCTAssertEqual(fixture.auth.accountState, .signedOut)
+        XCTAssertNil(fixture.auth.sessionNotice)
+    }
+
+    @MainActor
+    func testSigningOutEverywhereOfflineSaysThatOtherDevicesStaySignedIn() async throws {
+        let fixture = try AuthFixture(cached: ann)
+        await fixture.auth.restoreSession()
+        fixture.backend.isOffline = true
+        try await fixture.auth.signOutEverywhere()
+
+        XCTAssertEqual(fixture.auth.accountState, .signedOut)
+        XCTAssertNotNil(fixture.auth.sessionNotice)
     }
 
     @MainActor
@@ -487,7 +512,8 @@ final class AuthServiceTests: XCTestCase {
         fixture.backend.isOffline = true
         try await fixture.auth.signOut()
 
-        XCTAssertEqual(fixture.backend.signOutScopes, [false, true])
+        XCTAssertEqual(fixture.backend.signOutScopes, [true])
+        XCTAssertNil(fixture.auth.sessionNotice)
         XCTAssertEqual(fixture.auth.accountState, .signedOut)
         XCTAssertNil(fixture.backend.cachedIdentity)
     }

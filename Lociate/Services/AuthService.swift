@@ -445,12 +445,19 @@ final class AuthService {
 
     // MARK: - Sign Out & Delete (US-072)
 
-    /// Ends the session everywhere, or on this device alone when there is no connection.
+    /// Ends the session on this device. The user's other devices stay signed in.
     /// Throws only if a session is still stored afterwards.
     func signOut() async throws {
         // US-149: Audit log sign-out
         auditLogger.log(event: .signOut, email: supabaseEmail)
         try await endSession(notice: nil)
+    }
+
+    /// Ends every session of the account, for a lost phone. Without a connection it can
+    /// only end the one on this device, and says so.
+    func signOutEverywhere() async throws {
+        auditLogger.log(event: .signOut, email: supabaseEmail)
+        try await endSession(notice: nil, onlyThisDevice: false)
     }
 
     /// Deletes the account on the server, then everything of the user's on this phone.
@@ -513,9 +520,12 @@ final class AuthService {
         return credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    private func endSession(notice: String?) async throws {
+    /// - Parameter onlyThisDevice: False only when the user asked for it. A tablet nobody
+    ///   has used for a week must not sign the phone out.
+    private func endSession(notice: String?, onlyThisDevice: Bool = true) async throws {
         isEndingSession = true
         defer { isEndingSession = false }
+        var notice = notice
 
         // US-195: clear the device's APNs token *before* dropping the session.
         // Afterwards there is no authenticated row to update, and a stale token
@@ -523,8 +533,11 @@ final class AuthService {
         await pushTokens.handleSignOut()
 
         do {
-            try await backend.signOut(onlyThisDevice: false)
+            try await backend.signOut(onlyThisDevice: onlyThisDevice)
         } catch {
+            if !onlyThisDevice {
+                notice = Self.otherDevicesNotice
+            }
             // Offline, the SDK may have dropped the session before the request failed.
             if backend.cachedIdentity != nil {
                 try await backend.signOut(onlyThisDevice: true)
@@ -532,6 +545,10 @@ final class AuthService {
         }
         finishSignOut(notice: notice)
     }
+
+    private static let otherDevicesNotice = String(
+        localized: "You are signed out on this iPhone, but not on your other devices. Sign in and try again when you are online."
+    )
 
     private func finishSignOut(notice: String?) {
         // US-145: Clear all session data on sign out
