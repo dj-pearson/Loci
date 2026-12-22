@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
+import app.lociate.android.ui.component.ScrollingScreen
 
 @Composable
 fun ForgotPasswordScreen(
@@ -24,14 +25,14 @@ fun ForgotPasswordScreen(
     var email by rememberSaveable { mutableStateOf("") }
     val submit = { viewModel.requestPasswordReset(email) }
 
-    AuthScaffold(title = stringResource(R.string.reset_password_title), onBack = onBack) {
+    ScrollingScreen(title = stringResource(R.string.reset_password_title), onBack = onBack) {
         state.linkSentTo?.let { address ->
             CheckEmailMessage(
                 body = stringResource(R.string.check_email_reset, address),
                 actionLabel = stringResource(R.string.done),
                 onAction = onBack
             )
-            return@AuthScaffold
+            return@ScrollingScreen
         }
 
         Text(
@@ -68,7 +69,7 @@ fun NewPasswordScreen(
 
     LaunchedEffect(state.isDone) { if (state.isDone) onDone() }
 
-    AuthScaffold(title = stringResource(R.string.new_password_title), onBack = onDone) {
+    ScrollingScreen(title = stringResource(R.string.new_password_title), onBack = onDone) {
         PasswordField(
             value = password,
             onValueChange = { password = it; viewModel.clearError() },

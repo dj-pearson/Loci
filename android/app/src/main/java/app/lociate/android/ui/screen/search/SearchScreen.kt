@@ -2,7 +2,6 @@ package app.lociate.android.ui.screen.search
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -39,9 +38,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
-import app.lociate.android.ui.component.BackTopBar
 import app.lociate.android.ui.component.NoteRow
+import app.lociate.android.ui.component.ScreenFrame
 import app.lociate.android.ui.component.UpgradePrompt
+import app.lociate.android.ui.component.listPadding
 
 @Composable
 fun SearchScreen(
@@ -51,8 +51,7 @@ fun SearchScreen(
     viewModel: SearchViewModel = hiltViewModel()
 ) {
     val canSearch by viewModel.canSearch.collectAsState()
-    Column(modifier = Modifier.fillMaxSize()) {
-        BackTopBar(stringResource(R.string.search_title), onBack)
+    ScreenFrame(stringResource(R.string.search_title), onBack) {
         if (canSearch) {
             val query by viewModel.query.collectAsState()
             val state by viewModel.state.collectAsState()
@@ -81,7 +80,7 @@ internal fun SearchContent(
             is SearchState.NoResults ->
                 Hint(stringResource(R.string.search_no_results, state.query))
             is SearchState.Results -> LazyColumn(
-                contentPadding = PaddingValues(bottom = 16.dp)
+                contentPadding = listPadding()
             ) {
                 items(state.notes, key = { it.id }) { item ->
                     NoteRow(
@@ -124,6 +123,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
             }
         },
         singleLine = true,
+        shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         // The results are there already; this only makes room for them.
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),

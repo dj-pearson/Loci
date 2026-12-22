@@ -6,12 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -38,7 +34,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.lociate.android.R
 import app.lociate.android.service.AlertPreferences
-import app.lociate.android.ui.component.BackTopBar
+import app.lociate.android.ui.component.ScrollingScreen
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openAppSettings
 import app.lociate.android.util.AppPermissions
@@ -106,86 +102,76 @@ internal fun RemindersContent(
     onOpenSettings: () -> Unit,
     onBack: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        BackTopBar(title = stringResource(R.string.reminders_title), onBack = onBack)
+    ScrollingScreen(stringResource(R.string.reminders_title), onBack, spacing = 20.dp) {
+        Text(
+            text = stringResource(R.string.reminders_body),
+            style = MaterialTheme.typography.bodyLarge
+        )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = stringResource(R.string.reminders_body),
-                style = MaterialTheme.typography.bodyLarge
-            )
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.reminders_disclosure_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = stringResource(R.string.reminders_disclosure),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+        StepRow(
+            title = stringResource(R.string.reminders_step_location),
+            body = stringResource(R.string.reminders_step_location_body),
+            isDone = state.hasPreciseLocation
+        )
+        StepRow(
+            title = stringResource(R.string.reminders_step_background),
+            body = stringResource(R.string.reminders_step_background_body),
+            isDone = state.hasBackgroundLocation
+        )
+        StepRow(
+            title = stringResource(R.string.reminders_step_notifications),
+            body = stringResource(R.string.reminders_step_notifications_body),
+            isDone = state.hasNotifications
+        )
+
+        val next = state.nextStep
+        if (next == null) {
+            AlertControls(alerts, onAlertsChange)
+            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.done))
+            }
+        } else {
+            val isBlocked = blockedStep == next
+            Button(
+                onClick = { if (isBlocked) onOpenSettings() else onRequest(next) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.reminders_disclosure_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                Text(
+                    stringResource(
+                        when {
+                            isBlocked -> R.string.open_settings
+                            next == ReminderStep.LOCATION -> R.string.reminders_allow_location
+                            next == ReminderStep.BACKGROUND ->
+                                R.string.reminders_allow_background
+                            else -> R.string.reminders_allow_notifications
+                        }
                     )
-                    Text(
-                        text = stringResource(R.string.reminders_disclosure),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+                )
             }
-
-            StepRow(
-                title = stringResource(R.string.reminders_step_location),
-                body = stringResource(R.string.reminders_step_location_body),
-                isDone = state.hasPreciseLocation
-            )
-            StepRow(
-                title = stringResource(R.string.reminders_step_background),
-                body = stringResource(R.string.reminders_step_background_body),
-                isDone = state.hasBackgroundLocation
-            )
-            StepRow(
-                title = stringResource(R.string.reminders_step_notifications),
-                body = stringResource(R.string.reminders_step_notifications_body),
-                isDone = state.hasNotifications
-            )
-
-            val next = state.nextStep
-            if (next == null) {
-                AlertControls(alerts, onAlertsChange)
-                Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.done))
-                }
-            } else {
-                val isBlocked = blockedStep == next
-                Button(
-                    onClick = { if (isBlocked) onOpenSettings() else onRequest(next) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        stringResource(
-                            when {
-                                isBlocked -> R.string.open_settings
-                                next == ReminderStep.LOCATION -> R.string.reminders_allow_location
-                                next == ReminderStep.BACKGROUND ->
-                                    R.string.reminders_allow_background
-                                else -> R.string.reminders_allow_notifications
-                            }
-                        )
-                    )
-                }
-                TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.not_now))
-                }
+            TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.not_now))
             }
         }
     }

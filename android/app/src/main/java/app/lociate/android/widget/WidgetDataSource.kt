@@ -1,5 +1,6 @@
 package app.lociate.android.widget
 
+import android.content.Context
 import app.lociate.android.data.local.dao.LocusDao
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.LocusCategory
@@ -8,6 +9,7 @@ import app.lociate.android.util.SecurePreferences
 import app.lociate.android.util.formatDistance
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,6 +38,7 @@ data class WidgetSnapshot(
  */
 @Singleton
 class WidgetDataSource @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val locusDao: LocusDao,
     private val entitlements: EntitlementRepository,
     private val securePreferences: SecurePreferences,
@@ -71,7 +74,7 @@ class WidgetDataSource @Inject constructor(
                     WidgetLocus(
                         id = entity.id,
                         title = entity.locationName?.takeIf { it.isNotBlank() && !isLocked }
-                            ?: LocusCategory.fromString(entity.category).displayName,
+                            ?: context.getString(LocusCategory.fromString(entity.category).label),
                         transcription = if (isLocked) "" else entity.transcription,
                         distanceMeters = distance,
                     )

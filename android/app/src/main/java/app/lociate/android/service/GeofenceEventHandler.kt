@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import app.lociate.android.LociateApplication
 import app.lociate.android.R
 import app.lociate.android.di.ApplicationScope
@@ -180,6 +181,7 @@ class GeofenceEventHandler @Inject constructor(
     private fun builder(title: String) =
         NotificationCompat.Builder(context, LociateApplication.CHANNEL_GEOFENCE)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.brand))
             .setContentTitle(title)
             .setContentText(context.getString(R.string.nearby_notification_body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -1,7 +1,9 @@
 package app.lociate.android.util
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -10,8 +12,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Manages haptic feedback for user interactions.
- * Matches iOS HapticManager pattern.
+ * What a recording feels like, so that it can be made without looking at the phone (US-340).
+ * Marked as touch feedback, which the user can turn off in the system settings.
  */
 @Singleton
 class HapticManager @Inject constructor(
@@ -27,73 +29,33 @@ class HapticManager @Inject constructor(
         }
     }
 
-    fun light() {
-        vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE))
-    }
+    /** Two beats, the second lighter. Short, because the microphone hears it. */
+    fun recordingStarted() = play(longArrayOf(0, 50, 40, 20), intArrayOf(0, 180, 0, 90))
 
-    fun medium() {
-        vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
-    }
+    fun recordingStopped() = play(longArrayOf(0, 50), intArrayOf(0, 160))
 
-    fun heavy() {
-        vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))
-    }
+    fun saved() = play(longArrayOf(0, 25, 90, 40, 40, 100), intArrayOf(0, 90, 0, 140, 0, 200))
 
-    fun success() {
-        val timings = longArrayOf(0, 50, 50, 100)
-        val amplitudes = intArrayOf(0, 80, 0, 160)
-        vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-    }
+    fun archived() = play(longArrayOf(0, 25), intArrayOf(0, 120))
 
-    fun error() {
-        val timings = longArrayOf(0, 100, 50, 100, 50, 100)
-        val amplitudes = intArrayOf(0, 200, 0, 200, 0, 200)
-        vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-    }
+    fun failed() = play(longArrayOf(0, 100, 50, 100), intArrayOf(0, 200, 0, 200))
 
-    fun selection() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+    private fun play(timings: LongArray, amplitudes: IntArray) {
+        if (!vibrator.hasVibrator()) return
+        val effect = VibrationEffect.createWaveform(timings, amplitudes, -1)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(
+                effect,
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+            )
         } else {
-            light()
-        }
-    }
-
-    // --- Premium sequences (US-169) ---
-
-    /**
-     * Two-beat "lock-in" feel when a recording starts: medium impact
-     * followed by a light tap ~90ms later.
-     */
-    fun recordStartSequence() {
-        val timings = longArrayOf(0, 50, 40, 20)
-        val amplitudes = intArrayOf(0, 180, 0, 90)
-        vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-    }
-
-    /**
-     * Light tap priming the user before a success chime — used when a
-     * locus is saved.
-     */
-    fun saveSuccessSequence() {
-        val timings = longArrayOf(0, 25, 90, 40, 40, 100)
-        val amplitudes = intArrayOf(0, 90, 0, 140, 0, 200)
-        vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-    }
-
-    /**
-     * Selection → heavy impact → success celebration. Used when a paid
-     * tier is unlocked or a household invite is accepted.
-     */
-    fun unlockSequence() {
-        val timings = longArrayOf(0, 20, 80, 80, 120, 60, 60, 100)
-        val amplitudes = intArrayOf(0, 80, 0, 220, 0, 140, 0, 200)
-        vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-    }
-
-    private fun vibrate(effect: VibrationEffect) {
-        if (vibrator.hasVibrator()) {
-            vibrator.vibrate(effect)
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(
+                effect,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .build()
+            )
         }
     }
 }

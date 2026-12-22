@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
+import app.lociate.android.ui.component.ScrollingScreen
 
 @Composable
 fun SignUpScreen(
@@ -33,14 +34,14 @@ fun SignUpScreen(
 
     val submit = { viewModel.signUp(name, email, password, confirmation) }
 
-    AuthScaffold(title = stringResource(R.string.sign_up_title), onBack = onSignInClick) {
+    ScrollingScreen(title = stringResource(R.string.sign_up_title), onBack = onSignInClick) {
         state.linkSentTo?.let { address ->
             CheckEmailMessage(
                 body = stringResource(R.string.check_email_sign_up, address),
                 actionLabel = stringResource(R.string.sign_in),
                 onAction = onSignInClick
             )
-            return@AuthScaffold
+            return@ScrollingScreen
         }
 
         NameField(

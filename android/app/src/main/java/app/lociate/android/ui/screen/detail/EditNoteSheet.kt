@@ -92,6 +92,7 @@ internal fun EditNoteSheet(
                 onValueChange = { newTranscription = it },
                 label = { Text(stringResource(R.string.transcript_label)) },
                 minLines = 3,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -99,6 +100,7 @@ internal fun EditNoteSheet(
                 onValueChange = { newPlace = it },
                 label = { Text(stringResource(R.string.place_name_label)) },
                 singleLine = true,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(

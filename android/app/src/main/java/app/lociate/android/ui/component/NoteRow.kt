@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,12 +37,12 @@ fun NoteRow(
     distanceMeters: Double? = null,
     isSelected: Boolean = false,
     leading: @Composable () -> Unit = {
-        CategoryBadge(note.category, size = 44.dp, shape = RoundedCornerShape(10.dp))
+        CategoryBadge(note.category, size = 44.dp, shape = MaterialTheme.shapes.small)
     },
     trailing: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = MaterialTheme.shapes.medium
     Surface(
         shape = shape,
         color = if (isSelected) {

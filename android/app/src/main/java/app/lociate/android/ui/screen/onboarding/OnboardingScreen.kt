@@ -7,28 +7,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,11 +39,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lociate.android.R
+import app.lociate.android.ui.component.BrandMark
+import app.lociate.android.ui.component.readableWidth
 import app.lociate.android.util.AppPermissions
 import kotlinx.coroutines.launch
 
 internal enum class OnboardingPage(
-    val icon: ImageVector,
+    /** Null shows the brand mark. */
+    val icon: ImageVector?,
     @StringRes val title: Int,
     @StringRes val body: Int,
     @StringRes val primaryAction: Int,
@@ -53,7 +54,7 @@ internal enum class OnboardingPage(
     val permissions: List<String> = emptyList()
 ) {
     INTRO(
-        Icons.Default.Place,
+        null,
         R.string.onboarding_intro_title,
         R.string.onboarding_intro_body,
         R.string.onboarding_get_started
@@ -83,7 +84,7 @@ internal enum class OnboardingPage(
         listOf(Manifest.permission.POST_NOTIFICATIONS)
     ),
     FIRST_NOTE(
-        Icons.Default.RecordVoiceOver,
+        null,
         R.string.onboarding_ready_title,
         R.string.onboarding_ready_body,
         R.string.onboarding_record_first
@@ -125,7 +126,7 @@ fun OnboardingScreen(
 
     BackHandler(enabled = pagerState.currentPage > 0) { goTo(pagerState.currentPage - 1) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -164,58 +165,75 @@ fun OnboardingScreen(
     }
 }
 
-/** Buttons scroll with the text, so nothing is cut off at 200% font size or in landscape. */
+/**
+ * The buttons sit at the bottom, under the thumb, while there is room. Otherwise they scroll
+ * with the text, so nothing is cut off at 200% font size or in landscape.
+ */
 @Composable
 private fun OnboardingPageContent(
     page: OnboardingPage,
     onPrimary: () -> Unit,
     onSecondary: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.primaryContainer
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .readableWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(modifier = Modifier.padding(16.dp)) {
-                Icon(
-                    imageVector = page.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-        Text(
-            text = stringResource(page.title),
-            style = MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.semantics { heading() }
-        )
-        Text(
-            text = stringResource(page.body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(onClick = onPrimary, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(page.primaryAction))
-        }
-        if (page != OnboardingPage.INTRO) {
-            TextButton(onClick = onSecondary, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(top = 48.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                PageMark(page)
                 Text(
-                    stringResource(
-                        if (page == OnboardingPage.FIRST_NOTE) {
-                            R.string.onboarding_open_map
-                        } else {
-                            R.string.not_now
-                        }
-                    )
+                    text = stringResource(page.title),
+                    style = MaterialTheme.typography.displaySmall,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = stringResource(page.body),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Column {
+                Button(onClick = onPrimary, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(page.primaryAction))
+                }
+                if (page != OnboardingPage.INTRO) {
+                    TextButton(onClick = onSecondary, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(
+                                if (page == OnboardingPage.FIRST_NOTE) {
+                                    R.string.onboarding_open_map
+                                } else {
+                                    R.string.not_now
+                                }
+                            )
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+/** The app's own mark first and last; in between, what is being asked for. */
+@Composable
+private fun PageMark(page: OnboardingPage) {
+    if (page.icon == null) {
+        BrandMark(size = 112.dp)
+    } else {
+        Icon(
+            imageVector = page.icon,
+            contentDescription = null,
+            modifier = Modifier.size(72.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
     }
 }

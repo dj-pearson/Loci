@@ -3,16 +3,20 @@ package app.lociate.android.ui.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import app.lociate.android.domain.model.LocusCategory
+import app.lociate.android.ui.theme.Palette
+import app.lociate.android.ui.theme.isDark
 
 /** The category's symbol on its colour. The symbol is what tells two similar colours apart. */
 @Composable
@@ -22,31 +26,28 @@ fun CategoryBadge(
     shape: Shape,
     modifier: Modifier = Modifier,
     /** Null where the category is named in text next to it. */
-    contentDescription: String? = category.displayName
+    contentDescription: String? = stringResource(category.label)
 ) {
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(category.color),
+            .background(category.tint(scheme)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = category.icon,
             contentDescription = contentDescription,
-            tint = category.onColor,
-            modifier = Modifier.size(size / 2)
+            tint = category.symbolColor(scheme),
+            modifier = Modifier.size(size * 0.55f)
         )
     }
 }
 
-/** White on the dark category colours and near-black on the light ones. */
-internal val LocusCategory.onColor: Color
-    get() = if (contrast(Color.White, color) >= contrast(INK, color)) Color.White else INK
+/** The category's colour in this theme. For symbols and fills; its name is set in onSurface. */
+internal fun LocusCategory.tint(scheme: ColorScheme): Color = if (scheme.isDark) nightColor else color
 
-private val INK = Color(0xFF0F1B33)
-
-private fun contrast(a: Color, b: Color): Float {
-    val (light, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
-    return (light + 0.05f) / (dark + 0.05f)
-}
+/** What is drawn on top of [tint]. */
+internal fun LocusCategory.symbolColor(scheme: ColorScheme): Color =
+    if (scheme.isDark) Palette.Ink else Color.White

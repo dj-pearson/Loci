@@ -24,6 +24,7 @@ import app.lociate.android.service.RecordingForegroundService
 import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.util.AppConstants
 import app.lociate.android.util.AppPermissions
+import app.lociate.android.util.HapticManager
 import app.lociate.android.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -92,7 +93,8 @@ class RecordingViewModel @Inject constructor(
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val appPermissions: AppPermissions,
     private val locusRepository: LocusRepository,
-    private val entitlements: EntitlementRepository
+    private val entitlements: EntitlementRepository,
+    private val haptics: HapticManager
 ) : ViewModel() {
 
     val isRecording = audioRecorder.isRecording
@@ -201,8 +203,10 @@ class RecordingViewModel @Inject constructor(
 
         audioPath = audioRecorder.startRecording().getOrElse {
             _notice.value = RecordingNotice.START_FAILED
+            haptics.failed()
             return
         }
+        haptics.recordingStarted()
         recordedAt = System.currentTimeMillis()
         resetDraftState()
         RecordingForegroundService.start(appContext)
@@ -247,9 +251,11 @@ class RecordingViewModel @Inject constructor(
             speechRecognition.close()
             locating?.cancel()
             _notice.value = RecordingNotice.TOO_SHORT
+            haptics.failed()
             return
         }
 
+        haptics.recordingStopped()
         _notice.value = reason
         _transcript.value = speechRecognition.text.value
         updateDraft(newDraft(path))
@@ -437,6 +443,7 @@ class RecordingViewModel @Inject constructor(
                 val draft = _draft.value ?: return@launch
                 val locus = buildLocus(draft, pin, profile())
                 locusRepository.save(locus)
+                haptics.saved()
                 finishSave(locus)
                 onSaved()
             } catch (e: CancellationException) {
@@ -444,6 +451,7 @@ class RecordingViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.e(e, "Could not save the note")
                 _notice.value = RecordingNotice.SAVE_FAILED
+                haptics.failed()
             } finally {
                 _isSaving.value = false
             }

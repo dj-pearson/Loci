@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
+import app.lociate.android.ui.component.ScrollingScreen
 
 @Composable
 fun SignInScreen(
@@ -34,7 +35,7 @@ fun SignInScreen(
 
     val submit = { viewModel.signIn(email, password) }
 
-    AuthScaffold(title = stringResource(R.string.sign_in_title), onBack = onBack) {
+    ScrollingScreen(title = stringResource(R.string.sign_in_title), onBack = onBack) {
         Text(
             text = stringResource(R.string.sign_in_subtitle),
             style = MaterialTheme.typography.bodyLarge,

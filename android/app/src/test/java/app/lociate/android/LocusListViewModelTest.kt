@@ -16,6 +16,7 @@ import app.lociate.android.ui.screen.archive.ArchivedViewModel
 import app.lociate.android.ui.screen.map.LocusListViewModel
 import app.lociate.android.ui.screen.map.NotePeriod
 import app.lociate.android.ui.screen.map.NoteSort
+import app.lociate.android.util.HapticManager
 import app.lociate.android.util.NetworkMonitor
 import app.lociate.android.widget.WidgetUpdater
 import com.google.common.truth.Truth.assertThat
@@ -59,6 +60,8 @@ class LocusListViewModelTest {
     private val auth = MutableStateFlow<AuthState>(AuthState.Unauthenticated)
     private val progress = MutableStateFlow(SyncProgress())
 
+    private val haptics = mockk<HapticManager>(relaxed = true)
+
     private fun viewModel() = LocusListViewModel(
         saved,
         f.repository,
@@ -69,6 +72,7 @@ class LocusListViewModelTest {
         mockk<NetworkMonitor> { every { isConnected } returns online },
         mockk<AuthRepository> { every { authState } returns auth },
         f.entitlements,
+        haptics,
         TestScope(dispatcher)
     )
 
@@ -91,6 +95,7 @@ class LocusListViewModelTest {
     fun archivingTakesTheNoteAwayAndUndoBringsItBack() = test { viewModel ->
         val id = f.add()
         viewModel.archive(listOf(id))
+        verify(exactly = 1) { haptics.archived() }
 
         assertThat(viewModel.shownIds).isEmpty()
         val archived = f.dao.getById(id)!!

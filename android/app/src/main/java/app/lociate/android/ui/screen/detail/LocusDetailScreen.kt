@@ -4,15 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,13 +21,13 @@ import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,13 +44,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
@@ -64,6 +58,10 @@ import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.ui.component.CategoryBadge
 import app.lociate.android.ui.component.DeleteNotesDialog
 import app.lociate.android.ui.component.NoteLimitDialog
+import app.lociate.android.ui.component.SwitchRow
+import app.lociate.android.ui.component.padSides
+import app.lociate.android.ui.component.readableWidth
+import app.lociate.android.ui.theme.NoteTextStyle
 import app.lociate.android.util.formatDuration
 import app.lociate.android.util.toNoteTime
 
@@ -91,13 +89,7 @@ fun LocusDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        text = note?.locationName ?: stringResource(R.string.note_untitled),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
+                title = { Text(stringResource(R.string.note_title)) },
                 navigationIcon = {
                     BarButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.back, onBack)
                 },
@@ -122,14 +114,12 @@ fun LocusDetailScreen(
                             isConfirmingDelete = true
                         }
                     }
-                },
-                windowInsets = WindowInsets(0, 0, 0, 0)
+                }
             )
-        },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        }
     ) { padding ->
         val current = note
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding).padSides()) {
             when {
                 isMissing -> NotFound(onBack)
                 current == null -> {
@@ -187,7 +177,8 @@ private fun NotFound(onBack: () -> Unit) {
     ) {
         Text(
             text = stringResource(R.string.note_not_found_title),
-            style = MaterialTheme.typography.titleLarge
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() }
         )
         Text(
             text = stringResource(R.string.note_not_found_body),
@@ -211,9 +202,9 @@ private fun NoteContent(
     val context = LocalContext.current
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .readableWidth()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         if (note.isArchived) {
@@ -229,48 +220,55 @@ private fun NoteContent(
         ) {
             CategoryBadge(
                 note.category,
-                size = 40.dp,
-                shape = RoundedCornerShape(10.dp),
+                size = 44.dp,
+                shape = MaterialTheme.shapes.small,
                 contentDescription = null
             )
-            Text(text = note.category.displayName, style = MaterialTheme.typography.labelLarge)
-        }
-
-        Player(playback, onPlayPause, onSeek)
-
-        Section(R.string.transcript_label) {
-            Text(
-                text = note.transcription.ifBlank { stringResource(R.string.no_transcript) },
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (note.transcription.isBlank()) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            )
-        }
-
-        Section(R.string.note_details) {
-            Fact(stringResource(R.string.note_recorded_at, note.createdAt.toNoteTime(context)))
-            Fact(
-                note.locationName?.takeIf { it.isNotBlank() } ?: stringResource(
-                    R.string.place_coordinates,
-                    note.latitude,
-                    note.longitude
+            Column {
+                Text(
+                    text = stringResource(note.category.label),
+                    style = MaterialTheme.typography.titleMedium
                 )
-            )
-            if (!canEdit) {
-                note.createdByName?.let { Fact(stringResource(R.string.note_shared_by, it)) }
+                Fact(note.createdAt.toNoteTime(context))
             }
         }
 
-        if (canEdit && household != null) ShareSwitch(note, household, onSharedChange)
+        // What was said is why the note exists, so it comes first and is set largest.
+        Text(
+            text = note.transcription.ifBlank { stringResource(R.string.no_transcript) },
+            style = NoteTextStyle,
+            color = if (note.transcription.isBlank()) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        )
+
+        Player(playback, onPlayPause, onSeek)
+
+        Section(R.string.place_label) {
+            note.locationName?.takeIf { it.isNotBlank() }?.let {
+                Text(text = it, style = MaterialTheme.typography.bodyLarge)
+            }
+            Fact(stringResource(R.string.place_coordinates, note.latitude, note.longitude))
+        }
+
+        if (!canEdit) {
+            note.createdByName?.let { Fact(stringResource(R.string.note_shared_by, it)) }
+        }
+        if (canEdit && household != null) {
+            SwitchRow(
+                title = stringResource(R.string.note_share_with, household.name),
+                checked = note.isShared,
+                onCheckedChange = onSharedChange
+            )
+        }
     }
 }
 
 @Composable
 private fun Section(title: Int, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(title),
             style = MaterialTheme.typography.titleMedium,
@@ -300,22 +298,30 @@ internal fun Player(playback: Playback, onPlayPause: () -> Unit, onSeek: (Int) -
     val sliderState = stringResource(R.string.playback_position_state, elapsed, total)
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                IconButton(onClick = onPlayPause) {
+                FilledIconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier.size(48.dp),
+                    // Without the file there is nothing to try again; the text below says why.
+                    enabled = playback.problem == null || playback.problem == PlaybackProblem.UNPLAYABLE
+                ) {
                     Icon(
                         if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = stringResource(
                             if (playback.isPlaying) R.string.pause_preview else R.string.play_preview
                         ),
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
                 Slider(
@@ -358,23 +364,5 @@ internal fun Player(playback: Playback, onPlayPause: () -> Unit, onSeek: (Int) -
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ShareSwitch(note: Locus, household: HouseholdEntity, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = note.isShared, role = Role.Switch, onValueChange = onChange)
-            .heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = stringResource(R.string.note_share_with, household.name),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
-        Switch(checked = note.isShared, onCheckedChange = null)
     }
 }

@@ -13,6 +13,7 @@ import app.lociate.android.domain.repository.LocusRepository
 import app.lociate.android.service.LocationService
 import app.lociate.android.service.SyncProblem
 import app.lociate.android.service.SyncScheduler
+import app.lociate.android.util.HapticManager
 import app.lociate.android.util.NetworkMonitor
 import app.lociate.android.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -55,6 +56,7 @@ class LocusListViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     authRepository: AuthRepository,
     entitlements: EntitlementRepository,
+    private val haptics: HapticManager,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
 
@@ -169,6 +171,7 @@ class LocusListViewModel @Inject constructor(
     fun archive(ids: Collection<String>) {
         if (ids.isEmpty()) return
         stopSelecting()
+        haptics.archived()
         applicationScope.launch {
             ids.forEach { locusRepository.archive(it) }
             _archived.value = ids.toList()

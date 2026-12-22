@@ -7,7 +7,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -67,6 +65,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -80,6 +79,7 @@ import app.lociate.android.ui.component.ErrorBanner
 import app.lociate.android.ui.component.NoteRow
 import app.lociate.android.ui.component.OfflineBanner
 import app.lociate.android.ui.component.SkeletonLocusList
+import app.lociate.android.ui.component.padSides
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -131,10 +131,9 @@ fun ListScreen(
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbars) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        snackbarHost = { SnackbarHost(snackbars) }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).padSides()) {
             SyncStatus(viewModel)
             if (!state.isLoading && !state.isEmpty) {
                 CategoryFilterChips(
@@ -156,7 +155,8 @@ fun ListScreen(
                         Text(
                             text = stringResource(R.string.notes_none_in_category),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 24.dp)
                         )
                     }
                     else -> NoteList(
@@ -251,7 +251,7 @@ private fun CenteredMessage(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(32.dp),
+            .padding(vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         content()
@@ -271,7 +271,12 @@ private fun ListBar(
     var isSortOpen by remember { mutableStateOf(false) }
     var isMenuOpen by remember { mutableStateOf(false) }
     TopAppBar(
-        title = { Text(stringResource(R.string.notes_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.notes_title),
+                style = MaterialTheme.typography.headlineMedium
+            )
+        },
         actions = {
             IconButton(onClick = onSearchClick) {
                 Icon(
@@ -293,6 +298,7 @@ private fun ListBar(
                             leadingIcon = {
                                 RadioButton(selected = option == sort, onClick = null)
                             },
+                            modifier = Modifier.semantics { selected = option == sort },
                             onClick = {
                                 isSortOpen = false
                                 onSortChange(option)
@@ -326,8 +332,7 @@ private fun ListBar(
                     )
                 }
             }
-        },
-        windowInsets = WindowInsets(0, 0, 0, 0)
+        }
     )
 }
 
@@ -369,8 +374,7 @@ private fun SelectionBar(
                     contentDescription = stringResource(R.string.delete_locus)
                 )
             }
-        },
-        windowInsets = WindowInsets(0, 0, 0, 0)
+        }
     )
 }
 
@@ -411,7 +415,7 @@ private fun PeriodHeader(period: NotePeriod) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)
             .semantics { heading() }
     )
 }
@@ -523,7 +527,7 @@ private fun ArchiveOnSwipe(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.CenterEnd

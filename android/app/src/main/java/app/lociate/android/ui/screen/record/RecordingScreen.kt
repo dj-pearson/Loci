@@ -5,14 +5,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,12 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -45,10 +47,12 @@ import app.lociate.android.R
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.ui.component.AudioWaveform
-import app.lociate.android.ui.component.HeroRecordButton
 import app.lociate.android.ui.component.PermissionDialog
+import app.lociate.android.ui.component.RecordButtonWithWaves
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openAppSettings
+import app.lociate.android.ui.component.readableWidth
+import app.lociate.android.ui.theme.NoteTextStyle
 import app.lociate.android.util.AppConstants
 import app.lociate.android.util.AppPermissions
 import app.lociate.android.util.formatDuration
@@ -256,82 +260,112 @@ private fun CaptureContent(
     val elapsedSeconds by viewModel.elapsedSeconds.collectAsState()
     val notice by viewModel.notice.collectAsState()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            val hint = when {
-                transcript.isNotEmpty() || !isRecording -> null
-                transcription == SpeechRecognitionService.Status.UNAVAILABLE ->
-                    R.string.transcription_unavailable
-                else -> R.string.transcription_placeholder
-            }
-            Text(
-                text = hint?.let { stringResource(it) } ?: transcript,
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = if (hint == null) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 120.dp)
-            )
+    val spoken = rememberScrollState()
 
-            if (isRecording) {
-                Spacer(modifier = Modifier.height(24.dp))
-                AudioWaveform(
-                    amplitude = amplitude,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                RecordingTimer(elapsedSeconds)
-            }
+    // Follows the newest words, which are the ones being checked.
+    LaunchedEffect(transcript) { spoken.animateScrollTo(spoken.maxValue) }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            HeroRecordButton(
-                isRecording = isRecording,
-                amplitude = amplitude,
-                onClick = onRecordClick
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = stringResource(
-                    if (isRecording) R.string.tap_to_stop else R.string.tap_to_record
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            notice?.takeIf { !isRecording }?.let {
-                Spacer(modifier = Modifier.height(16.dp))
-                RecordingNoticeMessage(it, onUpgradeClick)
-            }
-        }
-
-        // Last, so the scrolling column does not take its touches.
-        IconButton(
-            onClick = onClose,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(16.dp)
-        ) {
+    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        IconButton(onClick = onClose, modifier = Modifier.padding(8.dp)) {
             Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close))
+        }
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // The button stays put and the words scroll above it. With very large text or the
+            // phone on its side that leaves no room for the words, so then all of it scrolls.
+            val hasRoom = maxHeight >= CONTROLS_HEIGHT * LocalDensity.current.fontScale
+            val height = if (hasRoom) {
+                Modifier.height(maxHeight)
+            } else {
+                Modifier.verticalScroll(rememberScrollState())
+            }
+            Column(
+                modifier = height
+                    .align(Alignment.TopCenter)
+                    .readableWidth()
+                    .padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                Column(
+                    modifier = if (hasRoom) {
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(spoken)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (isRecording) {
+                        LiveTranscript(transcript, transcription)
+                    } else {
+                        Text(
+                            text = stringResource(R.string.record_title),
+                            style = MaterialTheme.typography.displaySmall,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = stringResource(R.string.record_body),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        notice?.let {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            RecordingNoticeMessage(it, onUpgradeClick)
+                        }
+                    }
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (isRecording) {
+                        AudioWaveform(
+                            amplitude = amplitude,
+                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                        )
+                        RecordingTimer(elapsedSeconds)
+                    }
+                    RecordButtonWithWaves(
+                        isRecording = isRecording,
+                        amplitude = amplitude,
+                        onClick = onRecordClick
+                    )
+                    // The button's own description already says this to TalkBack.
+                    Text(
+                        text = stringResource(
+                            if (isRecording) R.string.tap_to_stop else R.string.tap_to_record
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clearAndSetSemantics { }
+                    )
+                }
+            }
         }
     }
 }
+
+/** What has been understood so far. TalkBack reads it when it changes and nobody is talking. */
+@Composable
+private fun LiveTranscript(transcript: String, status: SpeechRecognitionService.Status) {
+    val hint = when {
+        transcript.isNotEmpty() -> null
+        status == SpeechRecognitionService.Status.UNAVAILABLE -> R.string.transcription_unavailable
+        else -> R.string.transcription_placeholder
+    }
+    Text(
+        text = hint?.let { stringResource(it) } ?: transcript,
+        style = NoteTextStyle,
+        color = if (hint == null) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    )
+}
+
+/** Below this, at normal text size, waveform, timer and button leave no line for the words. */
+private val CONTROLS_HEIGHT = 420.dp
 
 @Composable
 private fun RecordingTimer(elapsedSeconds: Int) {
@@ -340,7 +374,7 @@ private fun RecordingTimer(elapsedSeconds: Int) {
     val description = stringResource(R.string.recording_time_description, time, limit)
     Text(
         text = stringResource(R.string.recording_time, time, limit),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
         modifier = Modifier.semantics { contentDescription = description }
     )
 }
@@ -376,7 +410,7 @@ private fun NoticeText(notice: RecordingNotice, modifier: Modifier = Modifier) {
             },
             SubscriptionTier.FREE.maxLoci
         ),
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyLarge,
         color = if (isError) {
             MaterialTheme.colorScheme.error
         } else {

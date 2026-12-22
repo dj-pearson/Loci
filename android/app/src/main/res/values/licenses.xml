@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Names and copyright lines, which are the same in every language. The two license texts
+     that have to be included are in res/raw. -->
+<resources>
+    <string name="license_apache_url" translatable="false">https://www.apache.org/licenses/LICENSE-2.0</string>
+    <string-array name="apache_software" translatable="false">
+        <item>AndroidX and Jetpack Compose</item>
+        <item>Dagger and Hilt</item>
+        <item>Firebase Android SDK</item>
+        <item>Kotlin, kotlinx.coroutines and kotlinx.serialization</item>
+        <item>Ktor</item>
+        <item>Maps Compose and Maps SDK for Android Utility Library</item>
+        <item>OkHttp</item>
+        <item>Timber</item>
+    </string-array>
+    <string-array name="mit_software" translatable="false">
+        <item>RevenueCat Purchases\nCopyright (c) 2018 RevenueCat, Inc.</item>
+        <item>Sentry\nCopyright (c) 2019 Sentry\nCopyright (c) 2015 Salomon BRYS for Android ANRWatchDog</item>
+        <item>supabase-kt\nCopyright (c) 2025 Jan Tennert</item>
+    </string-array>
+    <string-array name="ofl_software" translatable="false">
+        <item>Overpass, with fewer characters and weights than the original\nCopyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)</item>
+    </string-array>
+</resources>

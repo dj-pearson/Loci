@@ -37,7 +37,8 @@ import app.lociate.android.R
 import app.lociate.android.data.local.entity.HouseholdEntity
 import app.lociate.android.data.local.entity.HouseholdMemberEntity
 import app.lociate.android.ui.component.PermissionDialog
-import app.lociate.android.ui.screen.auth.AuthScaffold
+import app.lociate.android.ui.component.ScrollingScreen
+import app.lociate.android.ui.component.alignTextButton
 
 /** Something that cannot be undone, waiting for a yes. */
 private sealed interface Confirmation {
@@ -78,7 +79,7 @@ fun HouseholdMembersScreen(
     }
 
     val household = state.household
-    AuthScaffold(
+    ScrollingScreen(
         title = household?.name ?: stringResource(R.string.household_title),
         onBack = onBack
     ) {
@@ -88,7 +89,7 @@ fun HouseholdMembersScreen(
             household == null -> {
                 Text(
                     text = stringResource(R.string.household_none_title),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
@@ -114,6 +115,7 @@ fun HouseholdMembersScreen(
                             if (state.isOwner) Confirmation.Delete else Confirmation.Leave
                     },
                     enabled = !state.action.isBusy,
+                    modifier = Modifier.alignTextButton(),
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )

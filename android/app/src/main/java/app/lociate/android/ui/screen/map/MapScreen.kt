@@ -2,34 +2,38 @@ package app.lociate.android.ui.screen.map
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
@@ -51,7 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -65,10 +71,12 @@ import app.lociate.android.ui.component.EmptyStateView
 import app.lociate.android.ui.component.LociateMapView
 import app.lociate.android.ui.component.OfflineBanner
 import app.lociate.android.ui.component.PermissionDialog
+import app.lociate.android.ui.component.RecordButton
 import app.lociate.android.ui.component.bounds
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.isOneSpot
 import app.lociate.android.ui.component.openAppSettings
+import app.lociate.android.ui.component.padSides
 import app.lociate.android.util.AppPermissions
 import app.lociate.android.util.toNoteTime
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -96,58 +104,59 @@ fun MapScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        when (val current = state) {
+            MapState.Loading -> {
+                val loading = stringResource(R.string.loading)
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .semantics { contentDescription = loading }
+                )
+            }
+            MapState.Empty -> EmptyStateView(
+                title = stringResource(R.string.notes_empty_title),
+                description = stringResource(R.string.notes_empty_body),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .verticalScroll(rememberScrollState())
+                    .safeDrawingPadding()
+                    .padding(top = TOP_ROW, bottom = BOTTOM_ROW)
+            )
+            is MapState.Content -> NotesMap(current.notes, viewModel, snackbars, onLocusClick)
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            StatusBarScrim()
             if (!isOnline) OfflineBanner()
             MapTopRow(
                 category = (state as? MapState.Content)?.category,
                 showsFilter = state is MapState.Content,
                 onCategorySelected = viewModel::selectCategory,
-                onSearchClick = onSearchClick
+                onSearchClick = onSearchClick,
+                modifier = Modifier.padSides()
             )
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (val current = state) {
-                    MapState.Loading -> {
-                        val loading = stringResource(R.string.loading)
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .semantics { contentDescription = loading }
-                        )
-                    }
-                    MapState.Empty -> EmptyStateView(
-                        title = stringResource(R.string.notes_empty_title),
-                        description = stringResource(R.string.notes_empty_body),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 96.dp)
-                    )
-                    is MapState.Content ->
-                        NotesMap(current.notes, viewModel, snackbars, onLocusClick)
-                }
-            }
         }
-
-        FloatingActionButton(
+        RecordButton(
             onClick = onRecordClick,
-            containerColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp)
-                .size(72.dp)
-        ) {
-            Icon(
-                Icons.Default.Mic,
-                contentDescription = stringResource(R.string.record_button_label),
-                modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
+            elevation = 4.dp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
+        )
         SnackbarHost(
             snackbars,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BOTTOM_ROW)
         )
     }
+}
+
+/** Keeps the clock readable over a map of any colour. */
+@Composable
+private fun StatusBarScrim() {
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsTopHeight(WindowInsets.statusBars)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+    )
 }
 
 /** The chips scroll in what the search button leaves, so neither can cover the other. */
@@ -156,16 +165,17 @@ internal fun MapTopRow(
     category: LocusCategory?,
     showsFilter: Boolean,
     onCategorySelected: (LocusCategory?) -> Unit,
-    onSearchClick: () -> Unit
+    onSearchClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = TOP_ROW).padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(modifier = Modifier.weight(1f)) {
             if (showsFilter) CategoryFilterChips(category, onCategorySelected)
         }
-        IconButton(onClick = onSearchClick) {
+        MapButton(onClick = onSearchClick) {
             Icon(
                 Icons.Default.Search,
                 contentDescription = stringResource(R.string.search_title)
@@ -188,6 +198,7 @@ private fun NotesMap(
     var choice by remember { mutableStateOf<List<ListedNote>?>(null) }
     val scope = rememberCoroutineScope()
     val padding = with(LocalDensity.current) { 72.dp.roundToPx() }
+    val top = TOP_ROW + WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     OpenOnTheRightPlace(notes, camera, isLoaded, padding, viewModel::startPosition)
     FollowMoves(viewModel, camera, isLoaded, snackbars)
@@ -210,13 +221,15 @@ private fun NotesMap(
                 }
             },
             onMapLoaded = { isLoaded = true },
+            contentPadding = PaddingValues(top = top),
             modifier = Modifier.fillMaxSize()
         )
         if (notes.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shadowElevation = 2.dp,
-                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp).padding(top = top)
             ) {
                 Text(
                     text = stringResource(R.string.notes_none_in_category),
@@ -226,7 +239,7 @@ private fun NotesMap(
             }
         }
         Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padSides().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             MapTypeButton(mapType, onChange = { mapType = it })
@@ -368,7 +381,7 @@ private fun RecentreButton(viewModel: MapViewModel, hasPermission: Boolean) {
 }
 
 @Composable
-private fun MapTypeButton(selected: MapType, onChange: (MapType) -> Unit) {
+private fun MapTypeButton(current: MapType, onChange: (MapType) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         MapButton(onClick = { isOpen = true }) {
@@ -382,7 +395,8 @@ private fun MapTypeButton(selected: MapType, onChange: (MapType) -> Unit) {
             ).forEach { (type, label) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(label)) },
-                    leadingIcon = { RadioButton(selected = type == selected, onClick = null) },
+                    leadingIcon = { RadioButton(selected = type == current, onClick = null) },
+                    modifier = Modifier.semantics { selected = type == current },
                     onClick = {
                         isOpen = false
                         onChange(type)
@@ -398,6 +412,7 @@ private fun MapButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shadowElevation = 2.dp,
         modifier = Modifier.size(48.dp)
     ) {
@@ -422,7 +437,7 @@ internal fun ChooseNoteDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onChoose(item.id) }
+                            .clickable(role = Role.Button) { onChoose(item.id) }
                             .heightIn(min = 56.dp)
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -441,7 +456,8 @@ internal fun ChooseNoteDialog(
                             Text(
                                 text = author?.let { stringResource(R.string.note_shared_by, it) }
                                     ?: item.note.createdAt.toNoteTime(context),
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -455,3 +471,7 @@ internal fun ChooseNoteDialog(
 }
 
 private const val STREET_ZOOM = 15f
+
+/** What the chips and the record button take from the top and the bottom of the map. */
+private val TOP_ROW = 56.dp
+private val BOTTOM_ROW = 104.dp

@@ -7,14 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -32,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.lociate.android.R
 import app.lociate.android.service.AlertPreferences
+import app.lociate.android.ui.component.SwitchRow
 import app.lociate.android.util.formatTimeOfDay
 
 private enum class QuietEdge { START, END }
@@ -48,15 +46,15 @@ internal fun AlertControls(preferences: AlertPreferences, onChange: (AlertPrefer
             body = stringResource(
                 if (preferences.isEnabled) R.string.reminders_ready else R.string.alerts_off_body
             ),
-            isOn = preferences.isEnabled,
-            onChange = { onChange(preferences.copy(isEnabled = it)) }
+            checked = preferences.isEnabled,
+            onCheckedChange = { onChange(preferences.copy(isEnabled = it)) }
         )
         if (preferences.isEnabled) {
             SwitchRow(
                 title = stringResource(R.string.quiet_hours),
                 body = stringResource(R.string.quiet_hours_body),
-                isOn = quiet.isEnabled,
-                onChange = { onChange(preferences.copy(quietHours = quiet.copy(isEnabled = it))) }
+                checked = quiet.isEnabled,
+                onCheckedChange = { onChange(preferences.copy(quietHours = quiet.copy(isEnabled = it))) }
             )
             if (quiet.isEnabled) {
                 TimeRow(R.string.quiet_hours_start, quiet.startMinute) { editing = QuietEdge.START }
@@ -82,33 +80,11 @@ internal fun AlertControls(preferences: AlertPreferences, onChange: (AlertPrefer
 }
 
 @Composable
-private fun SwitchRow(title: String, body: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = isOn, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = isOn, onCheckedChange = null)
-    }
-}
-
-@Composable
 private fun TimeRow(title: Int, minuteOfDay: Int, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

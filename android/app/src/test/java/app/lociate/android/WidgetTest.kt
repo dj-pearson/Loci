@@ -96,7 +96,7 @@ class WidgetTest {
     fun withTheAppLockOnItNamesOnlyTheCategory() = runTest(dispatcher) {
         WidgetUpdater(f.context, preferences).recordLocation(1.0, 1.0)
         val id = f.add("the safe code", category = "PARKING")
-        val source = WidgetDataSource(f.dao, f.entitlements, preferences)
+        val source = WidgetDataSource(f.context, f.dao, f.entitlements, preferences)
 
         val untitled = source.load().loci.single()
         assertThat(untitled.title).isEqualTo("Parking")

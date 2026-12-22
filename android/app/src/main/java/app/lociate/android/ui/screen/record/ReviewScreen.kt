@@ -5,14 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
@@ -24,7 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import app.lociate.android.R
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.ui.component.CategorySelector
+import app.lociate.android.ui.component.ScrollingScreen
+import app.lociate.android.ui.component.SwitchRow
 import app.lociate.android.util.formatDuration
 
 /** Everything about to be saved, shown before it is (US-321). */
@@ -67,20 +61,8 @@ internal fun ReviewScreen(
     val isShared by viewModel.isShared.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.review_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() }
-        )
-
+    // The back arrow asks first, as the Discard button does: there is something to lose.
+    ScrollingScreen(stringResource(R.string.review_title), onDiscard, spacing = 20.dp) {
         notice?.let { RecordingNoticeMessage(it, onUpgradeClick) }
 
         PlaceSection(pin, placeName, onFindLocation, onPickPlace)
@@ -102,6 +84,7 @@ internal fun ReviewScreen(
                 null
             },
             minLines = 3,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -238,7 +221,7 @@ private fun CategorySection(
         )
         if (suggested != null) {
             Text(
-                text = stringResource(R.string.category_suggested, suggested.displayName),
+                text = stringResource(R.string.category_suggested, stringResource(suggested.label)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -253,25 +236,10 @@ private fun ShareToggle(
     isShared: Boolean,
     onChange: (Boolean) -> Unit
 ) {
-    // One node for TalkBack, and the whole row is the target.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = isShared, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.share_with_family),
-                style = MaterialTheme.typography.bodyLarge
-            )
-            Text(
-                text = householdName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = isShared, onCheckedChange = null)
-    }
+    SwitchRow(
+        title = stringResource(R.string.share_with_family),
+        body = householdName,
+        checked = isShared,
+        onCheckedChange = onChange
+    )
 }

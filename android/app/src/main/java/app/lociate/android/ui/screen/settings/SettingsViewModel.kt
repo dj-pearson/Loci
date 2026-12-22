@@ -21,6 +21,7 @@ import app.lociate.android.service.BiometricLockService
 import app.lociate.android.service.SyncScheduler
 import app.lociate.android.util.AppPermissions
 import app.lociate.android.util.InputSanitizer
+import app.lociate.android.util.NetworkMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,8 @@ class SettingsViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     entitlements: EntitlementRepository,
     private val appPermissions: AppPermissions,
-    alertSettings: AlertSettings
+    alertSettings: AlertSettings,
+    networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     /** US-312: who is signed in, from the live auth state and the cached profile. */
@@ -100,6 +102,8 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val syncProgress: StateFlow<SyncProgress> = syncRepository.progress
+
+    val isOnline: StateFlow<Boolean> = networkMonitor.isConnected
 
     fun syncNow() = syncScheduler.syncNow()
 

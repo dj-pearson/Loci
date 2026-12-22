@@ -1,6 +1,5 @@
 package app.lociate.android.ui.screen.paywall
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,16 +8,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,7 +42,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
 import app.lociate.android.domain.model.PlanOffer
 import app.lociate.android.domain.model.SubscriptionTier
-import app.lociate.android.ui.component.BackTopBar
+import app.lociate.android.ui.component.ChoiceChip
+import app.lociate.android.ui.component.ScrollingScreen
+import app.lociate.android.ui.component.alignTextButton
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openLink
 import app.lociate.android.util.AppConstants
@@ -71,59 +69,52 @@ fun PaywallScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            BackTopBar(stringResource(R.string.paywall_title), onBack)
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.paywall_intro, SubscriptionTier.FREE.maxLoci),
-                    style = MaterialTheme.typography.bodyLarge,
+        ScrollingScreen(stringResource(R.string.paywall_title), onBack) {
+            Text(
+                text = stringResource(R.string.paywall_intro, SubscriptionTier.FREE.maxLoci),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val offers = state.offers
+            if (offers is OffersState.Loaded) {
+                TermChips(offers.terms, state.term, viewModel::selectTerm)
+            }
+
+            for (tier in listOf(SubscriptionTier.PREMIUM, SubscriptionTier.FAMILY)) {
+                PlanCard(
+                    tier = tier,
+                    currentTier = currentTier,
+                    offer = (offers as? OffersState.Loaded)?.offerFor(tier, state.term),
+                    isBusy = state.isBusy,
+                    onBuy = { offer -> activity?.let { viewModel.purchase(it, offer.plan) } }
+                )
+            }
+
+            when (offers) {
+                OffersState.Loading -> CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+                is OffersState.Unavailable -> OffersUnavailable(offers, viewModel::loadOffers)
+                is OffersState.Loaded -> Text(
+                    text = stringResource(
+                        if (state.term == PaywallTerm.LIFETIME) {
+                            R.string.paywall_once_terms
+                        } else {
+                            R.string.paywall_renewal_terms
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                val offers = state.offers
-                if (offers is OffersState.Loaded) {
-                    TermChips(offers.terms, state.term, viewModel::selectTerm)
-                }
-
-                for (tier in listOf(SubscriptionTier.PREMIUM, SubscriptionTier.FAMILY)) {
-                    PlanCard(
-                        tier = tier,
-                        currentTier = currentTier,
-                        offer = (offers as? OffersState.Loaded)?.offerFor(tier, state.term),
-                        isBusy = state.isBusy,
-                        onBuy = { offer -> activity?.let { viewModel.purchase(it, offer.plan) } }
-                    )
-                }
-
-                when (offers) {
-                    OffersState.Loading -> CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                    is OffersState.Unavailable -> OffersUnavailable(offers, viewModel::loadOffers)
-                    is OffersState.Loaded -> Text(
-                        text = stringResource(
-                            if (state.term == PaywallTerm.LIFETIME) {
-                                R.string.paywall_once_terms
-                            } else {
-                                R.string.paywall_renewal_terms
-                            }
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                PaywallLinks(isBusy = state.isBusy, onRestore = viewModel::restorePurchases)
             }
+
+            PaywallLinks(isBusy = state.isBusy, onRestore = viewModel::restorePurchases)
         }
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(
+            snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+        )
     }
 }
 
@@ -134,22 +125,21 @@ private fun TermChips(
     selected: PaywallTerm,
     onSelect: (PaywallTerm) -> Unit
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        modifier = Modifier.alignTextButton(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         terms.forEach { term ->
-            FilterChip(
-                selected = term == selected,
-                onClick = { onSelect(term) },
-                label = {
-                    Text(
-                        stringResource(
-                            when (term) {
-                                PaywallTerm.MONTHLY -> R.string.paywall_term_monthly
-                                PaywallTerm.YEARLY -> R.string.paywall_term_yearly
-                                PaywallTerm.LIFETIME -> R.string.paywall_term_lifetime
-                            }
-                        )
-                    )
-                }
+            ChoiceChip(
+                label = stringResource(
+                    when (term) {
+                        PaywallTerm.MONTHLY -> R.string.paywall_term_monthly
+                        PaywallTerm.YEARLY -> R.string.paywall_term_yearly
+                        PaywallTerm.LIFETIME -> R.string.paywall_term_lifetime
+                    }
+                ),
+                isSelected = term == selected,
+                onClick = { onSelect(term) }
             )
         }
     }
@@ -166,12 +156,12 @@ private fun PlanCard(
     val resources = LocalContext.current.resources
     val isFamily = tier == SubscriptionTier.FAMILY
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -182,7 +172,7 @@ private fun PlanCard(
             if (offer != null) {
                 Text(
                     text = offer.priceText(resources),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.headlineMedium
                 )
                 offer.termsText(resources)?.let {
                     Text(

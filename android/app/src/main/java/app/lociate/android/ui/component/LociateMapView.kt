@@ -2,6 +2,7 @@ package app.lociate.android.ui.component
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -11,10 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.lociate.android.R
+import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.ui.screen.map.ListedNote
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -40,7 +41,9 @@ fun LociateMapView(
     onNoteClick: (String) -> Unit,
     onClusterClick: (List<ListedNote>) -> Unit,
     onMapLoaded: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** What the screen draws over the map's edges, so the logo and the camera avoid it. */
+    contentPadding: PaddingValues = PaddingValues()
 ) {
     val settings = remember {
         MapUiSettings(
@@ -52,7 +55,10 @@ fun LociateMapView(
         )
     }
     val sharedBy = stringResource(R.string.note_shared_by)
-    val markers = remember(notes, sharedBy) { notes.map { NoteMarker(it, sharedBy) } }
+    val names = LocusCategory.entries.associateWith { stringResource(it.label) }
+    val markers = remember(notes, sharedBy, names) {
+        notes.map { NoteMarker(it, names.getValue(it.note.category), sharedBy) }
+    }
 
     GoogleMap(
         modifier = modifier,
@@ -64,6 +70,7 @@ fun LociateMapView(
         ),
         uiSettings = settings,
         mapColorScheme = ComposeMapColorScheme.FOLLOW_SYSTEM,
+        contentPadding = contentPadding,
         onMapLoaded = onMapLoaded
     ) {
         Clustering(
@@ -80,7 +87,7 @@ fun LociateMapView(
             clusterItemContent = { marker ->
                 Surface(
                     shape = CircleShape,
-                    border = BorderStroke(2.dp, Color.White),
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
                     shadowElevation = 2.dp
                 ) {
                     CategoryBadge(marker.item.note.category, size = 40.dp, shape = CircleShape)
@@ -95,7 +102,7 @@ private fun ClusterBadge(count: Int) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primary,
-        border = BorderStroke(2.dp, Color.White),
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
         shadowElevation = 2.dp,
         modifier = Modifier.size(48.dp)
     ) {
@@ -106,10 +113,14 @@ private fun ClusterBadge(count: Int) {
 }
 
 /** What the clusterer reads; TalkBack reads the title and the snippet. */
-private data class NoteMarker(val item: ListedNote, private val sharedBy: String) : ClusterItem {
+private data class NoteMarker(
+    val item: ListedNote,
+    private val category: String,
+    private val sharedBy: String
+) : ClusterItem {
     override fun getPosition() = LatLng(item.note.latitude, item.note.longitude)
     override fun getTitle(): String =
-        item.note.locationName?.takeIf { it.isNotBlank() } ?: item.note.category.displayName
+        item.note.locationName?.takeIf { it.isNotBlank() } ?: category
     override fun getSnippet(): String? =
         item.note.createdByName?.takeIf { !item.isMine }?.let { sharedBy.format(it) }
     override fun getZIndex(): Float? = null

@@ -31,8 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
+import app.lociate.android.ui.component.ScrollingScreen
 import app.lociate.android.ui.screen.auth.AuthErrorText
-import app.lociate.android.ui.screen.auth.AuthScaffold
 import app.lociate.android.ui.screen.auth.PasswordField
 import app.lociate.android.ui.screen.auth.SubmitButton
 import java.time.LocalDate
@@ -49,7 +49,7 @@ fun DataScreen(
         if (state.progress.isDeleted) onDeleted()
     }
 
-    AuthScaffold(title = stringResource(R.string.data_title), onBack = onBack) {
+    ScrollingScreen(title = stringResource(R.string.data_title), onBack = onBack) {
         val size by viewModel.recordingsSize.collectAsState()
         size?.let {
             Text(

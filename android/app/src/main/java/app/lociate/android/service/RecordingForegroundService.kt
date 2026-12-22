@@ -92,6 +92,7 @@ class RecordingForegroundService : LifecycleService() {
         )
         return NotificationCompat.Builder(this, LociateApplication.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(this, R.color.brand))
             .setContentTitle(getString(R.string.recording_notification_title))
             .setContentText(getString(R.string.recording_notification_body))
             .setContentIntent(open)

@@ -9,17 +9,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-// The Intent overload of actionStartActivity lives in the appwidget package, not
-// androidx.glance.action — that one only offers the reified-Activity and
-// ComponentName forms, neither of which can carry the lociate://locus/{id} deep link.
+// Not the one in androidx.glance.action, which cannot carry a deep link.
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -30,11 +36,17 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import app.lociate.android.R
 import app.lociate.android.ui.MainActivity
+import app.lociate.android.ui.theme.DarkColors
+import app.lociate.android.ui.theme.LightColors
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import timber.log.Timber
@@ -61,7 +73,7 @@ class NearbyLociWidget : GlanceAppWidget() {
             val snapshot by produceState(loaded, current) {
                 if (current != loadedVersion) value = source.loadOrEmpty()
             }
-            GlanceTheme {
+            GlanceTheme(colors = BrandColors) {
                 when {
                     !snapshot.isPremium -> LockedState()
                     snapshot.loci.isEmpty() -> EmptyState()
@@ -87,62 +99,66 @@ class NearbyLociWidget : GlanceAppWidget() {
     private fun LociList(loci: List<WidgetLocus>) {
         val context = LocalContext.current
 
-        Column(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
-                .padding(12.dp)
-        ) {
+        Column(modifier = GlanceModifier.card().padding(top = 14.dp)) {
             Text(
                 text = context.getString(R.string.widget_title),
                 style = TextStyle(
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = GlanceTheme.colors.onSurface
-                )
+                    color = GlanceTheme.colors.primary
+                ),
+                modifier = GlanceModifier.padding(horizontal = 14.dp)
             )
-            Spacer(GlanceModifier.height(6.dp))
-
-            for (locus in loci) {
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp)
-                        .clickable(actionStartActivity(deepLinkIntent(context, locus.id))),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(
-                            text = locus.title,
-                            maxLines = 1,
-                            style = TextStyle(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = GlanceTheme.colors.onSurface
-                            )
-                        )
-                        if (locus.transcription.isNotBlank()) {
-                            Text(
-                                text = locus.transcription,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    fontSize = 11.sp,
-                                    color = GlanceTheme.colors.onSurfaceVariant
-                                )
-                            )
-                        }
-                    }
-                    Text(
-                        text = locus.formattedDistance,
-                        style = TextStyle(
-                            fontSize = 11.sp,
-                            color = GlanceTheme.colors.onSurfaceVariant
-                        )
-                    )
+            Spacer(GlanceModifier.height(4.dp))
+            // Scrolls: at the smallest size not every row fits.
+            LazyColumn {
+                items(loci) { locus ->
+                    LocusRow(locus, actionStartActivity(deepLinkIntent(context, locus.id)))
                 }
             }
         }
     }
+
+    @Composable
+    private fun LocusRow(locus: WidgetLocus, open: Action) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .clickable(open)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = locus.title,
+                    maxLines = 1,
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = GlanceTheme.colors.onSurface
+                    )
+                )
+                if (locus.transcription.isNotBlank()) {
+                    Text(text = locus.transcription, maxLines = 1, style = detailStyle())
+                }
+            }
+            Spacer(GlanceModifier.width(8.dp))
+            Text(text = locus.formattedDistance, style = detailStyle())
+        }
+    }
+
+    @Composable
+    private fun detailStyle() = TextStyle(
+        fontSize = 12.sp,
+        color = GlanceTheme.colors.onSurfaceVariant
+    )
+
+    /** The rounded corners are the launcher's own from Android 12 on. */
+    @Composable
+    private fun GlanceModifier.card() = fillMaxSize()
+        .appWidgetBackground()
+        .background(GlanceTheme.colors.surface)
+        .cornerRadius(16.dp)
 
     /**
      * Opens the locus through the same `lociate://locus/<id>` route notifications
@@ -158,9 +174,12 @@ class NearbyLociWidget : GlanceAppWidget() {
 
     @Composable
     private fun EmptyState() {
+        val context = LocalContext.current
         CenteredMessage(
-            title = LocalContext.current.getString(R.string.widget_empty),
-            body = null
+            title = context.getString(R.string.widget_empty),
+            body = null,
+            onClickIntent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
 
@@ -180,45 +199,41 @@ class NearbyLociWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun CenteredMessage(
-        title: String,
-        body: String?,
-        onClickIntent: Intent? = null
-    ) {
-        var modifier = GlanceModifier
-            .fillMaxSize()
-            .background(GlanceTheme.colors.widgetBackground)
-            .padding(12.dp)
-        if (onClickIntent != null) {
-            modifier = modifier.clickable(actionStartActivity(onClickIntent))
-        }
-
+    private fun CenteredMessage(title: String, body: String?, onClickIntent: Intent) {
         Column(
-            modifier = modifier,
+            modifier = GlanceModifier
+                .card()
+                .clickable(actionStartActivity(onClickIntent))
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Image(
+                provider = ImageProvider(R.drawable.brand_mark),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
+                modifier = GlanceModifier.size(48.dp)
+            )
+            Spacer(GlanceModifier.height(6.dp))
             Text(
                 text = title,
                 style = TextStyle(
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
                     color = GlanceTheme.colors.onSurface
                 )
             )
             if (body != null) {
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = body,
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        color = GlanceTheme.colors.onSurfaceVariant
-                    )
-                )
+                Spacer(GlanceModifier.height(2.dp))
+                Text(text = body, style = detailStyle().copy(textAlign = TextAlign.Center))
             }
         }
     }
 }
+
+/** The app's colours, not the wallpaper's (US-341). */
+private val BrandColors = ColorProviders(light = LightColors, dark = DarkColors)
 
 /** Registered in AndroidManifest.xml against nearby_loci_widget_info.xml. */
 class NearbyLociWidgetReceiver : GlanceAppWidgetReceiver() {

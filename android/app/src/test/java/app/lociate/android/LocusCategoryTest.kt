@@ -20,14 +20,16 @@ class LocusCategoryTest {
     }
 
     @Test
-    fun `all categories have display names`() {
-        LocusCategory.entries.forEach { category ->
-            assertThat(category.displayName).isNotEmpty()
-        }
-    }
-
-    @Test
     fun `all 10 categories exist`() {
         assertThat(LocusCategory.entries).hasSize(10)
+    }
+
+    /** The names are what the database, the server and iOS store; only the label is translated. */
+    @Test
+    fun `the stored names never change and each has its own label`() {
+        assertThat(LocusCategory.entries.map { it.name }).containsExactly(
+            "GENERAL", "FOOD", "SHOPPING", "PARKING", "HEALTH", "TRAVEL", "TIP", "WARNING", "HOME", "OUTDOOR"
+        )
+        assertThat(LocusCategory.entries.map { it.label }.toSet()).hasSize(10)
     }
 }

@@ -18,11 +18,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
-import app.lociate.android.ui.screen.auth.AuthScaffold
+import app.lociate.android.ui.component.ScrollingScreen
 import app.lociate.android.util.AppConstants
 
 /** Open to every plan: the owner's Family plan covers everyone in the household. */
@@ -41,14 +43,15 @@ fun JoinHouseholdScreen(
         if (state.action.isDone) onJoined()
     }
 
-    AuthScaffold(title = stringResource(R.string.household_join), onBack = onBack) {
+    ScrollingScreen(title = stringResource(R.string.household_join), onBack = onBack) {
         when {
             state.account == HouseholdAccount.LOADING -> Unit
             state.account == HouseholdAccount.SIGNED_OUT -> HouseholdSignIn(onSignInClick)
             invite != null -> {
                 Text(
                     text = stringResource(R.string.household_join_confirm, invite.householdName),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Text(
                     text = pluralStringResource(

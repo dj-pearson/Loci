@@ -11,6 +11,7 @@ import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.ui.screen.record.RecordingNotice
 import app.lociate.android.ui.screen.record.RecordingViewModel
 import app.lociate.android.util.AppPermissions
+import app.lociate.android.util.HapticManager
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.every
@@ -54,6 +55,7 @@ class RecordingFailureTest {
     @Test
     fun aFailingRecorderLeavesAnErrorStateAndNothingRunning() {
         val engine = FakeSpeechEngine()
+        val haptics = mockk<HapticManager>(relaxed = true)
         val viewModel = RecordingViewModel(
             audioRecorder = AudioRecorderService(context),
             audioPlayer = mockk(relaxed = true),
@@ -67,12 +69,15 @@ class RecordingFailureTest {
             applicationScope = CoroutineScope(Dispatchers.Unconfined),
             appPermissions = AppPermissions(context),
             locusRepository = mockk(relaxed = true),
-            entitlements = mockk { every { tier } returns MutableStateFlow(SubscriptionTier.FREE) }
+            entitlements = mockk { every { tier } returns MutableStateFlow(SubscriptionTier.FREE) },
+            haptics = haptics
         )
 
         viewModel.startRecording()
 
         assertThat(viewModel.notice.value).isEqualTo(RecordingNotice.START_FAILED)
+        verify { haptics.failed() }
+        verify(exactly = 0) { haptics.recordingStarted() }
         assertThat(viewModel.isRecording.value).isFalse()
         assertThat(viewModel.draft.value).isNull()
         assertThat(engine.starts).isEqualTo(0)

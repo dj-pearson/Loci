@@ -1,8 +1,6 @@
 package app.lociate.android.ui.screen.archive
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,11 +24,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
 import app.lociate.android.domain.model.SubscriptionTier
-import app.lociate.android.ui.component.BackTopBar
 import app.lociate.android.ui.component.DeleteNotesDialog
 import app.lociate.android.ui.component.NoteLimitDialog
 import app.lociate.android.ui.component.NoteRow
+import app.lociate.android.ui.component.ScreenFrame
 import app.lociate.android.ui.component.SkeletonLocusList
+import app.lociate.android.ui.component.listPadding
 
 @Composable
 fun ArchivedScreen(
@@ -57,8 +56,7 @@ fun ArchivedScreen(
         NoteLimitDialog(SubscriptionTier.FREE.maxLoci, onUpgradeClick, viewModel::onNoteLimitShown)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        BackTopBar(stringResource(R.string.archived_title), onBack)
+    ScreenFrame(stringResource(R.string.archived_title), onBack) {
         val current = notes
         when {
             current == null -> SkeletonLocusList()
@@ -66,11 +64,11 @@ fun ArchivedScreen(
                 text = stringResource(R.string.archived_empty),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(24.dp)
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
             )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 8.dp)
+                contentPadding = listPadding()
             ) {
                 items(current, key = { it.id.toString() }) { note ->
                     val id = note.id.toString()

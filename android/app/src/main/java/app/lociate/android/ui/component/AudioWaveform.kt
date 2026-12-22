@@ -7,38 +7,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.dp
 
+/** The last few seconds of sound, newest on the right. Red, as everything that records is. */
 @Composable
 fun AudioWaveform(
     amplitude: Float,
     modifier: Modifier = Modifier
 ) {
-    val color = MaterialTheme.colorScheme.primary
-    val barCount = 40
-    val amplitudes = remember { FloatArray(barCount) }
+    val color = MaterialTheme.colorScheme.error
+    val amplitudes = remember { FloatArray(BARS) }
 
-    // Shift amplitudes left and add new value
-    for (i in 0 until barCount - 1) {
-        amplitudes[i] = amplitudes[i + 1]
-    }
-    amplitudes[barCount - 1] = amplitude
+    amplitudes.copyInto(amplitudes, destinationOffset = 0, startIndex = 1)
+    amplitudes[BARS - 1] = amplitude.coerceIn(0f, 1f)
 
     Canvas(modifier = modifier) {
-        val barWidth = size.width / barCount
-        val maxHeight = size.height
-
-        amplitudes.forEachIndexed { index, amp ->
-            val barHeight = (amp * maxHeight).coerceAtLeast(4f)
-            val x = index * barWidth + barWidth / 2
-            val yCenter = size.height / 2
-
+        val step = size.width / BARS
+        val stroke = step * 0.5f
+        amplitudes.forEachIndexed { index, level ->
+            val height = (level * (size.height - stroke)).coerceAtLeast(1.dp.toPx())
+            val x = step * (index + 0.5f)
             drawLine(
-                color = color.copy(alpha = 0.4f + (amp * 0.6f)),
-                start = Offset(x, yCenter - barHeight / 2),
-                end = Offset(x, yCenter + barHeight / 2),
-                strokeWidth = barWidth * 0.6f,
+                color = color,
+                start = Offset(x, center.y - height / 2),
+                end = Offset(x, center.y + height / 2),
+                strokeWidth = stroke,
                 cap = StrokeCap.Round
             )
         }
     }
 }
+
+private const val BARS = 48

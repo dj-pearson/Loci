@@ -1,55 +1,58 @@
 package app.lociate.android.ui.screen.settings
 
+import androidx.annotation.ArrayRes
+import androidx.annotation.RawRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lociate.android.R
-import app.lociate.android.ui.component.BackTopBar
+import app.lociate.android.ui.component.ScreenFrame
+import app.lociate.android.ui.component.alignTextButton
+import app.lociate.android.ui.component.listPadding
 import app.lociate.android.ui.component.openLink
 
 /** The open-source software in the app and the terms it comes with (US-335). */
 @Composable
 fun LicensesScreen(onBack: () -> Unit) {
     val links = LocalUriHandler.current
-    Column(modifier = Modifier.fillMaxSize()) {
-        BackTopBar(stringResource(R.string.licenses_title), onBack)
+    val apacheUrl = stringResource(R.string.license_apache_url)
+    ScreenFrame(stringResource(R.string.licenses_title), onBack) {
         LazyColumn(
-            contentPadding = PaddingValues(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = listPadding(all = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 24.dp)
         ) {
             item { LicenseTitle(stringResource(R.string.licenses_apache)) }
-            items(APACHE) { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            item { Software(R.array.apache_software) }
             item {
-                TextButton(onClick = { links.openLink(APACHE_URL) }) {
+                TextButton(
+                    onClick = { links.openLink(apacheUrl) },
+                    modifier = Modifier.alignTextButton()
+                ) {
                     Text(stringResource(R.string.licenses_read))
                 }
             }
+            // These two ask for their text to travel with the software.
             item { LicenseTitle(stringResource(R.string.licenses_mit)) }
-            items(MIT) { (name, copyright) ->
-                Column {
-                    Text(name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = copyright,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // This license asks for its text to travel with the software.
-            item { Text(MIT_TEXT, style = MaterialTheme.typography.bodySmall) }
+            item { Software(R.array.mit_software) }
+            item { LicenseText(R.raw.license_mit) }
+            item { LicenseTitle(stringResource(R.string.licenses_ofl)) }
+            item { Software(R.array.ofl_software) }
+            item { LicenseText(R.raw.license_ofl) }
         }
     }
 }
@@ -59,45 +62,26 @@ private fun LicenseTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.semantics { heading() }
+        modifier = Modifier.padding(top = 12.dp).semantics { heading() }
     )
 }
 
-private const val APACHE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
+@Composable
+private fun Software(@ArrayRes names: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        stringArrayResource(names).forEach {
+            Text(it, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
 
-private val APACHE = listOf(
-    "AndroidX and Jetpack Compose",
-    "Dagger and Hilt",
-    "Firebase Android SDK",
-    "Kotlin, kotlinx.coroutines and kotlinx.serialization",
-    "Ktor",
-    "Maps Compose and Maps SDK for Android Utility Library",
-    "OkHttp",
-    "Timber"
-)
-
-private val MIT = listOf(
-    "RevenueCat Purchases" to "Copyright (c) 2018 RevenueCat, Inc.",
-    "Sentry" to "Copyright (c) 2019 Sentry\n" +
-        "Copyright (c) 2015 Salomon BRYS for Android ANRWatchDog",
-    "supabase-kt" to "Copyright (c) 2025 Jan Tennert"
-)
-
-/** A legal text, so it is not translated. */
-private val MIT_TEXT = """
-    Permission is hereby granted, free of charge, to any person obtaining a copy of this
-    software and associated documentation files (the "Software"), to deal in the Software
-    without restriction, including without limitation the rights to use, copy, modify, merge,
-    publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
-    to whom the Software is furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all copies or
-    substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
-    INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
-    PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
-    FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
-    OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-    DEALINGS IN THE SOFTWARE.
-""".trimIndent().replace(Regex("(?<!\n)\n(?!\n)"), " ")
+@Composable
+private fun LicenseText(@RawRes id: Int) {
+    val resources = LocalContext.current.resources
+    val text = remember(id) { resources.openRawResource(id).bufferedReader().use { it.readText() } }
+    Text(
+        text = text.trim(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}

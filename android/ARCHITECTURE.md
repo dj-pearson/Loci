@@ -10,8 +10,6 @@
 
 - **No shared UI benefit.** iOS uses SwiftUI and Android uses Jetpack Compose. These are fundamentally different UI toolkits. KMP does not share UI code between them (Compose Multiplatform for iOS is experimental and not production-ready for this use case). The UI layer -- which constitutes the majority of app code -- would remain platform-specific regardless.
 
-- **Material 3 Dynamic Color.** Android 12+ supports system-level dynamic theming that adapts the app's color palette to the user's wallpaper. This is a native Android capability with no iOS equivalent, and leveraging it fully requires native Material 3 integration.
-
 - **Simpler dependency graph.** Native Android avoids the Gradle complexity of KMP modules, version alignment issues between Kotlin/Native and JVM targets, and the overhead of maintaining `commonMain`/`androidMain`/`iosMain` source sets for minimal shared code.
 
 - **Same Supabase backend.** Both platforms consume the identical PostgREST API and Storage endpoints. The `supabase-kt` SDK provides idiomatic Kotlin access that mirrors what `supabase-swift` provides on iOS. There is no shared networking layer to extract.
@@ -148,7 +146,7 @@ android/
 ├── build.gradle.kts                # Root Gradle config (Kotlin DSL)
 ├── settings.gradle.kts             # Module and plugin management
 ├── gradle.properties               # Gradle and Android properties
-├── gradle/                         # Gradle wrapper
+├── gradle/                         # Gradle wrapper, versions, hardcoded-strings check
 └── app/
     └── src/main/java/app/lociate/android/
         ├── LociateApplication.kt   # @HiltAndroidApp entry point
@@ -184,7 +182,7 @@ android/
         │   └── RecordingForegroundService.kt
         ├── ui/
         │   ├── MainActivity.kt             # Edge-to-edge, Hilt
-        │   ├── theme/                      # Material 3, Dynamic Color
+        │   ├── theme/                      # Colors, type and shapes
         │   ├── navigation/                 # LociateNavHost, routes
         │   ├── screen/
         │   │   ├── map/                    # MapScreen, MapViewModel
@@ -196,15 +194,19 @@ android/
         │   │   ├── auth/                   # Sign in, sign up, password reset
         │   │   ├── onboarding/             # OnboardingScreen (first launch only)
         │   │   ├── reminders/              # Permission setup for proximity reminders
-        │   │   └── household/              # (Future: family sharing)
+        │   │   └── household/              # Create, join and members
         │   └── component/
         │       ├── AudioWaveform.kt        # Canvas-based waveform
-        │       ├── CategoryFilterChips.kt  # Horizontal scroll filter
-        │       ├── CategorySelector.kt     # FlowRow grid
-        │       ├── EmptyStateView.kt       # Empty state placeholder
+        │       ├── BackTopBar.kt           # Title and back, on every screen that is no tab
+        │       ├── CategoryBadge.kt        # Category symbol on its own color
+        │       ├── CategoryChips.kt        # The category filter and the category choice
+        │       ├── EmptyStateView.kt       # Empty states, and the brand mark
         │       ├── ErrorBanner.kt          # Animated error display
         │       ├── LociateMapView.kt       # Google Maps Compose
-        │       └── SkeletonView.kt         # Shimmer loading states
+        │       ├── RecordButton.kt         # The one way to start and stop recording
+        │       ├── ScreenFrame.kt          # Reading width, scrolling and keyboard padding
+        │       ├── SettingsRows.kt         # Section titles, switches and links
+        │       └── SkeletonView.kt         # Loading placeholders
         └── util/
             ├── AppConstants.kt             # Tier limits, geofence config
             ├── NetworkMonitor.kt           # ConnectivityManager + StateFlow
@@ -212,6 +214,14 @@ android/
             ├── InputSanitizer.kt           # XSS prevention, validation
             └── HaversineDistance.kt         # Distance calculations
 ```
+
+## Interface Rules
+
+- **Colors, type and shapes** come only from `ui/theme`. `colors.xml` repeats the few that the splash screen, the notifications and the widget need before Compose runs. The brand blue is the same on every phone: wallpaper colors are not used. `ThemeTest` checks the contrast of every pair in both schemes and that the two files agree.
+- **The typeface** is Overpass (SIL Open Font License), in `res/font`. Its license is in Settings, with the others.
+- **Strings** live in `strings.xml`. `./gradlew :app:checkHardcodedStrings` looks for text written in Kotlin; `lintDebug` runs it first, and also fails on unused strings. Debug builds include the en-XA pseudolocale: choose it as the phone's language to find text that is cut off.
+- **Insets** are consumed once, by `LociateNavHost`. A screen with a top bar leaves the status bar to the bar. A screen with a text field scrolls and pads for the keyboard.
+- **Every route** is opened from the interface by `AppScreensTest`, which also presses everything clickable in Settings, Sign in and the note, and fails if nothing changes. A new screen needs a line in its walk.
 
 ## Room Schema Changes
 

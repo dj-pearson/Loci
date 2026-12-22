@@ -1,6 +1,5 @@
 package app.lociate.android.ui.component
 
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -12,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.lociate.android.R
 
-/** Title and back arrow. The nav host's Scaffold has already applied the system insets. */
+/** Title and back arrow. Starts at the top edge and pads itself for the status bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackTopBar(title: String, onBack: () -> Unit) {
@@ -25,7 +24,6 @@ fun BackTopBar(title: String, onBack: () -> Unit) {
                     contentDescription = stringResource(R.string.back)
                 )
             }
-        },
-        windowInsets = WindowInsets(0, 0, 0, 0)
+        }
     )
 }

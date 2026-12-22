@@ -21,8 +21,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
 import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.ui.component.ScrollingScreen
 import app.lociate.android.ui.component.UpgradePrompt
-import app.lociate.android.ui.screen.auth.AuthScaffold
 
 @Composable
 fun CreateHouseholdScreen(
@@ -39,7 +39,7 @@ fun CreateHouseholdScreen(
         if (state.action.isDone) onCreated()
     }
 
-    AuthScaffold(title = stringResource(R.string.household_create), onBack = onBack) {
+    ScrollingScreen(title = stringResource(R.string.household_create), onBack = onBack) {
         when {
             state.account == HouseholdAccount.LOADING -> Unit
             state.account == HouseholdAccount.SIGNED_OUT -> HouseholdSignIn(onSignInClick)

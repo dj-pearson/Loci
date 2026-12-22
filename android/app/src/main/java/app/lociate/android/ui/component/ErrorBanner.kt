@@ -30,8 +30,8 @@ import app.lociate.android.R
 fun ErrorBanner(
     message: String,
     isVisible: Boolean,
-    onRetry: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = isVisible,

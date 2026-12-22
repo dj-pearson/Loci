@@ -1,12 +1,16 @@
 package app.lociate.android.ui.navigation
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -89,14 +93,14 @@ sealed class Screen(val route: String) {
 
 data class BottomNavItem(
     val screen: Screen,
-    val label: String,
+    @StringRes val label: Int,
     val icon: ImageVector
 )
 
 val bottomNavItems = listOf(
-    BottomNavItem(Screen.Map, "Map", Icons.Default.Map),
-    BottomNavItem(Screen.LocusList, "List", Icons.Default.List),
-    BottomNavItem(Screen.Settings, "Settings", Icons.Default.Settings)
+    BottomNavItem(Screen.Map, R.string.nav_map, Icons.Default.Map),
+    BottomNavItem(Screen.LocusList, R.string.nav_list, Icons.AutoMirrored.Filled.List),
+    BottomNavItem(Screen.Settings, R.string.nav_settings, Icons.Default.Settings)
 )
 
 @Composable
@@ -113,7 +117,9 @@ fun LociateNavHost(
 
     val emailLinkResult by launchViewModel.emailLinkResult.collectAsState()
     EmailLinkOutcome(
-        result = emailLinkResult,
+        // Without a destination there is no graph yet, and nowhere to lead to. The answer can be
+        // there first: from a fast server, or when it arrived while the app was locked.
+        result = emailLinkResult.takeIf { currentDestination != null },
         onChooseNewPassword = {
             navController.navigate(Screen.NewPassword.route) { launchSingleTop = true }
         },
@@ -133,13 +139,16 @@ fun LociateNavHost(
     }
 
     Scaffold(
+        // Only the bottom bar is laid out here. The app draws behind the system bars and each
+        // screen pads its own content, so that no inset is applied twice or not at all.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     bottomNavItems.forEach { item ->
                         NavigationBarItem(
-                            icon = { Icon(item.icon, contentDescription = item.label) },
-                            label = { Text(item.label) },
+                            icon = { Icon(item.icon, contentDescription = null) },
+                            label = { Text(stringResource(item.label)) },
                             selected = currentDestination?.hierarchy?.any {
                                 it.route == item.screen.route
                             } == true,
@@ -163,7 +172,7 @@ fun LociateNavHost(
         NavHost(
             navController = navController,
             startDestination = launchViewModel.startRoute,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
         ) {
             composable(Screen.Onboarding.route) {
                 fun finishOnboarding() {
@@ -267,7 +276,7 @@ fun LociateNavHost(
             }
 
             composable(Screen.SecurityAuditLog.route) {
-                SecurityAuditLogScreen()
+                SecurityAuditLogScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Screen.Recording.route) {

@@ -10,6 +10,9 @@ plugins {
     alias(libs.plugins.ktlint)
 }
 
+// US-339: text in Kotlin that belongs in strings.xml. lintDebug runs it.
+apply(from = rootProject.file("gradle/hardcoded-strings.gradle.kts"))
+
 // Gradle auto-loads `gradle.properties`, but NOT `local.properties` — that file is
 // only special to the Android SDK locator (`sdk.dir`). Every `findProperty` below
 // therefore returned null no matter what `scripts/generate-secrets.sh --android`
@@ -141,6 +144,9 @@ android {
         debug {
             isDebuggable = true
             applicationIdSuffix = ".debug"
+            // US-339: adds the en-XA and ar-XB languages, which show text that is not in
+            // strings.xml and layouts that a longer or right-to-left language would break.
+            isPseudoLocalesEnabled = true
             if (secret("MAPS_API_KEY").isBlank()) {
                 logger.warn(
                     "MAPS_API_KEY is not set — the map screen will render blank in this " +
@@ -162,6 +168,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    lint {
+        // US-339: text belongs in strings.xml, and strings.xml holds only what is used.
+        error += setOf("HardcodedText", "UnusedResources")
     }
 
     testOptions {
@@ -297,6 +308,9 @@ dependencies {
     implementation(libs.compose.animation)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // Launch screen before Android 12, and the hand-over to the app from 12 on.
+    implementation(libs.core.splashscreen)
 
     // Lifecycle
     implementation(libs.lifecycle.runtime)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,8 +22,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.lociate.android.R
 import app.lociate.android.ui.component.BackTopBar
+import app.lociate.android.ui.component.padSides
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
@@ -48,7 +51,8 @@ internal fun PlacePicker(
             GoogleMap(
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = camera,
-                uiSettings = MapUiSettings(mapToolbarEnabled = false)
+                uiSettings = MapUiSettings(mapToolbarEnabled = false),
+                mapColorScheme = ComposeMapColorScheme.FOLLOW_SYSTEM
             )
             Icon(
                 imageVector = Icons.Default.LocationOn,
@@ -62,12 +66,12 @@ internal fun PlacePicker(
             )
         }
         Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padSides().navigationBarsPadding().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = stringResource(R.string.place_picker_body),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyLarge
             )
             Button(
                 onClick = { camera.position.target.let { onPicked(it.latitude, it.longitude) } },

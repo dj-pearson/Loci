@@ -36,7 +36,6 @@ import app.lociate.android.data.remote.api.SyncRepository
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.service.AlertPreferences
 import app.lociate.android.service.LocationService
-import app.lociate.android.ui.component.onColor
 import app.lociate.android.ui.screen.detail.EditNoteSheet
 import app.lociate.android.ui.screen.detail.Playback
 import app.lociate.android.ui.screen.detail.Player
@@ -100,6 +99,7 @@ class NoteScreensTest {
                 every { authState } returns MutableStateFlow(AuthState.Unauthenticated)
             },
             f.entitlements,
+            mockk(relaxed = true),
             CoroutineScope(Dispatchers.Unconfined)
         )
         compose.setContent {
@@ -259,7 +259,7 @@ class NoteScreensTest {
         val search = compose.onNodeWithContentDescription(text(R.string.search_title))
             .fetchSemanticsNode().boundsInRoot
         for (category in LocusCategory.entries) {
-            val chip = compose.onNodeWithText(category.displayName)
+            val chip = compose.onNodeWithText(text(category.label))
                 .fetchSemanticsNode().boundsInRoot
             assertThat(chip.right).isAtMost(search.left)
         }
@@ -312,7 +312,8 @@ class NoteScreensTest {
         val looks = LocusCategory.entries.map { it.icon.name to it.color }
         assertThat(looks.map { it.first }.toSet()).hasSize(LocusCategory.entries.size)
         assertThat(looks.map { it.second }.toSet()).hasSize(LocusCategory.entries.size)
-        assertThat(LocusCategory.TIP.onColor).isNotEqualTo(LocusCategory.GENERAL.onColor)
+        assertThat(LocusCategory.entries.map { it.nightColor }.toSet())
+            .hasSize(LocusCategory.entries.size)
     }
 
     // --- Alerts ---

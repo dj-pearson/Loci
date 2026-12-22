@@ -27,6 +27,7 @@ import app.lociate.android.ui.screen.record.RecordingNotice
 import app.lociate.android.ui.screen.record.RecordingViewModel
 import app.lociate.android.util.AppConstants
 import app.lociate.android.util.AppPermissions
+import app.lociate.android.util.HapticManager
 import app.lociate.android.widget.WidgetUpdater
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
@@ -36,6 +37,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -107,6 +109,7 @@ class RecordingViewModelTest {
     private val profile = MutableStateFlow<UserProfileEntity?>(null)
     private val tier = MutableStateFlow(SubscriptionTier.FREE)
     private val drafts = RecordingDraftStore(context, preferences, database.locusDao())
+    private val haptics = mockk<HapticManager>(relaxed = true)
     private val store = ViewModelStore()
 
     @After
@@ -137,7 +140,8 @@ class RecordingViewModelTest {
         applicationScope = TestScope(dispatcher),
         appPermissions = AppPermissions(context),
         locusRepository = loci,
-        entitlements = mockk { every { tier } returns this@RecordingViewModelTest.tier }
+        entitlements = mockk { every { tier } returns this@RecordingViewModelTest.tier },
+        haptics = haptics
     ).also {
         it.clock = { dispatcher.scheduler.currentTime }
         store.put("recording", it)
@@ -253,6 +257,20 @@ class RecordingViewModelTest {
 
         assertThat((viewModel.pin.value as PinState.Ready).isApproximate).isTrue()
         assertThat(savedNote(viewModel).longitude).isEqualTo(LONGITUDE)
+    }
+
+    /** US-340: the phone answers in the hand, for whoever is not looking at it. */
+    @Test
+    fun startStopAndSaveAreFelt() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.record("hello")
+        savedNote(viewModel)
+        verifyOrder {
+            haptics.recordingStarted()
+            haptics.recordingStopped()
+            haptics.saved()
+        }
+        verify(exactly = 0) { haptics.failed() }
     }
 
     @Test
@@ -375,6 +393,7 @@ class RecordingViewModelTest {
         viewModel.stopRecording()
 
         assertThat(viewModel.notice.value).isEqualTo(RecordingNotice.TOO_SHORT)
+        verify { haptics.failed() }
         assertThat(viewModel.draft.value).isNull()
         assertThat(drafts.load()).isNull()
     }

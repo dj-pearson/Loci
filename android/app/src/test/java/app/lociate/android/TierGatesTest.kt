@@ -110,7 +110,7 @@ class TierGatesTest {
             putString(WidgetDataSource.KEY_LAST_LATITUDE, "1.0")
             putString(WidgetDataSource.KEY_LAST_LONGITUDE, "1.0")
         }
-        val source = WidgetDataSource(database.locusDao(), entitlements, preferences)
+        val source = WidgetDataSource(context, database.locusDao(), entitlements, preferences)
         for ((plan, allowed) in paid) {
             tier.value = plan
             val snapshot = source.load()
