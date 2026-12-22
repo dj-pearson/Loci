@@ -106,6 +106,14 @@ for (const url of listed) {
 for (const file of ['404.html', '_headers', '_redirects', 'robots.txt', '.well-known/apple-app-site-association', '.well-known/assetlinks.json']) {
   if (!existsSync(join(dist, file))) problems.push(`missing dist/${file}`);
 }
+const security = fileFor('/.well-known/security.txt');
+if (!security) problems.push('missing dist/.well-known/security.txt');
+else {
+  const text = readFileSync(security, 'utf8');
+  const days = (Date.parse(text.match(/^Expires: (.+)$/m)?.[1] ?? '') - Date.now()) / 86_400_000;
+  if (!/^Contact: (https|mailto):/m.test(text)) problems.push('security.txt: no contact');
+  if (!(days > 0 && days < 366)) problems.push('security.txt: Expires must be within the next year');
+}
 const headers = readFileSync(join(dist, '_headers'), 'utf8');
 for (const name of ['Content-Security-Policy', 'Strict-Transport-Security', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy']) {
   if (!headers.includes(`  ${name}: `)) problems.push(`_headers: no ${name}`);
