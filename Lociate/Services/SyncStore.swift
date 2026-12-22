@@ -12,7 +12,6 @@ struct LocusUpload: Sendable {
     let category: String
     let isShared: Bool
     let householdId: UUID?
-    let createdByName: String?
     let isArchived: Bool
     let createdAt: Date
     let updatedAt: Date
@@ -46,23 +45,56 @@ struct LocusAudio: Sendable {
     let remotePath: String?
 }
 
+/// What a merge did.
+struct MergeResult: Equatable, Sendable {
+    var changedCount = 0
+    /// File names of recordings that no longer belong to a note.
+    var orphanedAudio: [String] = []
+    /// Notes whose recording was probably replaced elsewhere. The storage path stays the
+    /// same, so this is inferred.
+    var staleAudio: Set<UUID> = []
+    /// After an upload: the note changed again and has to go out once more.
+    var needsAnotherPush = false
+
+    static func += (total: inout MergeResult, next: MergeResult) {
+        total.changedCount += next.changedCount
+        total.orphanedAudio += next.orphanedAudio
+        total.staleAudio.formUnion(next.staleAudio)
+    }
+}
+
 /// The sync code's own view of the store.
 ///
-/// It runs on its own context and executor, so sync never touches the context the UI is
-/// using. Only the plain values above cross over, never a `Locus`.
-@ModelActor
+/// It runs on its own contexts and off the main thread, so sync never touches the context
+/// the UI is using. Only the plain values above cross over, never a `Locus`.
+///
+/// Every call reads through a new context. One that lives on keeps the values it has
+/// already loaded, and would not see an edit the user made during a request.
 actor SyncStore {
+    private let modelContainer: ModelContainer
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+    }
+
     // MARK: - Notes
 
     /// Notes with local changes, tombstones included. Notes written by someone else are
     /// read-only here and never uploaded.
-    func pendingUploads(currentUserId: UUID) throws -> [LocusUpload] {
+    func pendingUploads(currentUserId: UUID, scope: SyncScope = .everything) throws -> [LocusUpload] {
+        let modelContext = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate { $0.needsSync },
             sortBy: [SortDescriptor(\.updatedAt)]
         )
         return try modelContext.fetch(descriptor)
-            .filter { $0.ownerUserId == nil || $0.ownerUserId == currentUserId }
+            .filter {
+                ($0.ownerUserId == nil || $0.ownerUserId == currentUserId) && scope.covers(
+                    isShared: $0.isShared,
+                    isDeleted: $0.deletedAt != nil,
+                    isOnServer: $0.serverUpdatedAt != nil
+                )
+            }
             .map {
                 LocusUpload(
                     id: $0.id,
@@ -72,9 +104,9 @@ actor SyncStore {
                     remoteAudioPath: $0.remoteAudioPath,
                     transcription: $0.transcription,
                     category: $0.categoryRawValue,
-                    isShared: $0.isShared,
+                    // The database refuses a shared note without a household.
+                    isShared: $0.isShared && $0.householdId != nil,
                     householdId: $0.householdId,
-                    createdByName: $0.createdByName,
                     isArchived: $0.isArchived,
                     createdAt: $0.createdAt,
                     updatedAt: $0.updatedAt,
@@ -83,58 +115,101 @@ actor SyncStore {
             }
     }
 
-    /// Records that `upload` reached the server.
+    /// Records the server's answer to `upload` by taking over the row it returned.
     ///
     /// If the note was edited while the request was in flight it stays marked as needing
     /// sync, so the newer edit goes out on the next pass.
     ///
-    /// - Returns: False if the note no longer exists here.
-    func didUpload(_ upload: LocusUpload, ownerUserId: UUID, serverUpdatedAt: Date?) throws -> Bool {
-        guard let locus = try locus(withID: upload.id) else { return false }
-        locus.ownerUserId = ownerUserId
+    /// - Parameter keepingText: The text in `upload` was the user's edit. If a newer edit
+    ///   from elsewhere won, both texts are kept in the note.
+    /// - Returns: Nil if the note no longer exists here.
+    func didUpload(_ upload: LocusUpload, saved: RemoteLocus, keepingText: Bool = false) throws -> MergeResult? {
+        let modelContext = ModelContext(modelContainer)
+        guard let locus = try Self.locus(withID: upload.id, in: modelContext) else { return nil }
+        var result = MergeResult()
+        locus.ownerUserId = saved.ownerUserId
 
         if locus.updatedAt != upload.updatedAt {
             // At least this much is known to the server, so a delete needs a tombstone.
-            locus.serverUpdatedAt = serverUpdatedAt ?? locus.serverUpdatedAt
+            locus.serverUpdatedAt = saved.updatedAt
             locus.syncStatus = .modified
-        } else if locus.deletedAt != nil {
-            modelContext.delete(locus)
+        } else if saved.deletedAt != nil {
+            remove(locus, into: &result)
         } else {
-            locus.markSynced(serverUpdatedAt: serverUpdatedAt)
+            apply(saved, to: locus, into: &result)
+            if upload.remoteAudioPath != nil, saved.remoteAudioPath == nil {
+                // Someone else's newer edit won before the server knew about the recording.
+                locus.markChangedLocally()
+            }
+            if keepingText,
+               let both = EditedTranscriptions.combine(winner: saved.transcription, loser: upload.transcription) {
+                locus.transcription = InputSanitizer.sanitizeTranscription(both)
+                locus.markChangedLocally()
+            }
         }
-        try save()
-        return true
+        result.needsAnotherPush = locus.deletedAt == nil && locus.needsSync
+        try Self.save(modelContext)
+        return result
     }
 
     /// Applies server rows. A note with local changes keeps them; pushing those first is
     /// what settles a conflict.
-    ///
-    /// - Returns: File names of recordings that no longer belong to a note.
-    func merge(_ remoteLoci: [RemoteLocus]) throws -> [String] {
-        var orphanedAudio: [String] = []
+    func merge(_ remoteLoci: [RemoteLocus]) throws -> MergeResult {
+        let modelContext = ModelContext(modelContainer)
+        var result = MergeResult()
 
         for remote in remoteLoci {
-            let existing = try locus(withID: remote.id)
-
-            if remote.deletedAt != nil {
-                if let existing, !existing.needsSync {
-                    orphanedAudio.append(existing.audioFileURL)
-                    modelContext.delete(existing)
+            guard let existing = try Self.locus(withID: remote.id, in: modelContext) else {
+                if remote.deletedAt == nil {
+                    modelContext.insert(Self.makeLocus(from: remote))
+                    result.changedCount += 1
                 }
-                continue
-            }
-
-            guard let existing else {
-                modelContext.insert(Self.makeLocus(from: remote))
                 continue
             }
             guard !existing.needsSync else { continue }
 
-            Self.update(existing, from: remote)
+            if remote.deletedAt != nil {
+                remove(existing, into: &result)
+            } else if existing.serverUpdatedAt.map({ $0 < remote.updatedAt }) ?? true {
+                // Passes overlap, so most rows of a small one have been seen before.
+                apply(remote, to: existing, into: &result)
+            }
         }
 
-        try save()
-        return orphanedAudio.filter { !$0.isEmpty }
+        try Self.save(modelContext)
+        return result
+    }
+
+    private func remove(_ locus: Locus, into result: inout MergeResult) {
+        result.changedCount += 1
+        if !locus.audioFileURL.isEmpty {
+            result.orphanedAudio.append(locus.audioFileURL)
+        }
+        locus.modelContext?.delete(locus)
+    }
+
+    private func apply(_ remote: RemoteLocus, to locus: Locus, into result: inout MergeResult) {
+        let isVisiblyDifferent = locus.latitude != remote.latitude
+            || locus.longitude != remote.longitude
+            || locus.locationName != remote.locationName
+            || locus.transcription != remote.transcription
+            || locus.categoryRawValue != remote.category.lowercased()
+            || locus.isShared != remote.isShared
+            || locus.householdId != remote.householdId
+            || locus.createdByName != remote.createdByName
+            || locus.isArchived != remote.isArchived
+            || locus.deletedAt != nil
+        // A new recording comes with a new text. If nothing at all looks different, the
+        // recording is what changed.
+        let isUpdate = locus.serverUpdatedAt.map { $0 < remote.updatedAt } ?? false
+        if isUpdate, locus.remoteAudioPath != nil, remote.remoteAudioPath != nil,
+           locus.transcription != remote.transcription || !isVisiblyDifferent {
+            result.staleAudio.insert(locus.id)
+        }
+        if isVisiblyDifferent || locus.remoteAudioPath != remote.remoteAudioPath {
+            result.changedCount += 1
+        }
+        Self.update(locus, from: remote)
     }
 
     private static func makeLocus(from remote: RemoteLocus) -> Locus {
@@ -151,37 +226,117 @@ actor SyncStore {
     }
 
     private static func update(_ locus: Locus, from remote: RemoteLocus) {
+        // A file without a storage path is a recording the server does not have yet.
+        // Taking over a path here would keep it from ever being uploaded.
+        let hasUnsentAudio = locus.remoteAudioPath == nil && !locus.audioFileURL.isEmpty
+        if !hasUnsentAudio, let path = remote.remoteAudioPath {
+            locus.remoteAudioPath = path
+        }
         locus.ownerUserId = remote.ownerUserId
         locus.householdId = remote.householdId
         locus.latitude = remote.latitude
         locus.longitude = remote.longitude
         locus.locationName = remote.locationName
-        locus.remoteAudioPath = remote.remoteAudioPath
         locus.transcription = remote.transcription
         locus.categoryRawValue = remote.category.lowercased()
         locus.isShared = remote.isShared
         locus.createdByName = remote.createdByName
         locus.isArchived = remote.isArchived
         locus.updatedAt = remote.updatedAt
+        locus.deletedAt = nil
         locus.markSynced(serverUpdatedAt: remote.updatedAt)
+    }
+
+    // MARK: - Households
+
+    /// Brings the notes in line with the households the user belongs to: other people's
+    /// notes go, and the user's own stop being shared with a household they left.
+    ///
+    /// Nothing is marked for sync. The server has done the same on its side.
+    func applyMembership(currentUserId: UUID, householdIds: [UUID]) throws -> MergeResult {
+        let modelContext = ModelContext(modelContainer)
+        var result = MergeResult()
+        for locus in try modelContext.fetch(FetchDescriptor<Locus>()) {
+            let isInHousehold = locus.householdId.map(householdIds.contains) ?? false
+            guard !isInHousehold else { continue }
+
+            if locus.ownerUserId == nil || locus.ownerUserId == currentUserId {
+                guard locus.isShared || locus.householdId != nil else { continue }
+                stopSharing(locus)
+                result.changedCount += 1
+            } else if householdIds.isEmpty || locus.householdId != nil {
+                // Other people's notes are read-only, so one with unsent changes was
+                // written on this phone by an account that signed out. Keep those.
+                guard !locus.needsSync else { continue }
+                remove(locus, into: &result)
+            }
+        }
+        try Self.save(modelContext)
+        return result
+    }
+
+    /// Removes notes other people no longer share with `householdId`.
+    ///
+    /// - Parameter sharedIds: Every note shared with it, from a complete, successful fetch.
+    func reconcileShared(
+        householdId: UUID,
+        sharedIds: Set<UUID>,
+        currentUserId: UUID
+    ) throws -> MergeResult {
+        let modelContext = ModelContext(modelContainer)
+        let descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.householdId == householdId })
+        var result = MergeResult()
+        for locus in try modelContext.fetch(descriptor) {
+            guard let owner = locus.ownerUserId, owner != currentUserId,
+                  !sharedIds.contains(locus.id), !locus.needsSync else { continue }
+            remove(locus, into: &result)
+        }
+        try Self.save(modelContext)
+        return result
+    }
+
+    /// The household a note is shared with, or nil if it is not shared any more.
+    func sharedHousehold(ofNoteWithID id: UUID) throws -> UUID? {
+        let modelContext = ModelContext(modelContainer)
+        guard let locus = try Self.locus(withID: id, in: modelContext), locus.isShared, locus.deletedAt == nil else { return nil }
+        return locus.householdId
+    }
+
+    /// The server says the author is not in the note's household.
+    func stopSharing(noteWithID id: UUID) throws {
+        let modelContext = ModelContext(modelContainer)
+        guard let locus = try Self.locus(withID: id, in: modelContext) else { return }
+        stopSharing(locus)
+        try Self.save(modelContext)
+    }
+
+    private func stopSharing(_ locus: Locus) {
+        locus.isShared = false
+        locus.householdId = nil
+        locus.createdByName = nil
     }
 
     // MARK: - Audio
 
     /// The user's own recordings that the server does not have.
-    func audioToUpload(currentUserId: UUID) throws -> [LocusAudio] {
+    func audioToUpload(currentUserId: UUID, scope: SyncScope = .everything) throws -> [LocusAudio] {
+        let modelContext = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate { $0.remoteAudioPath == nil && $0.deletedAt == nil }
         )
         return try modelContext.fetch(descriptor)
             // The row has to exist on the server before its audio is worth sending.
-            .filter { $0.ownerUserId == currentUserId && !$0.audioFileURL.isEmpty }
+            .filter {
+                $0.ownerUserId == currentUserId && !$0.audioFileURL.isEmpty
+                    && (scope == .everything || (scope == .shared && $0.isShared))
+            }
             .map { LocusAudio(locusId: $0.id, fileName: $0.audioFileURL, remotePath: nil) }
     }
 
     /// Recordings the server has and this device may not. Archived notes are left out:
     /// theirs are what `AudioCacheManager` evicts to stay under its limit.
     func remoteAudio() throws -> [LocusAudio] {
+        let modelContext = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate { $0.remoteAudioPath != nil && $0.deletedAt == nil && !$0.isArchived }
         )
@@ -189,36 +344,46 @@ actor SyncStore {
             .map { LocusAudio(locusId: $0.id, fileName: $0.audioFileURL, remotePath: $0.remoteAudioPath) }
     }
 
-    /// Records an uploaded recording. The path is part of the row, so the row syncs again.
+    /// Records an uploaded recording. The path is part of the row, so the row syncs again,
+    /// but as the same edit: a newer one made elsewhere must still win.
     ///
     /// - Parameter fileName: The file that was sent. If the user re-recorded meanwhile,
     ///   nothing is recorded and the new file goes out on the next pass.
     func didUploadAudio(for locusId: UUID, fileName: String, remotePath: String) throws {
-        guard let locus = try locus(withID: locusId), locus.audioFileURL == fileName else { return }
+        let modelContext = ModelContext(modelContainer)
+        guard let locus = try Self.locus(withID: locusId, in: modelContext), locus.audioFileURL == fileName else { return }
         locus.remoteAudioPath = remotePath
-        locus.markChangedLocally()
-        try save()
+        locus.needsSync = true
+        locus.syncStatus = .modified
+        try Self.save(modelContext)
+    }
+
+    enum DownloadResult: Equatable, Sendable {
+        /// The note is gone or now has different audio.
+        case unwanted
+        /// Carries the file the download replaced, if it has a different name.
+        case saved(replacing: String?)
     }
 
     /// Points a note at a recording that was just downloaded. Not a change to sync.
-    ///
-    /// - Returns: False if the note is gone or now has different audio.
-    func didDownloadAudio(for locusId: UUID, remotePath: String, fileName: String) throws -> Bool {
-        guard let locus = try locus(withID: locusId), locus.remoteAudioPath == remotePath else { return false }
+    func didDownloadAudio(for locusId: UUID, remotePath: String, fileName: String) throws -> DownloadResult {
+        let modelContext = ModelContext(modelContainer)
+        guard let locus = try Self.locus(withID: locusId, in: modelContext), locus.remoteAudioPath == remotePath else { return .unwanted }
+        let previous = locus.audioFileURL
         locus.audioFileURL = fileName
-        try save()
-        return true
+        try Self.save(modelContext)
+        return .saved(replacing: previous.isEmpty || previous == fileName ? nil : previous)
     }
 
     // MARK: - Helpers
 
-    private func locus(withID id: UUID) throws -> Locus? {
+    private static func locus(withID id: UUID, in modelContext: ModelContext) throws -> Locus? {
         var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         return try modelContext.fetch(descriptor).first
     }
 
-    private func save() throws {
+    private static func save(_ modelContext: ModelContext) throws {
         do {
             try modelContext.save()
         } catch {

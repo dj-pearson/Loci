@@ -1,8 +1,6 @@
-import SwiftData
 import SwiftUI
 
 struct HouseholdMembersView: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
     @Bindable var viewModel: HouseholdViewModel
@@ -22,7 +20,7 @@ struct HouseholdMembersView: View {
         .navigationTitle(viewModel.currentHousehold?.name ?? String(localized: "Family"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
-            await viewModel.refreshMembers(modelContext: modelContext)
+            await viewModel.refreshMembers()
         }
         .alert(
             String(localized: "Remove Member"),
@@ -209,7 +207,7 @@ struct HouseholdMembersView: View {
     private func removeMember(_ member: HouseholdMember) {
         Task {
             do {
-                try await viewModel.removeMember(member, modelContext: modelContext)
+                try await viewModel.removeMember(member)
                 let generator = UINotificationFeedbackGenerator()
                 generator.notificationOccurred(.success)
             } catch {
@@ -222,7 +220,7 @@ struct HouseholdMembersView: View {
     private func leaveHousehold() {
         Task {
             do {
-                try await viewModel.leaveHousehold(modelContext: modelContext)
+                try await viewModel.leaveHousehold()
                 await MainActor.run { dismiss() }
             } catch {
                 let generator = UINotificationFeedbackGenerator()
@@ -234,7 +232,7 @@ struct HouseholdMembersView: View {
     private func deleteHousehold() {
         Task {
             do {
-                try await viewModel.deleteHousehold(modelContext: modelContext)
+                try await viewModel.deleteHousehold()
                 await MainActor.run { dismiss() }
             } catch {
                 let generator = UINotificationFeedbackGenerator()
@@ -246,7 +244,7 @@ struct HouseholdMembersView: View {
     private func regenerateCode() {
         Task {
             do {
-                try await viewModel.generateInviteCode(modelContext: modelContext)
+                try await viewModel.generateInviteCode()
                 let generator = UINotificationFeedbackGenerator()
                 generator.notificationOccurred(.success)
             } catch {

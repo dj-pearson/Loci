@@ -236,9 +236,8 @@ struct HomeMapView: View {
             RecordingView(
                 viewModel: recorder,
                 geocodingService: geocodingService,
-                householdName: currentHousehold?.name,
-                householdId: currentHousehold?.id,
-                createdByName: authService.currentUser?.displayName,
+                household: currentHousehold,
+                author: authService.currentUser,
                 recoveredDraft: recoveredDraft,
                 onDismiss: {
                     recordViewModel = nil

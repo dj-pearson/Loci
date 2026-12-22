@@ -1,12 +1,14 @@
-import SwiftData
 import SwiftUI
 
 struct CreateHouseholdView: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthService.self) private var authService
+    @Environment(SubscriptionService.self) private var subscriptionService
 
     @Bindable var viewModel: HouseholdViewModel
 
+    @State private var showSignIn = false
+    @State private var showPaywall = false
     @State private var familyName = ""
     @State private var hasCreated = false
 
@@ -47,9 +49,18 @@ struct CreateHouseholdView: View {
                 ),
                 presenting: viewModel.errorMessage
             ) { _ in
-                Button(String(localized: "OK")) {}
+                if !authService.isAuthenticated {
+                    Button(String(localized: "Sign In")) { showSignIn = true }
+                }
+                Button(String(localized: "OK"), role: .cancel) {}
             } message: { message in
                 Text(message)
+            }
+            .sheet(isPresented: $showSignIn) {
+                SignInView()
+            }
+            .sheet(isPresented: $showPaywall) {
+                PaywallView(subscriptionService: subscriptionService)
             }
         }
     }
@@ -58,6 +69,18 @@ struct CreateHouseholdView: View {
 
     private var createFormView: some View {
         Form {
+            if !authService.isAuthenticated {
+                Section {
+                    Text(String(localized: "You need an account to create a family."))
+                    Button(String(localized: "Sign In")) { showSignIn = true }
+                }
+            } else if !subscriptionService.currentTier.limits.hasFamilySharing {
+                Section {
+                    Text(String(localized: "Creating a family is part of the Family plan. Joining one is free."))
+                    Button(String(localized: "See Plans")) { showPaywall = true }
+                }
+            }
+
             Section {
                 TextField(String(localized: "Family Name"), text: $familyName)
                     .textContentType(.organizationName)
@@ -84,9 +107,16 @@ struct CreateHouseholdView: View {
                         Spacer()
                     }
                 }
-                .disabled(familyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isLoading)
+                .disabled(!canCreate)
             }
         }
+    }
+
+    private var canCreate: Bool {
+        authService.isAuthenticated
+            && subscriptionService.currentTier.limits.hasFamilySharing
+            && !familyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !viewModel.isLoading
     }
 
     // MARK: - Invite Code View
@@ -150,6 +180,7 @@ struct CreateHouseholdView: View {
                 .padding(.vertical, Theme.Spacing.sm)
         }
         .buttonStyle(.borderedProminent)
+        .disabled(viewModel.inviteCode == nil)
         .padding(.horizontal, Theme.Spacing.lg)
     }
 
@@ -168,13 +199,14 @@ struct CreateHouseholdView: View {
 
     private func createHousehold() {
         let trimmed = familyName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard canCreate else { return }
 
         Task {
             do {
-                try await viewModel.createHousehold(name: trimmed, modelContext: modelContext)
-                // Generate invite code after creation
-                try await viewModel.generateInviteCode(modelContext: modelContext)
+                try await viewModel.createHousehold(name: trimmed)
+                // The family exists from here on, with or without a code. The next screen
+                // can ask for another.
+                try? await viewModel.generateInviteCode()
                 await MainActor.run {
                     hasCreated = true
                     let generator = UINotificationFeedbackGenerator()
@@ -190,7 +222,7 @@ struct CreateHouseholdView: View {
     private func regenerateCode() {
         Task {
             do {
-                try await viewModel.generateInviteCode(modelContext: modelContext)
+                try await viewModel.generateInviteCode()
                 let generator = UINotificationFeedbackGenerator()
                 generator.notificationOccurred(.success)
             } catch {

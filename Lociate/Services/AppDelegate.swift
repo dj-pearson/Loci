@@ -33,13 +33,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         PushRegistrationService.shared.handleRegistrationFailure(error)
     }
 
-    /// Silent pushes used to nudge a background sync. Reporting `.noData` rather
-    /// than throwing keeps iOS's background budget intact.
+    /// A silent push means something changed on the server.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
         await PushRegistrationService.shared.syncPendingToken()
-        return .noData
+        return await AppServices.shared.syncManager.syncInBackground() ? .newData : .noData
     }
 }

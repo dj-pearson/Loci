@@ -1,16 +1,13 @@
 import Foundation
 import SwiftUI
 
-/// Tracks how long an account has been inactive on this device, and re-authentication
-/// for sensitive operations. (US-145)
+/// Tracks how long an account has been inactive on this device. (US-145)
 @MainActor
 @Observable
 final class SessionManager {
     // MARK: - State
 
     private(set) var sessionExpiryReason: ExpiryReason?
-    private(set) var requiresReAuth = false
-    var reAuthCompletion: ((Bool) -> Void)?
 
     enum ExpiryReason {
         case inactivity
@@ -88,43 +85,12 @@ final class SessionManager {
         return true
     }
 
-    // MARK: - Re-Authentication for Sensitive Operations
-
-    /// Sensitive operations that require re-authentication.
-    enum SensitiveOperation: String {
-        case deleteAccount = "delete your account"
-        case changePassword = "change your password"
-        case manageHousehold = "manage household settings"
-        case exportData = "export your data"
-    }
-
-    /// Request re-authentication before a sensitive operation.
-    /// Caller should present a biometric/password prompt.
-    func requestReAuth(for operation: SensitiveOperation, completion: @escaping (Bool) -> Void) {
-        requiresReAuth = true
-        reAuthCompletion = { [weak self] success in
-            self?.requiresReAuth = false
-            self?.reAuthCompletion = nil
-            if success {
-                self?.recordActivity()
-            }
-            completion(success)
-        }
-    }
-
-    /// Complete the re-authentication flow.
-    func completeReAuth(success: Bool) {
-        reAuthCompletion?(success)
-    }
-
     // MARK: - Session Cleanup
 
     /// Clear all session data on sign out.
     func clearSession() {
         try? keychain.delete(key: Keys.lastActivity)
         sessionExpiryReason = nil
-        requiresReAuth = false
-        reAuthCompletion = nil
         lastActivityUpdateTime = nil
     }
 

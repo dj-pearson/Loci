@@ -59,6 +59,7 @@ struct LocusListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(NotificationService.self) private var notificationService
     @Environment(AuthService.self) private var authService
+    @Environment(BackgroundSyncManager.self) private var syncManager
 
     private var hasHousehold: Bool {
         !householdMembers.isEmpty
@@ -209,22 +210,24 @@ struct LocusListView: View {
                             }
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                locusToDelete = locus
-                                showDeleteConfirmation = true
-                            } label: {
-                                Label(String(localized: "Delete"), systemImage: "trash")
-                            }
+                            if locus.isMine {
+                                Button(role: .destructive) {
+                                    locusToDelete = locus
+                                    showDeleteConfirmation = true
+                                } label: {
+                                    Label(String(localized: "Delete"), systemImage: "trash")
+                                }
 
-                            Button {
-                                archiveLocus(locus)
-                            } label: {
-                                Label(String(localized: "Archive"), systemImage: "archivebox")
+                                Button {
+                                    archiveLocus(locus)
+                                } label: {
+                                    Label(String(localized: "Archive"), systemImage: "archivebox")
+                                }
+                                .tint(.yellow)
                             }
-                            .tint(.yellow)
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if hasHousehold {
+                            if locus.isMine && hasHousehold {
                                 Button {
                                     toggleSharing(locus)
                                 } label: {
@@ -358,14 +361,14 @@ struct LocusListView: View {
                     } label: {
                         Image(systemName: "archivebox")
                     }
-                    .disabled(selectedLocusIDs.isEmpty)
+                    .disabled(selectedOwnLoci().isEmpty)
 
                     Button(role: .destructive) {
                         showBulkDeleteConfirmation = true
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .disabled(selectedLocusIDs.isEmpty)
+                    .disabled(selectedOwnLoci().isEmpty)
                 }
             }
         }
@@ -374,6 +377,7 @@ struct LocusListView: View {
             if usesPagination {
                 resetPagination()
             }
+            await syncManager.performFullSync()
         }
         .overlay {
             if displayLoci.isEmpty && !paginatedQuery.isLoading {
@@ -421,12 +425,12 @@ struct LocusListView: View {
             String(localized: "Delete Voice Notes"),
             isPresented: $showBulkDeleteConfirmation
         ) {
-            Button(String(localized: "Delete \(selectedLocusIDs.count)"), role: .destructive) {
+            Button(String(localized: "Delete \(selectedOwnLoci().count)"), role: .destructive) {
                 deleteSelected()
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text(String(localized: "This will permanently delete \(selectedLocusIDs.count) voice notes and their audio."))
+            Text(String(localized: "This will permanently delete \(selectedOwnLoci().count) voice notes and their audio."))
         }
         .sheet(isPresented: $showBulkShareSheet) {
             BulkShareSheet(text: bulkShareText)
@@ -469,6 +473,7 @@ struct LocusListView: View {
             }
         }
         .refreshable {
+            await syncManager.performFullSync()
             resetPagination()
         }
         .saveFailureAlert(isPresented: $showSaveFailure)
@@ -557,10 +562,15 @@ struct LocusListView: View {
         displayLoci.filter { selectedLocusIDs.contains($0.id) }
     }
 
+    /// Notes other people share can be selected for sharing as text, but not changed.
+    private func selectedOwnLoci() -> [Locus] {
+        selectedLoci().filter(\.isMine)
+    }
+
     /// Archives every selected locus in a single SwiftData save; stores the
     /// batch for a single-tap bulk undo.
     private func archiveSelected() {
-        let targets = selectedLoci()
+        let targets = selectedOwnLoci()
         guard !targets.isEmpty else { return }
 
         guard attempt({ try repository.setArchived(true, for: targets) }) else { return }
@@ -584,7 +594,7 @@ struct LocusListView: View {
     /// Permanently deletes every selected locus in a single save. No undo —
     /// the confirmation dialog is the undo point.
     private func deleteSelected() {
-        let targets = selectedLoci()
+        let targets = selectedOwnLoci()
         guard !targets.isEmpty else { return }
 
         delete(targets)
@@ -662,7 +672,7 @@ struct LocusRowView: View {
                     .lineLimit(2)
                     .foregroundStyle(Theme.textPrimary)
 
-                if locus.isShared, let creatorName = locus.createdByName {
+                if locus.isShared, !locus.isMine, let creatorName = locus.createdByName {
                     HStack(spacing: 4) {
                         Image(systemName: "person.2.fill")
                             .font(.caption2)

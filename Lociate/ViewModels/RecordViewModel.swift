@@ -420,9 +420,7 @@ final class RecordViewModel: Identifiable {
         transcription: String,
         coordinate: CLLocationCoordinate2D,
         category: LocusCategory,
-        isShared: Bool,
-        householdId: UUID? = nil,
-        createdByName: String? = nil
+        sharing: LocusRepository.Sharing = .off
     ) async {
         guard !isSaving else { return }
         isSaving = true
@@ -453,14 +451,11 @@ final class RecordViewModel: Identifiable {
             audioFileURL: audioURL.lastPathComponent,
             transcription: InputSanitizer.sanitizeTranscription(transcription),
             category: finalCategory,
-            isShared: isShared,
-            createdByName: isShared ? createdByName.map { InputSanitizer.sanitizeDisplayName($0) } : nil,
-            householdId: isShared ? householdId : nil,
             createdAt: recordedAt
         )
 
         do {
-            try repository.create(locus)
+            try repository.create(locus, sharing: sharing)
         } catch {
             reportSaveFailure()
             return

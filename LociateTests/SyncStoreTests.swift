@@ -13,6 +13,7 @@ final class SyncStoreTests: XCTestCase {
         owner: UUID? = nil,
         path: String? = nil,
         transcription: String = "remote",
+        updatedAt: Date = Date(timeIntervalSince1970: 2),
         deletedAt: Date? = nil
     ) -> RemoteLocus {
         RemoteLocus(
@@ -29,8 +30,29 @@ final class SyncStoreTests: XCTestCase {
             createdByName: nil,
             isArchived: false,
             createdAt: Date(timeIntervalSince1970: 1),
-            updatedAt: Date(timeIntervalSince1970: 2),
+            updatedAt: updatedAt,
             deletedAt: deletedAt
+        )
+    }
+
+    /// The row the server returns after accepting `upload`.
+    private func answer(to upload: LocusUpload) -> RemoteLocus {
+        RemoteLocus(
+            id: upload.id,
+            ownerUserId: me,
+            householdId: upload.householdId,
+            latitude: upload.latitude,
+            longitude: upload.longitude,
+            locationName: upload.locationName,
+            remoteAudioPath: upload.remoteAudioPath,
+            transcription: upload.transcription,
+            category: upload.category,
+            isShared: upload.isShared,
+            createdByName: nil,
+            isArchived: upload.isArchived,
+            createdAt: upload.createdAt,
+            updatedAt: Date(),
+            deletedAt: upload.deletedAt
         )
     }
 
@@ -53,27 +75,66 @@ final class SyncStoreTests: XCTestCase {
 
         let uploads = try await store.pendingUploads(currentUserId: me)
         XCTAssertEqual(uploads.count, 1)
-        let stillExists = try await store.didUpload(uploads[0], ownerUserId: me, serverUpdatedAt: Date())
-        XCTAssertTrue(stillExists)
+        let result = try await store.didUpload(uploads[0], saved: answer(to: uploads[0]))
+        XCTAssertEqual(result?.needsAnotherPush, false)
 
         let remaining = try await store.pendingUploads(currentUserId: me)
         XCTAssertTrue(remaining.isEmpty)
         XCTAssertEqual(try onlyLocus(in: container)?.ownerUserId, me)
     }
 
+    @MainActor
     func testEditDuringUploadIsSentNextTime() async throws {
+        let container = try TestSupport.makeContainer()
+        try insert(Locus(latitude: 1, longitude: 2, audioFileURL: "a.m4a", transcription: "one"), in: container)
+        let store = SyncStore(modelContainer: container)
+        let first = try await store.pendingUploads(currentUserId: me)[0]
+
+        // The user edits the note while `first` is on its way.
+        let context = container.mainContext
+        let locus = try XCTUnwrap(try context.fetch(FetchDescriptor<Locus>()).first)
+        try LocusRepository(modelContext: context, currentUserId: { nil }, defaults: TestSupport.makeDefaults())
+            .apply(.init(category: .tip, transcription: "two", sharing: .off), to: locus)
+        let result = try await store.didUpload(first, saved: answer(to: first))
+
+        XCTAssertEqual(result?.needsAnotherPush, true)
+        let pending = try await store.pendingUploads(currentUserId: me)
+        XCTAssertEqual(pending.map(\.transcription), ["two"])
+    }
+
+    /// The server has seen the note, so from here on a delete needs a tombstone.
+    func testUploadedAudioIsPushedAsTheSameEdit() async throws {
         let container = try TestSupport.makeContainer()
         try insert(Locus(latitude: 1, longitude: 2, audioFileURL: "a.m4a"), in: container)
         let store = SyncStore(modelContainer: container)
         let first = try await store.pendingUploads(currentUserId: me)[0]
-        _ = try await store.didUpload(first, ownerUserId: me, serverUpdatedAt: Date())
+        _ = try await store.didUpload(first, saved: answer(to: first))
+        let before = try XCTUnwrap(try onlyLocus(in: container)).updatedAt
 
-        // The recording arrives, which changes the row, while `first` is reported again.
         try await store.didUploadAudio(for: first.id, fileName: "a.m4a", remotePath: "me/a.m4a")
-        _ = try await store.didUpload(first, ownerUserId: me, serverUpdatedAt: Date())
 
         let pending = try await store.pendingUploads(currentUserId: me)
         XCTAssertEqual(pending.map(\.remoteAudioPath), ["me/a.m4a"])
+        XCTAssertEqual(pending.map(\.updatedAt), [before])
+    }
+
+    /// The main context may already hold the note in memory when sync changes it.
+    @MainActor
+    func testScreensSeeWhatSyncChanged() async throws {
+        let container = try TestSupport.makeContainer()
+        let store = SyncStore(modelContainer: container)
+        let id = UUID()
+        _ = try await store.merge([makeRemote(id: id)])
+        let shown = try XCTUnwrap(try container.mainContext.fetch(FetchDescriptor<Locus>()).first)
+        XCTAssertEqual(shown.transcription, "remote")
+
+        _ = try await store.merge([makeRemote(
+            id: id, transcription: "edited elsewhere", updatedAt: Date(timeIntervalSince1970: 3)
+        )])
+        try await TestSupport.wait(for: {
+            let fetched = try? container.mainContext.fetch(FetchDescriptor<Locus>()).first
+            return shown.transcription == "edited elsewhere" && fetched?.transcription == "edited elsewhere"
+        }, "The change never reached the screen's context")
     }
 
     func testOtherPeoplesNotesAreNeverUploaded() async throws {
@@ -94,7 +155,7 @@ final class SyncStoreTests: XCTestCase {
         let store = SyncStore(modelContainer: container)
         let upload = try await store.pendingUploads(currentUserId: me)[0]
         XCTAssertNotNil(upload.deletedAt)
-        _ = try await store.didUpload(upload, ownerUserId: me, serverUpdatedAt: Date())
+        _ = try await store.didUpload(upload, saved: answer(to: upload))
         XCTAssertNil(try onlyLocus(in: container))
     }
 
@@ -111,7 +172,9 @@ final class SyncStoreTests: XCTestCase {
         XCTAssertFalse(inserted.needsSync)
         XCTAssertEqual(inserted.audioFileURL, "")
 
-        _ = try await store.merge([makeRemote(id: id, transcription: "edited elsewhere")])
+        _ = try await store.merge([makeRemote(
+            id: id, transcription: "edited elsewhere", updatedAt: Date(timeIntervalSince1970: 3)
+        )])
         XCTAssertEqual(try onlyLocus(in: container)?.transcription, "edited elsewhere")
 
         _ = try await store.merge([makeRemote(id: id, deletedAt: Date())])
@@ -125,10 +188,10 @@ final class SyncStoreTests: XCTestCase {
             Locus(id: id, latitude: 1, longitude: 2, audioFileURL: "a.m4a", transcription: "mine"),
             in: container
         )
-        let orphans = try await SyncStore(modelContainer: container)
+        let result = try await SyncStore(modelContainer: container)
             .merge([makeRemote(id: id), makeRemote(id: id, deletedAt: Date())])
         XCTAssertEqual(try onlyLocus(in: container)?.transcription, "mine")
-        XCTAssertTrue(orphans.isEmpty)
+        XCTAssertTrue(result.orphanedAudio.isEmpty)
     }
 
     // MARK: - Wire format
@@ -145,7 +208,6 @@ final class SyncStoreTests: XCTestCase {
             category: "Food",
             isShared: false,
             householdId: nil,
-            createdByName: nil,
             isArchived: false,
             createdAt: Date(timeIntervalSince1970: 0),
             updatedAt: Date(timeIntervalSince1970: 1.5),

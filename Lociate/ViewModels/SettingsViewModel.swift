@@ -28,14 +28,6 @@ final class SettingsViewModel {
         didSet { alertSettings.quietHoursEnd = quietHoursEnd }
     }
 
-    var lastSyncTimestamp: Date? {
-        didSet { defaults.set(lastSyncTimestamp, forKey: Keys.lastSyncTimestamp) }
-    }
-
-    private enum Keys {
-        static let lastSyncTimestamp = "loci_last_sync_timestamp"
-    }
-
     private let defaults: UserDefaults
     private let alertSettings: AlertSettings
 
@@ -47,7 +39,6 @@ final class SettingsViewModel {
         quietHoursEnabled = alertSettings.quietHoursEnabled
         quietHoursStart = alertSettings.quietHoursStart
         quietHoursEnd = alertSettings.quietHoursEnd
-        lastSyncTimestamp = defaults.object(forKey: Keys.lastSyncTimestamp) as? Date
     }
 
     // MARK: - Storage

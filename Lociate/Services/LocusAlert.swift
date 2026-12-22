@@ -10,15 +10,19 @@ struct LocusAlert: Equatable, Sendable {
     let subtitle: String
     let body: String
 
+    /// Someone else's note: it can be read but not archived.
+    let isReadOnly: Bool
+
     /// For the combined notice after quiet hours.
     let placeName: String
 
-    init(locus: Locus, now: Date = Date()) {
+    init(locus: Locus, isMine: Bool, now: Date = Date()) {
+        isReadOnly = !isMine
         locusId = locus.id
         placeName = locus.locationName ?? String(localized: "An unnamed place")
 
         let category = locus.category.displayName
-        if locus.isShared, let author = locus.createdByName {
+        if !isMine, let author = locus.createdByName {
             title = String(localized: "\(author) left a note here:")
             // The title does not name the place, so the subtitle has to.
             subtitle = locus.locationName.map { "\($0) · \(category)" } ?? category

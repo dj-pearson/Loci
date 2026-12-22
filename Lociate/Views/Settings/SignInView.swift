@@ -1,5 +1,4 @@
 import AuthenticationServices
-import CryptoKit
 import SwiftUI
 
 struct SignInView: View {
@@ -49,9 +48,9 @@ struct SignInView: View {
                         request.requestedScopes = [.fullName, .email]
                         // US-175: SHA256-hashed nonce on the request; raw nonce is
                         // forwarded to Supabase for replay-attack protection.
-                        let nonce = Self.randomNonceString()
+                        let nonce = AppleNonce.make()
                         currentAppleNonce = nonce
-                        request.nonce = Self.sha256(nonce)
+                        request.nonce = AppleNonce.hash(nonce)
                     } onCompletion: { result in
                         handleAppleSignIn(result)
                     }
@@ -269,39 +268,13 @@ struct SignInView: View {
                     showError = true
                 }
             }
-        case .failure:
+        case .failure(let error):
             currentAppleNonce = nil
+            // Closing Apple's sheet is not an error.
+            guard (error as? ASAuthorizationError)?.code != .canceled else { return }
             HapticManager.delete()
             showError = true
         }
-    }
-
-    // MARK: - US-175: Apple Sign In Nonce
-
-    /// Generates a cryptographically random URL-safe nonce string. Uses SecRandomCopyBytes
-    /// so we never expose a predictable or low-entropy value to the identity provider.
-    private static func randomNonceString(length: Int = 32) -> String {
-        precondition(length > 0)
-        let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-._")
-        var result = ""
-        var remaining = length
-        while remaining > 0 {
-            var randoms = [UInt8](repeating: 0, count: 16)
-            let status = SecRandomCopyBytes(kSecRandomDefault, randoms.count, &randoms)
-            precondition(status == errSecSuccess, "Unable to generate secure random bytes")
-            for byte in randoms where remaining > 0 {
-                if byte < charset.count {
-                    result.append(charset[Int(byte)])
-                    remaining -= 1
-                }
-            }
-        }
-        return result
-    }
-
-    private static func sha256(_ input: String) -> String {
-        let digest = SHA256.hash(data: Data(input.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     // US-147: Submit via button or keyboard return key

@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 import UIKit
 
@@ -9,14 +8,11 @@ import UIKit
 struct AccountView: View {
     @Environment(AuthService.self) private var authService
     @Environment(SubscriptionService.self) private var subscriptionService
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
     @State private var isEditingName = false
     @State private var draftDisplayName: String = ""
     @State private var showSignOutConfirmation = false
-    @State private var showDeleteAccountConfirmation = false
-    @State private var isDeletingAccount = false
     @State private var errorMessage: String?
 
     @FocusState private var nameFieldFocused: Bool
@@ -160,31 +156,7 @@ struct AccountView: View {
                 Text(String(localized: "Your local data will be kept, but cloud sync will stop."))
             }
 
-            Button(role: .destructive) {
-                showDeleteAccountConfirmation = true
-            } label: {
-                if isDeletingAccount {
-                    HStack {
-                        Label(String(localized: "Deleting Account..."), systemImage: "trash")
-                        Spacer()
-                        ProgressView()
-                    }
-                } else {
-                    Label(String(localized: "Delete Account"), systemImage: "trash")
-                }
-            }
-            .disabled(isDeletingAccount || IntegrityCheckService.shared.shouldBlockSensitiveOperations)
-            .confirmationDialog(
-                String(localized: "Delete Account"),
-                isPresented: $showDeleteAccountConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button(String(localized: "Delete Everything"), role: .destructive) {
-                    Task { await deleteAccount() }
-                }
-            } message: {
-                Text(String(localized: "This permanently deletes your account, voice notes, and audio. This cannot be undone."))
-            }
+            DeleteAccountButton { dismiss() }
         }
     }
 
@@ -213,20 +185,16 @@ struct AccountView: View {
     }
 
     private func commitDisplayName() {
-        let sanitized = InputSanitizer.sanitizeDisplayName(draftDisplayName)
-        guard !sanitized.isEmpty, let user = authService.currentUser else {
-            isEditingName = false
-            return
-        }
-        user.displayName = sanitized
-        do {
-            try modelContext.save()
-            isEditingName = false
-            nameFieldFocused = false
-            HapticManager.saveSuccess()
-        } catch {
-            modelContext.rollback()
-            errorMessage = error.localizedDescription
+        isEditingName = false
+        nameFieldFocused = false
+        let name = draftDisplayName
+        Task {
+            do {
+                try await authService.setDisplayName(name)
+                HapticManager.saveSuccess()
+            } catch {
+                errorMessage = String(localized: "Your name could not be saved. Please try again.")
+            }
         }
     }
 
@@ -243,17 +211,6 @@ struct AccountView: View {
             dismiss()
         } catch {
             errorMessage = String(localized: "Could not sign out. Please try again.")
-        }
-    }
-
-    private func deleteAccount() async {
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
-        do {
-            try await authService.deleteAccount(modelContext: modelContext)
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

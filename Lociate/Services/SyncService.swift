@@ -1,146 +1,326 @@
 import Foundation
 import os.log
-import Supabase
 import SwiftData
+import WidgetKit
+
+extension Notification {
+    /// Set on `.lociDidChange` when sync made the change, so that sync does not answer
+    /// its own notification with another pass.
+    static let isFromSyncKey = "isFromSync"
+
+    var isFromSync: Bool {
+        userInfo?[Self.isFromSyncKey] as? Bool ?? false
+    }
+}
 
 /// Pushes and pulls note rows. All store access goes through `SyncStore`; this class only
 /// ever holds copies.
+///
+/// Its methods throw when the server cannot be reached. A single note the server turns
+/// down does not stop the rest; it is reported in `problem`.
 @MainActor
-@Observable
 final class SyncService {
-    // MARK: - Published State
-
-    private(set) var isSyncing = false
-    private(set) var pendingCount = 0
-
-    private let store: SyncStoreProvider
-    private let supabase = SupabaseClientProvider.shared
-    private let logger = Logger(subsystem: "app.lociate.ios", category: "Sync")
-
-    /// Newest server `updated_at` seen, less an overlap for rows that committed out of
-    /// order. Always a server time, never this device's clock.
-    @ObservationIgnored private var cursor: Date?
+    /// Rows per request.
+    static let pageSize = 500
+    /// Transactions can commit out of order, so each pass looks back this far.
     private static let cursorOverlap: TimeInterval = 60
 
-    init(store: SyncStoreProvider) {
+    private let store: SyncStore
+    private let remote: any SyncRemote
+    private let states: SyncStateStore
+    private let editedTranscriptions: EditedTranscriptions
+    private let removeFile: (String) -> Void
+    private let logger = Logger(subsystem: "app.lociate.ios", category: "Sync")
+
+    /// The first thing that went wrong with a single note since `beginPass()`.
+    private(set) var problem: SyncProblem?
+    /// The server refused a note's household, so the membership here is out of date.
+    private(set) var isMembershipStale = false
+
+    /// - Parameter removeFile: Deletes a recording by file name.
+    init(
+        store: SyncStore,
+        remote: (any SyncRemote)? = nil,
+        defaults: UserDefaults = .standard,
+        removeFile: @escaping (String) -> Void = SyncService.removeRecording(named:)
+    ) {
         self.store = store
+        self.remote = remote ?? SupabaseSyncRemote()
+        states = SyncStateStore(defaults: defaults)
+        editedTranscriptions = EditedTranscriptions(defaults: defaults)
+        self.removeFile = removeFile
+    }
+
+    nonisolated static func removeRecording(named fileName: String) {
+        guard let url = LocusRepository.audioURL(for: fileName) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func beginPass() {
+        problem = nil
+        isMembershipStale = false
+    }
+
+    private func report(_ newProblem: SyncProblem) {
+        problem = problem ?? newProblem
+    }
+
+    /// Whether anything on this phone is waiting for a pass with `scope`. Asks only the store.
+    func hasPendingUploads(userId: UUID?, scope: SyncScope) async -> Bool {
+        guard scope != .none else { return false }
+        // Before the user id is known, only notes without an owner can match.
+        let uploads = try? await store.pendingUploads(currentUserId: userId ?? UUID(), scope: scope)
+        return uploads?.isEmpty == false
     }
 
     // MARK: - Upload (US-074)
 
     /// Uploads every note with local changes, including deletions.
-    func uploadPendingLoci() async {
-        guard let userId = await CurrentUserLookup.userId(using: supabase) else { return }
-        let store = await store.store()
+    func uploadPendingLoci(userId: UUID, scope: SyncScope) async throws {
+        var state = states.load(userId: userId)
+        if scope == .everything {
+            state.limitedNotes = [:]
+        }
 
-        isSyncing = true
-        defer { isSyncing = false }
-
-        do {
-            let uploads = try await store.pendingUploads(currentUserId: userId)
-            pendingCount = uploads.count
-
-            for upload in uploads {
-                try Task.checkCancellation()
-                do {
-                    let saved = try await push(LocusUploadPayload(upload, userId: userId))
-                    let stillExists = try await store.didUpload(
-                        upload,
-                        ownerUserId: userId,
-                        serverUpdatedAt: ServerTimestamp.date(from: saved.updatedAt)
-                    )
-                    if !stillExists {
-                        // Deleted here while the request was in flight, before this
-                        // device knew the server had it. Take it back.
-                        _ = try await push(LocusUploadPayload(upload, userId: userId, deletedAt: Date()))
-                    }
-                    pendingCount = max(0, pendingCount - 1)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    // Still marked as needing sync, so the next pass retries it.
-                    logger.error("Upload failed: \(error.localizedDescription, privacy: .public)")
-                }
+        let uploads = try await store.pendingUploads(currentUserId: userId, scope: scope)
+        for upload in uploads where state.limitedNotes[upload.id] != upload.updatedAt {
+            try Task.checkCancellation()
+            do {
+                try await send(upload, userId: userId, store: store, state: &state)
+            } catch let rejection as SyncRejection {
+                if rejection.kind == .sessionEnded { throw rejection }
+                try await handle(rejection, for: upload, scope: scope, store: store, state: &state)
             }
-        } catch {
-            logger.error("Upload pass stopped: \(error.localizedDescription, privacy: .public)")
+            states.save(state)
+        }
+        states.save(state)
+        try await removeDeletedAudio(userId: userId)
+    }
+
+    private func send(
+        _ upload: LocusUpload,
+        userId: UUID,
+        store: SyncStore,
+        state: inout SyncState
+    ) async throws {
+        let isTextEdit = editedTranscriptions.contains(upload.id)
+        guard let saved = try await remote.push(LocusUploadPayload(upload, userId: userId)).remoteLocus else {
+            // Saved, but the answer makes no sense. The next pull gets another look.
+            throw SyncRejection(message: "The server returned a note without a position or dates")
+        }
+
+        guard let result = try await store.didUpload(upload, saved: saved, keepingText: isTextEdit) else {
+            // Deleted here while the request was in flight, before this device knew the
+            // server had it. Take it back.
+            _ = try await remote.push(LocusUploadPayload(upload, userId: userId, deletedAt: Date()))
+            return
+        }
+        if !result.needsAnotherPush {
+            editedTranscriptions.remove(upload.id)
+        }
+        finish(result, state: &state)
+        state.limitedNotes[upload.id] = nil
+
+        if saved.deletedAt != nil {
+            state.audioToRemove.insert(AudioSyncService.remotePath(userId: userId, locusId: upload.id))
+            state.sharesToAnnounce.remove(upload.id)
+        }
+        if saved.deletedAt != nil || saved.isArchived {
+            // That frees a place, so a note refused at the limit may fit now.
+            state.limitedNotes = [:]
+        }
+        if saved.deletedAt == nil, saved.isShared, let household = saved.householdId,
+           !state.announcedShares.contains(SyncState.shareKey(note: saved.id, household: household)) {
+            state.sharesToAnnounce.insert(saved.id)
         }
     }
 
-    private func push(_ payload: LocusUploadPayload) async throws -> LocusRemotePayload {
-        let supabase = supabase
-        return try await RetryHelper.withRetry(shouldRetry: RetryHelper.isTransientError) {
-            try await supabase
-                .from("loci")
-                .upsert(payload, onConflict: "id")
-                .select()
-                .single()
-                .execute()
-                .value
+    private func handle(
+        _ rejection: SyncRejection,
+        for upload: LocusUpload,
+        scope: SyncScope,
+        store: SyncStore,
+        state: inout SyncState
+    ) async throws {
+        logger.error("Upload refused: \(rejection.code ?? "none", privacy: .public)")
+        switch rejection.kind {
+        case .tierLimit where scope == .everything:
+            // Paid for here, so this is only a matter of time.
+            report(.planPending)
+        case .tierLimit:
+            state.limitedNotes[upload.id] = upload.updatedAt
+            report(.tierLimit)
+        case .notAMember where upload.householdId != nil:
+            // The next push, without the household, goes through.
+            try await store.stopSharing(noteWithID: upload.id)
+            isMembershipStale = true
+        case .invalid:
+            CrashReportingService.capture(rejection, context: ["operation": "sync_push"])
+            report(.server)
+        case .notAMember, .sessionEnded, .other:
+            report(.server)
+        }
+    }
+
+    /// Deletes the recordings of deleted notes from storage.
+    private func removeDeletedAudio(userId: UUID) async throws {
+        var state = states.load(userId: userId)
+        guard !state.audioToRemove.isEmpty else { return }
+        do {
+            try await remote.removeAudio(at: state.audioToRemove.sorted())
+            state.audioToRemove = []
+            states.save(state)
+        } catch let rejection as SyncRejection {
+            // Kept for the next pass. The server also removes them after 30 days.
+            logger.error("Audio removal refused: \(rejection.code ?? "none", privacy: .public)")
+            report(.server)
+        }
+    }
+
+    // MARK: - Shares
+
+    /// Tells the household about newly shared notes. Runs last, so that the recording is
+    /// there when someone opens the note.
+    func announceShares(userId: UUID) async throws {
+        var state = states.load(userId: userId)
+        for id in state.sharesToAnnounce {
+            try Task.checkCancellation()
+            do {
+                if let household = try await store.sharedHousehold(ofNoteWithID: id) {
+                    try await remote.announceShare(of: id)
+                    state.announcedShares.insert(SyncState.shareKey(note: id, household: household))
+                }
+            } catch let rejection as SyncRejection {
+                // The note itself has synced; only the notification is lost.
+                logger.error("Share notice refused: \(rejection.code ?? "none", privacy: .public)")
+            }
+            state.sharesToAnnounce.remove(id)
+            states.save(state)
         }
     }
 
     // MARK: - Download & Merge (US-075)
 
     /// Downloads notes changed since the last pass and merges them.
-    func downloadRemoteLoci() async {
-        guard await CurrentUserLookup.userId(using: supabase) != nil else { return }
-        let store = await store.store()
+    func downloadRemoteLoci(userId: UUID, scope: SyncScope, householdIds: [UUID]) async throws {
+        var state = states.load(userId: userId)
+        // A household left behind must start over if the user ever rejoins it.
+        state.sharedCursors = state.sharedCursors.filter { householdIds.contains($0.key) }
+        states.save(state)
 
-        isSyncing = true
-        defer { isSyncing = false }
-
-        do {
-            var query = supabase.from("loci").select()
-            if let cursor {
-                query = query.gte("updated_at", value: ServerTimestamp.string(from: cursor))
+        if scope == .everything {
+            try await pull(from: state.ownCursor, userId: userId) { remote, since, offset in
+                try await remote.notes(of: userId, since: since, offset: offset, limit: Self.pageSize)
+            } saveCursor: { state, cursor in
+                state.ownCursor = cursor
             }
-            let request = query
-            let rows: [LocusRemotePayload] = try await RetryHelper.withRetry(
-                shouldRetry: RetryHelper.isTransientError
-            ) {
-                try await request.execute().value
-            }
+        }
 
-            let remoteLoci = rows.compactMap(\.remoteLocus)
-            if remoteLoci.count < rows.count {
-                logger.error("Skipped \(rows.count - remoteLoci.count) notes that could not be read")
+        for householdId in householdIds {
+            try await pull(from: state.sharedCursors[householdId], userId: userId) { remote, since, offset in
+                try await remote.sharedNotes(in: householdId, since: since, offset: offset, limit: Self.pageSize)
+            } saveCursor: { state, cursor in
+                state.sharedCursors[householdId] = cursor
             }
-
-            let orphanedAudio = try await store.merge(remoteLoci)
-            for fileName in orphanedAudio {
-                if let url = LocusRepository.audioURL(for: fileName) {
-                    try? FileManager.default.removeItem(at: url)
-                }
-            }
-
-            if let newest = remoteLoci.map(\.updatedAt).max() {
-                cursor = newest.addingTimeInterval(-Self.cursorOverlap)
-            }
-
-            // Trigger geofence refresh after download
-            NotificationCenter.default.post(name: .lociDidChange, object: nil)
-        } catch {
-            // Will retry on next sync cycle
-            logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
+            try await reconcile(householdId: householdId, userId: userId)
         }
     }
-}
 
-// MARK: - Store Access
+    /// Reads every page and merges it.
+    ///
+    /// Each page starts at the last date of the one before, not at an offset: a note that
+    /// changes during the download moves to the end, and with offsets that would push
+    /// another one out of sight. Offsets are only used within one instant.
+    private func pull(
+        from cursor: Date?,
+        userId: UUID,
+        page fetch: (any SyncRemote, Date?, Int) async throws -> [LocusRemotePayload],
+        saveCursor: (inout SyncState, Date) -> Void
+    ) async throws {
+        var since = cursor
+        var newest = cursor
+        var offset = 0
 
-/// Creates the one `SyncStore` the sync services share.
-@MainActor
-final class SyncStoreProvider {
-    private let task: Task<SyncStore, Never>
+        while true {
+            try Task.checkCancellation()
+            let rows = try await fetch(remote, since, offset)
+            let notes = rows.compactMap(\.remoteLocus)
+            if notes.count < rows.count {
+                logger.error("Skipped \(rows.count - notes.count) notes that could not be read")
+                CrashReportingService.capture(
+                    SyncRejection(message: "Notes without a position or dates"),
+                    context: ["operation": "sync_pull"]
+                )
+            }
 
-    init(container: ModelContainer) {
-        // A model actor takes on the queue it is created on, so it must not be the main one.
-        task = Task.detached { SyncStore(modelContainer: container) }
+            // Leaving a household stops the pass, and these could be its notes.
+            try Task.checkCancellation()
+            let result = try await store.merge(notes)
+            var state = states.load(userId: userId)
+            finish(result, state: &state)
+            if let last = notes.map(\.updatedAt).max() {
+                newest = max(newest ?? last, last)
+                // Never backwards: a quiet pass sees only the overlap.
+                let next = max(cursor ?? .distantPast, last.addingTimeInterval(-Self.cursorOverlap))
+                saveCursor(&state, next)
+            }
+            states.save(state)
+
+            guard rows.count >= Self.pageSize else { return }
+            // A millisecond earlier, because that is all the request can express.
+            let next = newest?.addingTimeInterval(-0.001)
+            if let next, next > since ?? .distantPast {
+                since = next
+                offset = 0
+            } else {
+                offset += rows.count
+            }
+        }
     }
 
-    func store() async -> SyncStore {
-        await task.value
+    /// Un-sharing leaves no trace in the download, so compare the full list of ids.
+    private func reconcile(householdId: UUID, userId: UUID) async throws {
+        var ids: Set<UUID> = []
+        var last: UUID?
+        while true {
+            try Task.checkCancellation()
+            let page = try await remote.sharedNoteIds(in: householdId, after: last, limit: Self.pageSize)
+            ids.formUnion(page)
+            guard page.count >= Self.pageSize, page.last != last else { break }
+            last = page.last
+        }
+        try Task.checkCancellation()
+        let result = try await store.reconcileShared(
+            householdId: householdId, sharedIds: ids, currentUserId: userId
+        )
+        var state = states.load(userId: userId)
+        finish(result, state: &state)
+        states.save(state)
+    }
+
+    // MARK: - Households
+
+    /// Drops other people's notes, and their recordings, once the user has left their
+    /// household or been removed from it.
+    func applyMembership(userId: UUID, householdIds: [UUID]) async throws {
+        let result = try await store.applyMembership(currentUserId: userId, householdIds: householdIds)
+        var state = states.load(userId: userId)
+        state.sharedCursors = state.sharedCursors.filter { householdIds.contains($0.key) }
+        finish(result, state: &state)
+        states.save(state)
+    }
+
+    // MARK: - After a change
+
+    private func finish(_ result: MergeResult, state: inout SyncState) {
+        state.staleAudio.formUnion(result.staleAudio)
+        result.orphanedAudio.forEach(removeFile)
+        guard result.changedCount > 0 else { return }
+        // Refreshes geofences, pending alerts and the screens.
+        NotificationCenter.default.post(
+            name: .lociDidChange, object: nil, userInfo: [Notification.isFromSyncKey: true]
+        )
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
@@ -190,7 +370,7 @@ struct LocusUploadPayload: Encodable, Sendable {
         isShared = upload.isShared
         isArchived = upload.isArchived
         createdAt = ServerTimestamp.string(from: upload.createdAt)
-        clientUpdatedAt = ServerTimestamp.string(from: deletedAt ?? upload.updatedAt)
+        clientUpdatedAt = ServerTimestamp.string(roundingUp: max(deletedAt ?? upload.updatedAt, upload.updatedAt))
         self.deletedAt = (deletedAt ?? upload.deletedAt).map(ServerTimestamp.string(from:))
     }
 

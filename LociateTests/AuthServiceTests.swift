@@ -14,6 +14,7 @@ private final class FakeAuthBackend: AuthBackend {
     var validationError: Error?
     var signInError: Error?
     var isOffline = false
+    var identityForSignIn: AuthIdentity?
     private(set) var signOutScopes: [Bool] = []
 
     init(cached: AuthIdentity? = nil) {
@@ -43,7 +44,7 @@ private final class FakeAuthBackend: AuthBackend {
 
     func signIn(email: String, password: String) async throws -> AuthIdentity {
         if let signInError { throw signInError }
-        let identity = AuthIdentity(id: UUID(), email: email, displayName: "Ann")
+        let identity = identityForSignIn ?? AuthIdentity(id: UUID(), email: email, displayName: "Ann")
         cachedIdentity = identity
         send(.signedIn, identity)
         return identity
@@ -52,7 +53,14 @@ private final class FakeAuthBackend: AuthBackend {
     func signInWithApple(idToken: String, nonce: String) async throws -> AuthIdentity { throw TestFailure() }
     func signUp(email: String, password: String, displayName: String) async throws -> AuthIdentity? { nil }
     func sendPasswordReset(email: String) async throws {}
-    func deleteAccount() async throws {}
+
+    var deletionErrors: [Error] = []
+    private(set) var deletionCodes: [String?] = []
+
+    func deleteAccount(appleAuthorizationCode: String?) async throws {
+        deletionCodes.append(appleAuthorizationCode)
+        if !deletionErrors.isEmpty { throw deletionErrors.removeFirst() }
+    }
 
     func signOut(onlyThisDevice: Bool) async throws {
         signOutScopes.append(onlyThisDevice)
@@ -83,9 +91,13 @@ private final class AuthFixture {
     let container: ModelContainer
     var now = Date()
     private(set) var auth: AuthService!
+    let profileBackend = FakeProfileBackend()
+    let defaults: UserDefaults
+    private(set) var wipedAccounts: [UUID] = []
 
     init(cached: AuthIdentity? = nil) throws {
         backend = FakeAuthBackend(cached: cached)
+        defaults = try TestSupport.makeDefaults()
         container = try TestSupport.makeContainer()
         audit.attach(modelContext: container.mainContext)
         relaunch()
@@ -97,11 +109,13 @@ private final class AuthFixture {
         auth = AuthService(
             backend: backend,
             pushTokens: push,
+            profiles: ProfileService(backend: profileBackend, defaults: defaults),
             sessionManager: SessionManager(keychain: store, now: { [unowned self] in self.now }),
             loginAttemptTracker: LoginAttemptTracker(keychain: store),
             auditLogger: audit
         )
         auth.attach(modelContext: container.mainContext)
+        auth.wipeLocalData = { [unowned self] in self.wipedAccounts.append($0) }
     }
 
     func summary() -> AccountSummary {
@@ -212,6 +226,63 @@ final class AuthServiceTests: XCTestCase {
         XCTAssertEqual(fixture.auth.sessionNotice, SessionManager.ExpiryReason.inactivity.message)
     }
 
+    // MARK: - Account deletion
+
+    /// US-292: a failed deletion used to erase the phone and leave the account.
+    @MainActor
+    func testFailedDeletionChangesNothingHere() async throws {
+        let fixture = try AuthFixture(cached: ann)
+        await fixture.auth.restoreSession()
+        let failures: [(Error, AccountDeletionError)] = [
+            (URLError(.notConnectedToInternet), .offline),
+            (SyncRejection(code: "reauth_required"), .signInRequired),
+            (SyncRejection(code: "internal_error", message: "Reference 42"), .failed("Reference 42")),
+        ]
+        for (error, expected) in failures {
+            fixture.backend.deletionErrors = [error]
+            do {
+                try await fixture.auth.deleteAccount()
+                XCTFail("Deletion should have failed")
+            } catch {
+                XCTAssertEqual(error as? AccountDeletionError, expected)
+            }
+            XCTAssertEqual(fixture.auth.accountState, .signedIn(ann.id))
+            XCTAssertNotNil(fixture.auth.currentUser)
+        }
+        XCTAssertTrue(fixture.wipedAccounts.isEmpty)
+        XCTAssertEqual(fixture.push.deletedCount, 0)
+    }
+
+    @MainActor
+    func testDeletionAfterSigningInAgain() async throws {
+        let fixture = try AuthFixture(cached: ann)
+        await fixture.auth.restoreSession()
+        fixture.backend.deletionErrors = [SyncRejection(code: "reauth_required")]
+        try? await fixture.auth.deleteAccount()
+
+        XCTAssertTrue(fixture.auth.canReauthenticateWithPassword)
+        XCTAssertFalse(fixture.auth.canReauthenticateWithApple)
+        fixture.backend.identityForSignIn = ann
+        try await fixture.auth.reauthenticate(password: "correct horse")
+        try await fixture.auth.deleteAccount(appleAuthorizationCode: "code")
+
+        XCTAssertEqual(fixture.backend.deletionCodes, [nil, "code"])
+        XCTAssertEqual(fixture.wipedAccounts, [ann.id])
+        XCTAssertEqual(fixture.auth.accountState, .signedOut)
+        XCTAssertEqual(fixture.backend.signOutScopes, [true])
+        XCTAssertEqual(fixture.push.deletedCount, 1)
+        XCTAssertNil(fixture.auth.currentUser)
+    }
+
+    @MainActor
+    func testNewDisplayNameReachesTheServer() async throws {
+        let fixture = try AuthFixture(cached: ann)
+        await fixture.auth.restoreSession()
+        try await fixture.auth.setDisplayName("  Ann B ")
+        XCTAssertEqual(fixture.auth.currentUser?.displayName, "Ann B")
+        XCTAssertEqual(fixture.profileBackend.updates, [ProfileUpdate(displayName: "Ann B")])
+    }
+
     // MARK: - Settings
 
     @MainActor
@@ -280,9 +351,50 @@ final class AuthServiceTests: XCTestCase {
     func testDeletingTheAccountRemovesTheLocalProfile() async throws {
         let fixture = try AuthFixture(cached: ann)
         await fixture.auth.restoreSession()
-        try await fixture.auth.deleteAccount(modelContext: fixture.container.mainContext)
+        let container = fixture.container
+        let context = container.mainContext
+        let documents = try TestSupport.makeDirectory()
+        let oldAudio = documents.appendingPathComponent("audio", isDirectory: true)
+        try FileManager.default.createDirectory(at: oldAudio, withIntermediateDirectories: true)
+        let recordings = [documents, oldAudio].map { $0.appendingPathComponent("a.m4a") }
+        for url in recordings { try Data("audio".utf8).write(to: url) }
 
-        XCTAssertEqual(try fixture.container.mainContext.fetchCount(FetchDescriptor<UserProfile>()), 0)
+        context.insert(Locus(latitude: 1, longitude: 2, audioFileURL: "a.m4a"))
+        context.insert(Household(name: "Smith", ownerId: UUID(), inviteCode: "", inviteExpiresAt: .distantPast))
+        context.insert(HouseholdMember(householdId: UUID(), userId: UUID(), displayName: "Ann", role: .owner))
+        try context.save()
+        fixture.audit.log(event: .biometricUnlock)
+        let widget = try TestSupport.makeDefaults()
+        widget.set(1.5, forKey: "widget_last_latitude")
+        fixture.defaults.set(true, forKey: "loci_edited_transcription_x")
+        fixture.defaults.set(true, forKey: "quiet_choice")
+        let keyID = KeychainItemID(service: nil, account: KeychainService.audioEncryptionKey)
+        fixture.keychain.items[keyID] = .init(data: Data([1]), accessibility: .afterFirstUnlock)
+
+        fixture.auth.wipeLocalData = { _ in
+            LocalDataWiper(
+                container: container,
+                documentsDirectory: documents,
+                temporaryDirectory: documents,
+                defaults: fixture.defaults,
+                widgetDefaults: widget,
+                keychain: KeychainItemStore(backend: fixture.keychain)
+            ).wipe()
+        }
+        try await fixture.auth.deleteAccount()
+
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<UserProfile>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Locus>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Household>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<HouseholdMember>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<AuditLogEntry>()), 0)
+        for url in recordings {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        }
+        XCTAssertNil(fixture.keychain.items[keyID])
+        XCTAssertNil(widget.object(forKey: "widget_last_latitude"))
+        XCTAssertNil(fixture.defaults.object(forKey: "loci_edited_transcription_x"))
+        XCTAssertNotNil(fixture.defaults.object(forKey: "quiet_choice"))
         XCTAssertEqual(fixture.auth.accountState, .signedOut)
         XCTAssertEqual(fixture.push.deletedCount, 1)
     }

@@ -11,21 +11,38 @@ import WidgetKit
 ///   SwiftData's autosave, after the user was told it failed.
 /// - Every change marks the note as needing sync, and a synced note is deleted by
 ///   tombstone so the server and other devices can be told.
+/// - Notes other people share are read-only, and a shared note always names its household
+///   and its author. `isShared` is set nowhere else outside the models and sync.
 @MainActor
 struct LocusRepository {
     private let modelContext: ModelContext
     private let documentsDirectory: URL
+    private let currentUserId: UUID?
+    private let editedTranscriptions: EditedTranscriptions
     /// Injected so tests can make a save fail.
     private let save: @MainActor (ModelContext) throws -> Void
 
     init(
         modelContext: ModelContext,
         documentsDirectory: URL = .documentsDirectory,
+        currentUserId: @MainActor () -> UUID? = { ProfileService.shared.currentUserId },
+        defaults: UserDefaults = .standard,
         save: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() }
     ) {
         self.modelContext = modelContext
         self.documentsDirectory = documentsDirectory
+        self.currentUserId = currentUserId()
+        editedTranscriptions = EditedTranscriptions(defaults: defaults)
         self.save = save
+    }
+
+    enum RepositoryError: Error {
+        /// Someone else wrote the note.
+        case readOnly
+    }
+
+    private func requireAuthor(of loci: [Locus]) throws {
+        guard loci.allSatisfy({ $0.isWritten(by: currentUserId) }) else { throw RepositoryError.readOnly }
     }
 
     /// The fields the edit sheet can change.
@@ -61,7 +78,7 @@ struct LocusRepository {
 
     /// Where a note's recording lives. Only the file name is stored, because the path to
     /// the app's container changes on update; older rows may hold a full path.
-    static func audioURL(for fileName: String, in documentsDirectory: URL = .documentsDirectory) -> URL? {
+    nonisolated static func audioURL(for fileName: String, in documentsDirectory: URL = .documentsDirectory) -> URL? {
         let name = (fileName as NSString).lastPathComponent
         guard !name.isEmpty else { return nil }
         return documentsDirectory.appendingPathComponent(name)
@@ -79,7 +96,8 @@ struct LocusRepository {
 
     // MARK: - Create
 
-    func create(_ locus: Locus) throws {
+    func create(_ locus: Locus, sharing: Sharing = .off) throws {
+        set(sharing, on: locus)
         locus.needsSync = true
         modelContext.insert(locus)
         try commit()
@@ -90,10 +108,17 @@ struct LocusRepository {
     func apply(_ edit: Edit, to locus: Locus) throws {
         try change([locus]) {
             locus.category = edit.category
-            locus.transcription = InputSanitizer.sanitizeTranscription(edit.transcription)
+            setTranscription(edit.transcription, on: locus)
             set(edit.sharing, on: locus)
             locus.markChangedLocally()
         }
+    }
+
+    private func setTranscription(_ text: String, on locus: Locus) {
+        let text = InputSanitizer.sanitizeTranscription(text)
+        guard text != locus.transcription else { return }
+        locus.transcription = text
+        editedTranscriptions.insert(locus.id)
     }
 
     func setSharing(_ sharing: Sharing, for locus: Locus) throws {
@@ -113,9 +138,10 @@ struct LocusRepository {
             locus.householdId = nil
             locus.createdByName = nil
         case .on(let householdId, let createdByName):
+            let name = InputSanitizer.sanitizeDisplayName(createdByName)
             locus.isShared = true
             locus.householdId = householdId
-            locus.createdByName = InputSanitizer.sanitizeDisplayName(createdByName)
+            locus.createdByName = name.isEmpty ? String(localized: "User") : name
         }
     }
 
@@ -123,7 +149,8 @@ struct LocusRepository {
     func setLocationName(_ name: String, forLocusWithID id: UUID) throws {
         var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
-        guard let locus = try modelContext.fetch(descriptor).first, locus.deletedAt == nil else { return }
+        guard let locus = try modelContext.fetch(descriptor).first, locus.deletedAt == nil,
+              locus.isWritten(by: currentUserId) else { return }
         try change([locus]) {
             locus.locationName = name
             locus.markChangedLocally()
@@ -135,7 +162,7 @@ struct LocusRepository {
         let oldURL = audioURL(for: locus)
         try change([locus]) {
             locus.audioFileURL = newFileURL.lastPathComponent
-            locus.transcription = InputSanitizer.sanitizeTranscription(transcription)
+            setTranscription(transcription, on: locus)
             // The uploaded object is the old recording.
             locus.remoteAudioPath = nil
             locus.markChangedLocally()
@@ -165,6 +192,8 @@ struct LocusRepository {
     /// A note the server has seen stays as a tombstone, hidden from every query, until
     /// the deletion has been pushed. It keeps its household so co-members get it too.
     func delete(_ loci: [Locus]) throws {
+        // Before the filter below, which would let one of someone else's through.
+        try requireAuthor(of: loci)
         let audioURLs = loci.map(audioURL(for:))
         let now = Date()
 
@@ -190,6 +219,7 @@ struct LocusRepository {
     /// model that is already in memory, so a retry would start from an edit that was never
     /// saved, and the screen would show it.
     private func change(_ loci: [Locus], _ changes: () -> Void) throws {
+        try requireAuthor(of: loci)
         let before = loci.map(LocusSnapshot.init)
         changes()
         do {
@@ -210,6 +240,14 @@ struct LocusRepository {
         }
         NotificationCenter.default.post(name: .lociDidChange, object: nil)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+extension Locus {
+    /// Whether the user of this phone wrote the note.
+    @MainActor
+    var isMine: Bool {
+        isWritten(by: ProfileService.shared.currentUserId)
     }
 }
 

@@ -1,131 +1,138 @@
-import LocalAuthentication
+import AuthenticationServices
 import SwiftUI
 
-/// Presents a re-authentication prompt for sensitive operations. (US-145)
-/// Supports biometric authentication with password fallback.
+/// Asks the user to sign in again before their account is deleted (US-145).
+///
+/// Face ID is not offered. It proves who is holding the phone, but the server only
+/// accepts a fresh password or Apple sign-in.
 struct ReAuthView: View {
     @Environment(AuthService.self) private var authService
     @Environment(\.dismiss) private var dismiss
 
-    let operation: SessionManager.SensitiveOperation
-    let onResult: (Bool) -> Void
+    /// Runs after a sign-in. Gets Apple's authorization code if Apple was used, which
+    /// the server needs to revoke the app's access.
+    let onSignedIn: (String?) -> Void
 
     @State private var password = ""
-    @State private var showPasswordField = false
+    @State private var nonce: String?
     @State private var errorMessage: String?
-    @State private var isAuthenticating = false
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.lg) {
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.primary)
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Theme.Spacing.lg) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.largeTitle)
+                        .imageScale(.large)
+                        .foregroundStyle(Theme.primary)
+                        .accessibilityHidden(true)
 
-            Text(String(localized: "Confirm Your Identity"))
-                .font(Theme.Typography.title)
-
-            Text(String(localized: "To \(operation.rawValue), please verify your identity."))
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-
-            if showPasswordField {
-                VStack(spacing: Theme.Spacing.md) {
-                    SecureField(String(localized: "Password"), text: $password)
-                        .textFieldStyle(.roundedBorder)
-                        .textContentType(.password)
+                    Text(String(localized: "Sign in again to delete your account. This makes sure that it's you."))
+                        .font(Theme.Typography.body)
+                        .multilineTextAlignment(.center)
 
                     if let errorMessage {
                         Text(errorMessage)
                             .font(Theme.Typography.caption)
                             .foregroundStyle(Theme.error)
+                            .multilineTextAlignment(.center)
                     }
 
-                    Button {
-                        Task { await verifyPassword() }
-                    } label: {
-                        if isAuthenticating {
-                            ProgressView()
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        } else {
-                            Text(String(localized: "Verify"))
-                                .font(Theme.Typography.headline)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
+                    if authService.canReauthenticateWithApple {
+                        appleButton
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.primary)
-                    .disabled(password.isEmpty || isAuthenticating)
+                    if authService.canReauthenticateWithPassword {
+                        passwordForm
+                    }
                 }
-            } else {
-                Button {
-                    Task { await authenticateWithBiometrics() }
-                } label: {
-                    Label(String(localized: "Verify with Biometrics"), systemImage: "faceid")
-                        .font(Theme.Typography.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.primary)
-
-                Button(String(localized: "Use Password Instead")) {
-                    showPasswordField = true
-                }
-                .font(Theme.Typography.caption)
+                .padding(Theme.Spacing.lg)
             }
-
-            Button(String(localized: "Cancel"), role: .cancel) {
-                onResult(false)
-                dismiss()
+            .navigationTitle(String(localized: "Confirm Your Identity"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "Cancel")) { dismiss() }
+                }
             }
-            .font(Theme.Typography.body)
-        }
-        .padding(Theme.Spacing.lg)
-        .onAppear {
-            Task { await authenticateWithBiometrics() }
+            .disabled(authService.isLoading)
         }
     }
 
-    private func authenticateWithBiometrics() async {
-        let context = LAContext()
-        var error: NSError?
-
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            showPasswordField = true
-            return
+    private var appleButton: some View {
+        SignInWithAppleButton(.continue) { request in
+            let nonce = AppleNonce.make()
+            self.nonce = nonce
+            request.nonce = AppleNonce.hash(nonce)
+        } onCompletion: { result in
+            finishAppleSignIn(result)
         }
+        .signInWithAppleButtonStyle(.black)
+        .frame(height: 50)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+    }
 
-        do {
-            let success = try await context.evaluatePolicy(
-                .deviceOwnerAuthentication,
-                localizedReason: "Verify your identity to \(operation.rawValue)"
-            )
-            if success {
-                onResult(true)
-                dismiss()
-            } else {
-                showPasswordField = true
+    private var passwordForm: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            SecureField(String(localized: "Password"), text: $password)
+                .textFieldStyle(.roundedBorder)
+                .textContentType(.password)
+                .submitLabel(.go)
+                .onSubmit(verifyPassword)
+
+            Button(action: verifyPassword) {
+                Group {
+                    if authService.isLoading {
+                        ProgressView()
+                    } else {
+                        Text(String(localized: "Continue"))
+                            .font(Theme.Typography.headline)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
-        } catch {
-            showPasswordField = true
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.primary)
+            .disabled(password.isEmpty)
         }
     }
 
-    private func verifyPassword() async {
-        isAuthenticating = true
-        defer { isAuthenticating = false }
-
-        do {
-            // Re-authenticate via Supabase to verify password
-            guard let email = authService.supabaseEmail else {
-                errorMessage = String(localized: "Unable to verify. Please sign in again.")
-                return
+    private func verifyPassword() {
+        guard !password.isEmpty else { return }
+        errorMessage = nil
+        Task {
+            do {
+                try await authService.reauthenticate(password: password)
+                finish(authorizationCode: nil)
+            } catch {
+                errorMessage = authService.errorMessage ?? error.localizedDescription
             }
-            _ = try await SupabaseClientProvider.shared.auth.signIn(email: email, password: password)
-            onResult(true)
-            dismiss()
-        } catch {
-            errorMessage = String(localized: "Incorrect password. Please try again.")
         }
+    }
+
+    private func finishAppleSignIn(_ result: Result<ASAuthorization, any Error>) {
+        let nonce = nonce
+        self.nonce = nil
+        errorMessage = nil
+        switch result {
+        case .failure(let error):
+            // Closing Apple's sheet is not an error.
+            guard (error as? ASAuthorizationError)?.code != .canceled else { return }
+            errorMessage = AuthError.invalidCredential.localizedDescription
+        case .success(let authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else { return }
+            Task {
+                do {
+                    let code = try await authService.reauthenticate(credential: credential, rawNonce: nonce)
+                    finish(authorizationCode: code)
+                } catch {
+                    errorMessage = authService.errorMessage ?? error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func finish(authorizationCode: String?) {
+        dismiss()
+        onSignedIn(authorizationCode)
     }
 }

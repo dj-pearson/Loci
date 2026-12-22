@@ -13,7 +13,7 @@ final class AlertDeliveryTests: XCTestCase {
     private func alert(_ name: String = "Cafe", id: UUID = UUID()) -> LocusAlert {
         let locus = Locus(latitude: 1, longitude: 2, locationName: name, audioFileURL: "a.m4a", transcription: "Milk")
         locus.id = id
-        return LocusAlert(locus: locus)
+        return LocusAlert(locus: locus, isMine: true)
     }
 
     // MARK: - Hours
@@ -140,12 +140,12 @@ final class AlertDeliveryTests: XCTestCase {
         )
         locus.isShared = true
         locus.createdByName = "Sam"
-        let alert = LocusAlert(locus: locus)
+        let alert = LocusAlert(locus: locus, isMine: false)
         XCTAssertTrue(alert.title.contains("Sam"))
         XCTAssertTrue(alert.subtitle.contains("Corner Shop"))
     }
 
     func testNoteWithoutTranscriptionStillHasABody() {
-        XCTAssertFalse(LocusAlert(locus: Locus(latitude: 1, longitude: 2, audioFileURL: "a.m4a")).body.isEmpty)
+        XCTAssertFalse(LocusAlert(locus: Locus(latitude: 1, longitude: 2, audioFileURL: "a.m4a"), isMine: true).body.isEmpty)
     }
 }

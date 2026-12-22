@@ -23,7 +23,7 @@ final class ProximityCoordinator {
         geofences.placeProvider = placeProvider
         geofences.lociProvider = { [weak self] in self?.geofenceTargets() }
         geofences.onGeofenceEntry = { [weak self] id in self?.userEnteredRegion(of: id) }
-        notifications.alertProvider = { [weak self] id in self?.activeLocus(id).map { LocusAlert(locus: $0) } }
+        notifications.alertProvider = { [weak self] id in self?.activeLocus(id).map { LocusAlert(locus: $0, isMine: $0.isMine) } }
         notifications.onArchive = { [weak self] id in await self?.archive(id) }
 
         for name in [Notification.Name.lociDidChange, .alertSettingsDidChange] {
@@ -53,6 +53,12 @@ final class ProximityCoordinator {
         geofences.start()
     }
 
+    /// Account deletion, after the notes are gone.
+    func forgetEverything() async {
+        notifications.forgetEverything()
+        await geofences.forgetEverything()
+    }
+
     // MARK: - Notes
 
     private func geofenceTargets() -> [GeofenceTarget]? {
@@ -76,7 +82,7 @@ final class ProximityCoordinator {
     private func userEnteredRegion(of id: UUID) {
         guard let locus = activeLocus(id) else { return }
         AnalyticsService.shared.trackGeofenceTriggered()
-        notifications.scheduleGeofenceNotification(for: LocusAlert(locus: locus))
+        notifications.scheduleGeofenceNotification(for: LocusAlert(locus: locus, isMine: locus.isMine))
     }
 
     private func archive(_ id: UUID) async {

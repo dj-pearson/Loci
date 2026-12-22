@@ -7,7 +7,6 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(AuthService.self) private var authService
     @Environment(SubscriptionService.self) private var subscriptionService
-    @Query private var householdMembers: [HouseholdMember]
 
     @Bindable var viewModel: SettingsViewModel
     var householdViewModel: HouseholdViewModel
@@ -18,11 +17,9 @@ struct SettingsView: View {
     @State private var clearCacheMessage: String?
     @State private var showCreateHousehold = false
     @State private var showJoinHousehold = false
-    @State private var showDeleteAccountConfirmation = false
     @State private var isExportingData = false
     @State private var exportURL: URL?
     @State private var showExportShare = false
-    @State private var isDeletingAccount = false
 
     /// Read from the services, never copied: they are the only record of who is signed in.
     private var account: AccountSummary {
@@ -33,6 +30,7 @@ struct SettingsView: View {
         Form {
             accountHeaderCard
             accountSection
+            SyncSection()
             privacySection
             notificationsSection
             LocationAccessSection()
@@ -192,35 +190,8 @@ struct SettingsView: View {
                 }
             }
 
-            // Account deletion — US-184: refuse on compromised devices.
             if account.isSignedIn {
-                Button(role: .destructive) {
-                    showDeleteAccountConfirmation = true
-                } label: {
-                    if isDeletingAccount {
-                        HStack {
-                            Label(String(localized: "Deleting Account..."), systemImage: "trash")
-                            Spacer()
-                            ProgressView()
-                        }
-                    } else {
-                        Label(String(localized: "Delete Account"), systemImage: "trash")
-                    }
-                }
-                .disabled(isDeletingAccount || IntegrityCheckService.shared.shouldBlockSensitiveOperations)
-                .alert(
-                    String(localized: "Delete Account"),
-                    isPresented: $showDeleteAccountConfirmation
-                ) {
-                    Button(String(localized: "Delete Everything"), role: .destructive) {
-                        Task { await deleteAccount() }
-                    }
-                    Button(String(localized: "Cancel"), role: .cancel) {}
-                } message: {
-                    // Long-form user copy. A localization key has to be a single literal, so wrapping this would break key extraction.
-                    // swiftlint:disable:next line_length
-                    Text(String(localized: "This will permanently delete your account, all voice notes, audio recordings, and household memberships. This action cannot be undone."))
-                }
+                DeleteAccountButton()
             }
         }
     }
@@ -356,6 +327,18 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
+
+            if case .signedIn(let authId) = authService.accountState {
+                Toggle(isOn: Binding(
+                    get: { ProfileService.shared.isDigestEnabled },
+                    set: { isEnabled in
+                        Task { await ProfileService.shared.setDigestEnabled(isEnabled, authId: authId) }
+                    }
+                )) {
+                    Label(String(localized: "Weekly Summary"), systemImage: "calendar")
+                }
+                .disabled(notificationService.authorizationStatus == .denied)
+            }
         }
     }
 
@@ -404,15 +387,6 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .padding(.vertical, Theme.Spacing.xs)
-            }
-
-            if let lastSync = viewModel.lastSyncTimestamp {
-                HStack {
-                    Label(String(localized: "Last Sync"), systemImage: "arrow.triangle.2.circlepath")
-                    Spacer()
-                    Text(lastSync, style: .relative)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             HStack {
@@ -472,7 +446,7 @@ struct SettingsView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(Theme.warning)
-            } else if householdMembers.isEmpty {
+            } else if !householdViewModel.hasHousehold {
                 Button {
                     showCreateHousehold = true
                 } label: {
@@ -494,7 +468,7 @@ struct SettingsView: View {
                 HStack {
                     Label(String(localized: "Household"), systemImage: "house")
                     Spacer()
-                    Text(String(localized: "household_member_count", count: householdMembers.count))
+                    Text(String(localized: "household_member_count", count: householdViewModel.memberCount))
                         .foregroundStyle(.secondary)
                 }
 
@@ -617,53 +591,6 @@ struct SettingsView: View {
         // Create ZIP (using a simple directory share since ZIPFoundation isn't available)
         exportURL = tempDir
         showExportShare = true
-    }
-
-    // MARK: - Account Deletion
-
-    /// Deletes every locally persisted instance of `type`.
-    ///
-    /// Four near-identical fetch-and-delete blocks written inline are what pushed
-    /// `deleteAccount()` over the cyclomatic complexity limit; a fetch failure is
-    /// treated as "nothing to delete", exactly as the inline `try?` did.
-    private func deleteAllPersisted<T: PersistentModel>(_ type: T.Type) {
-        guard let objects = try? modelContext.fetch(FetchDescriptor<T>()) else { return }
-        for object in objects {
-            modelContext.delete(object)
-        }
-    }
-
-    private func deleteAccount() async {
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
-
-        // Call server-side cascade deletion
-        do {
-            let supabase = SupabaseClientProvider.shared
-            // FunctionInvokeOptions.Method is an enum, not a String.
-            try await supabase.functions.invoke("account/delete", options: .init(method: .post))
-        } catch {
-            // Continue with local cleanup even if server fails
-        }
-
-        // Before the profile is deleted below, because this screen displays it.
-        try? await authService.signOut()
-
-        // Clear local SwiftData
-        deleteAllPersisted(Locus.self)
-        deleteAllPersisted(UserProfile.self)
-        deleteAllPersisted(Household.self)
-        deleteAllPersisted(HouseholdMember.self)
-
-        try? modelContext.save()
-
-        // Clear local audio files
-        let documentsURL = URL.documentsDirectory
-        if let contents = try? FileManager.default.contentsOfDirectory(at: documentsURL, includingPropertiesForKeys: nil) {
-            for file in contents where file.pathExtension == AppConstants.Audio.fileExtension {
-                try? FileManager.default.removeItem(at: file)
-            }
-        }
     }
 }
 

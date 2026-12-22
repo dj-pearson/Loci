@@ -18,10 +18,13 @@ struct LocusContextMenu: ViewModifier {
                 Label(String(localized: "View Details"), systemImage: "eye")
             }
 
-            Button {
-                onEdit()
-            } label: {
-                Label(String(localized: "Edit"), systemImage: "pencil")
+            // Notes other people share are read-only.
+            if locus.isMine {
+                Button {
+                    onEdit()
+                } label: {
+                    Label(String(localized: "Edit"), systemImage: "pencil")
+                }
             }
 
             Button {
@@ -31,7 +34,7 @@ struct LocusContextMenu: ViewModifier {
             }
             .disabled(locus.transcription.isEmpty)
 
-            if hasHousehold {
+            if locus.isMine && hasHousehold {
                 Button {
                     onToggleSharing()
                 } label: {
@@ -44,18 +47,20 @@ struct LocusContextMenu: ViewModifier {
                 }
             }
 
-            Divider()
+            if locus.isMine {
+                Divider()
 
-            Button(role: .destructive) {
-                onArchive()
-            } label: {
-                Label(String(localized: "Archive"), systemImage: "archivebox")
-            }
+                Button(role: .destructive) {
+                    onArchive()
+                } label: {
+                    Label(String(localized: "Archive"), systemImage: "archivebox")
+                }
 
-            Button(role: .destructive) {
-                onDelete()
-            } label: {
-                Label(String(localized: "Delete"), systemImage: "trash")
+                Button(role: .destructive) {
+                    onDelete()
+                } label: {
+                    Label(String(localized: "Delete"), systemImage: "trash")
+                }
             }
         }
     }

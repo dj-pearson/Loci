@@ -9,6 +9,8 @@ final class NetworkMonitor {
     private(set) var isConnected = true
     private(set) var connectionType: ConnectionType = .unknown
 
+    @ObservationIgnored var connectionDidReturn: () -> Void = {}
+
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "app.lociate.ios.network-monitor")
 
@@ -42,6 +44,7 @@ final class NetworkMonitor {
         // until the next foreground.
         if !wasConnected, isConnected {
             Task { await PushRegistrationService.shared.syncPendingToken() }
+            connectionDidReturn()
         }
     }
 

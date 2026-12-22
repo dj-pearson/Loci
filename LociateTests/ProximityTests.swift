@@ -52,6 +52,10 @@ final class FakeAlertCenter: AlertCenter {
     func removePending(identifiers: [String]) {
         identifiers.forEach { pending[$0] = nil }
     }
+
+    func removeAll() {
+        pending = [:]
+    }
 }
 
 /// US-280: notes, regions and alerts connected the way AppServices connects them, with no

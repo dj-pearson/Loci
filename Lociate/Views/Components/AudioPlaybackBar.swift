@@ -5,6 +5,8 @@ struct AudioPlaybackBar: View {
     @Bindable var playerService: AudioPlayerService
     let audioURL: URL?
     var waveformColor: Color = Theme.primary
+    /// The server has the recording, so a missing file is still to be downloaded.
+    var isInCloud = false
 
     @State private var isSeeking = false
     @State private var seekValue: Double = 0
@@ -20,7 +22,10 @@ struct AudioPlaybackBar: View {
             }
 
             if let error = playerService.playbackError {
-                Label(error.message, systemImage: "exclamationmark.triangle.fill")
+                Label(
+                    message(for: error),
+                    systemImage: isWaitingForDownload(error) ? "icloud.and.arrow.down" : "exclamationmark.triangle.fill"
+                )
                     .font(.footnote)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,6 +96,16 @@ struct AudioPlaybackBar: View {
         }
     }
 
+    private func isWaitingForDownload(_ error: AudioPlayerService.PlaybackError) -> Bool {
+        error == .missing && isInCloud
+    }
+
+    private func message(for error: AudioPlayerService.PlaybackError) -> String {
+        isWaitingForDownload(error)
+            ? String(localized: "This recording hasn't downloaded yet. It arrives with the next sync.")
+            : error.message
+    }
+
     // MARK: - Position
 
     private var displayedProgress: Double {
@@ -128,7 +143,7 @@ struct AudioPlaybackBar: View {
             playerService.play(url: audioURL)
         }
         if let error = playerService.playbackError {
-            UIAccessibility.post(notification: .announcement, argument: error.message)
+            UIAccessibility.post(notification: .announcement, argument: message(for: error))
         }
     }
 

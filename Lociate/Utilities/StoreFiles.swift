@@ -39,6 +39,17 @@ enum StoreFiles {
         return target
     }
 
+    /// Deletes every store `setAside` has renamed. Only for account deletion.
+    static func deleteStoresSetAside(nextTo url: URL) {
+        let prefix = "\(url.deletingPathExtension().lastPathComponent)-damaged-"
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil
+        )) ?? []
+        for file in files where file.lastPathComponent.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// Deletes recordings that no note refers to.
     ///
     /// `knownFileNames` is evaluated first and is allowed to throw: if the notes cannot

@@ -6,6 +6,8 @@ import UserNotifications
 protocol AlertCenter: AnyObject {
     func add(_ request: UNNotificationRequest)
     func removePending(identifiers: [String])
+    /// Waiting and delivered ones.
+    func removeAll()
 }
 
 @MainActor
@@ -21,6 +23,11 @@ private final class SystemAlertCenter: AlertCenter {
 
     func removePending(identifiers: [String]) {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func removeAll() {
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
     }
 }
 
@@ -47,6 +54,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     /// response has been handled.
     @ObservationIgnored var onArchive: ((UUID) async -> Void)?
 
+    /// Called when a push shows or is tapped. It is about something on the server that
+    /// this phone may not have yet.
+    @ObservationIgnored var onRemotePush: () -> Void = {}
+
     private static let deferredRequestIdentifier = "geofence-after-quiet-hours"
 
     // MARK: - Notification Categories & Actions
@@ -55,6 +66,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     static let addNoteActionIdentifier = "ADD_NOTE"
     static let archiveActionIdentifier = "ARCHIVE"
     static let locusCategoryIdentifier = "LOCUS_PROXIMITY"
+    /// The same without Archive, for notes other people share.
+    static let sharedLocusCategoryIdentifier = "SHARED_LOCUS_PROXIMITY"
 
     // MARK: - Initialization
 
@@ -131,7 +144,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             options: []
         )
 
-        notificationCenter.setNotificationCategories([locusCategory])
+        let sharedLocusCategory = UNNotificationCategory(
+            identifier: Self.sharedLocusCategoryIdentifier,
+            actions: [viewAction, addNoteAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        notificationCenter.setNotificationCategories([locusCategory, sharedLocusCategory])
     }
 
     // MARK: - Quiet Hours
@@ -212,9 +232,17 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         content.subtitle = alert.subtitle
         content.body = alert.body
         content.sound = .default
-        content.categoryIdentifier = Self.locusCategoryIdentifier
+        content.categoryIdentifier = alert.isReadOnly
+            ? Self.sharedLocusCategoryIdentifier
+            : Self.locusCategoryIdentifier
         content.userInfo = ["locusId": alert.locusId.uuidString]
         return content
+    }
+
+    /// Account deletion: alerts quote the notes that were just deleted.
+    func forgetEverything() {
+        history.setDeferred(nil)
+        alertCenter.removeAll()
     }
 
     private func summaryContent(for alerts: [LocusAlert]) -> UNMutableNotificationContent {
@@ -232,7 +260,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        if notification.request.trigger is UNPushNotificationTrigger {
+            onRemotePush()
+        }
+        return [.banner, .sound, .badge]
     }
 
     /// Handle notification tap and action responses.
@@ -241,6 +272,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
+        if response.notification.request.trigger is UNPushNotificationTrigger {
+            onRemotePush()
+        }
 
         switch response.actionIdentifier {
         case Self.viewLocusActionIdentifier,

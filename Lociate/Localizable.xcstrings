@@ -178,6 +178,12 @@
     "Create a household and share voice notes with your family. Leave tips, reminders, and memories for each other.": {
       "extractionState": "manual"
     },
+    "Creating a family is part of the Family plan. Joining one is free.": {
+      "extractionState": "manual"
+    },
+    "Creating a household needs the Family plan. If you just subscribed, try again in a few minutes.": {
+      "extractionState": "manual"
+    },
     "Current Plan": {
       "extractionState": "manual"
     },
@@ -223,7 +229,7 @@
     "Delete \\(archivedLoci.count) Archived Loci": {
       "extractionState": "manual"
     },
-    "Delete \\(selectedLocusIDs.count)": {
+    "Delete \\(selectedOwnLoci().count)": {
       "extractionState": "manual"
     },
     "Deleting Account...": {
@@ -352,24 +358,6 @@
     "Failed to create audio recorder: \\(message)": {
       "extractionState": "manual"
     },
-    "Failed to create household. Please try again.": {
-      "extractionState": "manual"
-    },
-    "Failed to delete household. Please try again.": {
-      "extractionState": "manual"
-    },
-    "Failed to generate invite code. Please try again.": {
-      "extractionState": "manual"
-    },
-    "Failed to join household. Please check the code and try again.": {
-      "extractionState": "manual"
-    },
-    "Failed to leave household. Please try again.": {
-      "extractionState": "manual"
-    },
-    "Failed to remove member. Please try again.": {
-      "extractionState": "manual"
-    },
     "Failed to save changes. Please try again.": {
       "extractionState": "manual"
     },
@@ -451,6 +439,9 @@
     "Get Started": {
       "extractionState": "manual"
     },
+    "Getting the note...": {
+      "extractionState": "manual"
+    },
     "Give your family group a name": {
       "extractionState": "manual"
     },
@@ -491,9 +482,6 @@
       "extractionState": "manual"
     },
     "If you pass a note during quiet hours, the alert arrives when they end.": {
-      "extractionState": "manual"
-    },
-    "Incorrect password. Please try again.": {
       "extractionState": "manual"
     },
     "Invalid Apple ID credential. Please try again.": {
@@ -697,6 +685,9 @@
     "Network error. Please check your connection and try again.": {
       "extractionState": "manual"
     },
+    "Never": {
+      "extractionState": "manual"
+    },
     "New Voice Note": {
       "extractionState": "manual"
     },
@@ -716,6 +707,12 @@
       "extractionState": "manual"
     },
     "No Results Found": {
+      "extractionState": "manual"
+    },
+    "No connection. Nothing was deleted on this iPhone.": {
+      "extractionState": "manual"
+    },
+    "No connection. Your notes are safe on this iPhone and will sync later.": {
       "extractionState": "manual"
     },
     "No household found.": {
@@ -749,6 +746,9 @@
       "extractionState": "manual"
     },
     "Notes keep their place. Apple looks up its name, and synced notes go to our server.": {
+      "extractionState": "manual"
+    },
+    "Notes shared with your family sync. Your private notes stay on this iPhone.": {
       "extractionState": "manual"
     },
     "Notes you passed during quiet hours": {
@@ -860,9 +860,6 @@
       "extractionState": "manual"
     },
     "Please enter a valid household name.": {
-      "extractionState": "manual"
-    },
-    "Please enter a valid invite code.": {
       "extractionState": "manual"
     },
     "Please wait \\(formattedTime(remaining)) before trying again.": {
@@ -1060,6 +1057,9 @@
     "Security Log": {
       "extractionState": "manual"
     },
+    "See Plans": {
+      "extractionState": "manual"
+    },
     "See nearby loci on your home screen": {
       "extractionState": "manual"
     },
@@ -1126,10 +1126,28 @@
     "Sign Up": {
       "extractionState": "manual"
     },
+    "Sign in again to delete your account.": {
+      "extractionState": "manual"
+    },
+    "Sign in again to delete your account. This makes sure that it's you.": {
+      "extractionState": "manual"
+    },
     "Sign in to Lociate": {
       "extractionState": "manual"
     },
     "Skip": {
+      "extractionState": "manual"
+    },
+    "Some notes didn't sync because your account is at the free limit.": {
+      "extractionState": "manual"
+    },
+    "Some notes didn't sync. Try again in a moment.": {
+      "extractionState": "manual"
+    },
+    "Something went wrong on our server. Nothing was deleted on this iPhone.": {
+      "extractionState": "manual"
+    },
+    "Something went wrong. Please try again.": {
       "extractionState": "manual"
     },
     "Sort": {
@@ -1186,10 +1204,22 @@
     "Support & Feedback": {
       "extractionState": "manual"
     },
+    "Sync": {
+      "extractionState": "manual"
+    },
+    "Sync Is Off": {
+      "extractionState": "manual"
+    },
+    "Sync Now": {
+      "extractionState": "manual"
+    },
     "Sync failed. Will retry automatically.": {
       "extractionState": "manual"
     },
     "Sync your notes across devices and share with family.": {
+      "extractionState": "manual"
+    },
+    "Syncing...": {
       "extractionState": "manual"
     },
     "Tap the microphone button on the map to record your first voice note. It will be pinned right where you are.": {
@@ -1204,10 +1234,19 @@
     "Terms of Service": {
       "extractionState": "manual"
     },
+    "That Apple Account belongs to someone else. Use the one you signed up with.": {
+      "extractionState": "manual"
+    },
+    "That code isn't valid. Check it and try again.": {
+      "extractionState": "manual"
+    },
     "The home screen widget is a Premium feature. Upgrade to see nearby loci at a glance.": {
       "extractionState": "manual"
     },
     "The household owner cannot leave. Delete the household instead.": {
+      "extractionState": "manual"
+    },
+    "The owner's Family plan isn't active, so nobody can join right now.": {
       "extractionState": "manual"
     },
     "This Week": {
@@ -1225,7 +1264,7 @@
     "This note may have been deleted.": {
       "extractionState": "manual"
     },
-    "This permanently deletes your account, voice notes, and audio. This cannot be undone.": {
+    "This permanently deletes your account, voice notes, recordings and household, here and on our server. It can't be undone. It doesn't cancel a subscription; do that in your App Store settings.": {
       "extractionState": "manual"
     },
     "This recording can't be played right now. Try again in a moment.": {
@@ -1234,10 +1273,13 @@
     "This recording can't be played. The file may be damaged.": {
       "extractionState": "manual"
     },
+    "This recording hasn't downloaded yet. It arrives with the next sync.": {
+      "extractionState": "manual"
+    },
     "This recording isn't on this iPhone.": {
       "extractionState": "manual"
     },
-    "This will permanently delete \\(selectedLocusIDs.count) voice notes and their audio.": {
+    "This will permanently delete \\(selectedOwnLoci().count) voice notes and their audio.": {
       "extractionState": "manual"
     },
     "This will permanently delete all archived voice notes and their audio files. This cannot be undone.": {
@@ -1247,9 +1289,6 @@
       "extractionState": "manual"
     },
     "This will permanently delete the voice note and its audio recording.": {
-      "extractionState": "manual"
-    },
-    "This will permanently delete your account, all voice notes, audio recordings, and household memberships. This action cannot be undone.": {
       "extractionState": "manual"
     },
     "This will permanently remove the family group and all members. This cannot be undone.": {
@@ -1262,9 +1301,6 @@
       "extractionState": "manual"
     },
     "Tip": {
-      "extractionState": "manual"
-    },
-    "To \\(operation.rawValue), please verify your identity.": {
       "extractionState": "manual"
     },
     "Today": {
@@ -1301,9 +1337,6 @@
       "extractionState": "manual"
     },
     "Unable to determine your location. Please try again.": {
-      "extractionState": "manual"
-    },
-    "Unable to verify. Please sign in again.": {
       "extractionState": "manual"
     },
     "Undo": {
@@ -1354,9 +1387,6 @@
     "Use Passcode": {
       "extractionState": "manual"
     },
-    "Use Password Instead": {
-      "extractionState": "manual"
-    },
     "Use This Recording": {
       "extractionState": "manual"
     },
@@ -1364,12 +1394,6 @@
       "extractionState": "manual"
     },
     "User": {
-      "extractionState": "manual"
-    },
-    "Verify": {
-      "extractionState": "manual"
-    },
-    "Verify with Biometrics": {
       "extractionState": "manual"
     },
     "Version": {
@@ -1402,6 +1426,9 @@
     "Weak": {
       "extractionState": "manual"
     },
+    "Weekly Summary": {
+      "extractionState": "manual"
+    },
     "Welcome!": {
       "extractionState": "manual"
     },
@@ -1429,7 +1456,7 @@
     "Yearly": {
       "extractionState": "manual"
     },
-    "You are already a member of this household.": {
+    "You already belong to a household. Leave it first to join or create another.": {
       "extractionState": "manual"
     },
     "You can invite up to 5 other family members to share voice notes at your favorite places.": {
@@ -1441,6 +1468,12 @@
     "You must be signed in to manage households.": {
       "extractionState": "manual"
     },
+    "You need an account to create a family.": {
+      "extractionState": "manual"
+    },
+    "You need an account to join a family.": {
+      "extractionState": "manual"
+    },
     "You will no longer see shared notes from this family.": {
       "extractionState": "manual"
     },
@@ -1448,6 +1481,9 @@
       "extractionState": "manual"
     },
     "You've reached the free limit of \\(AppConstants.maxFreeLocis) loci. Upgrade to Premium for unlimited voice notes.": {
+      "extractionState": "manual"
+    },
+    "Your Account Wasn't Deleted": {
       "extractionState": "manual"
     },
     "Your Spatial Memory": {
@@ -1462,6 +1498,12 @@
     "Your location wasn't accurate enough to pin this note. Your recording is safe. Place the pin to save it.": {
       "extractionState": "manual"
     },
+    "Your name could not be saved. Please try again.": {
+      "extractionState": "manual"
+    },
+    "Your new plan hasn't reached our server yet. Try again in a few minutes.": {
+      "extractionState": "manual"
+    },
     "Your notes and recordings are still on this device. Restarting your phone or updating Lociate may fix this.": {
       "extractionState": "manual"
     },
@@ -1471,6 +1513,15 @@
     "Your notes could not be read, so nothing was deleted.": {
       "extractionState": "manual"
     },
+    "Your notes stay on this iPhone. Sign in to sync them with a Premium or Family plan.": {
+      "extractionState": "manual"
+    },
+    "Your notes stay on this iPhone. Sync is part of the Premium and Family plans.": {
+      "extractionState": "manual"
+    },
+    "Your notes sync when you save them and when you open Lociate.": {
+      "extractionState": "manual"
+    },
     "Your notes will no longer appear in Lociate. Save your recordings first if you want to keep listening to them.": {
       "extractionState": "manual"
     },
@@ -1478,6 +1529,12 @@
       "extractionState": "manual"
     },
     "Your session expired due to inactivity. Please sign in again.": {
+      "extractionState": "manual"
+    },
+    "Your session has ended. Sign in again to sync.": {
+      "extractionState": "manual"
+    },
+    "Your session has ended. Sign in again, then delete your account.": {
       "extractionState": "manual"
     },
     "Your voice notes will appear here once you start recording.": {

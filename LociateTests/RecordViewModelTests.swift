@@ -129,8 +129,7 @@ final class RecordViewModelTests: XCTestCase {
                 audioURL: result.url,
                 transcription: result.transcription,
                 coordinate: coordinate,
-                category: .home,
-                isShared: false
+                category: .home
             )
         }
     }

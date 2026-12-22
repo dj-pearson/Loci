@@ -6,6 +6,7 @@ import UIKit
 /// Shows the note with `locusId`, for deep links, notifications, and the map and list.
 struct LocusDeepLinkView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(BackgroundSyncManager.self) private var syncManager
     @Query private var matches: [Locus]
 
     init(locusId: UUID) {
@@ -16,6 +17,9 @@ struct LocusDeepLinkView: View {
         if let locus = matches.first {
             LocusDetailScreen(locus: locus, modelContext: modelContext)
                 .id(locus.id)
+        } else if syncManager.isSyncing {
+            // A note someone just shared, opened from its notification.
+            ProgressView(String(localized: "Getting the note..."))
         } else {
             ContentUnavailableView(
                 String(localized: "Locus Not Found"),
@@ -69,7 +73,8 @@ struct LocusDetailView: View {
                 AudioPlaybackBar(
                     playerService: viewModel.playerService,
                     audioURL: viewModel.audioURL,
-                    waveformColor: locus.category.color
+                    waveformColor: locus.category.color,
+                    isInCloud: locus.remoteAudioPath != nil
                 )
 
                 // Map snippet
@@ -103,26 +108,29 @@ struct LocusDetailView: View {
                 .accessibilityLabel(String(localized: "Share voice note"))
                 .disabled(isPreparingShare)
 
-                Button {
-                    showEditSheet = true
-                } label: {
-                    Image(systemName: "pencil")
-                }
-
-                Button {
-                    if locus.isArchived {
-                        _ = viewModel.unarchiveLocus()
-                    } else if viewModel.archiveLocus() {
-                        dismiss()
+                // Notes other people share are read-only.
+                if locus.isMine {
+                    Button {
+                        showEditSheet = true
+                    } label: {
+                        Image(systemName: "pencil")
                     }
-                } label: {
-                    Image(systemName: locus.isArchived ? "tray.and.arrow.up" : "archivebox")
-                }
 
-                Button(role: .destructive) {
-                    showDeleteConfirmation = true
-                } label: {
-                    Image(systemName: "trash")
+                    Button {
+                        if locus.isArchived {
+                            _ = viewModel.unarchiveLocus()
+                        } else if viewModel.archiveLocus() {
+                            dismiss()
+                        }
+                    } label: {
+                        Image(systemName: locus.isArchived ? "tray.and.arrow.up" : "archivebox")
+                    }
+
+                    Button(role: .destructive) {
+                        showDeleteConfirmation = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
                 }
             }
         }
@@ -256,7 +264,7 @@ struct LocusDetailView: View {
                 .font(.caption)
                 .foregroundStyle(Theme.primary)
 
-            if let name = locus.createdByName {
+            if !locus.isMine, let name = locus.createdByName {
                 Text(String(localized: "Shared by \(name)"))
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.textSecondary)

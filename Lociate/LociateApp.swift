@@ -20,12 +20,11 @@ struct LociateApp: App {
     @State private var notificationService = AppServices.shared.notificationService
     @State private var locationService = AppServices.shared.locationService
     @State private var biometricService = BiometricLockService()
-    @State private var networkMonitor = NetworkMonitor()
-    // US-176: AuthService is required by SignInView / ReAuthView. Previously it
-    // was never injected, which meant the (stubbed) Sign In link would have
-    // crashed at runtime.
-    @State private var authService = AuthService()
-    @State private var subscriptionService = SubscriptionService()
+    @State private var networkMonitor = AppServices.shared.networkMonitor
+    @State private var authService = AppServices.shared.authService
+    @State private var subscriptionService = AppServices.shared.subscriptionService
+    @State private var householdViewModel = AppServices.shared.householdViewModel
+    @State private var syncManager = AppServices.shared.syncManager
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -65,6 +64,8 @@ struct LociateApp: App {
                         onRetry: { store = Self.openStore() },
                         onStartOver: {
                             try ModelContainerConfiguration.setStoreAside()
+                            // The new store is empty, so sync has to fetch everything again.
+                            SyncStateStore().reset()
                             store = Self.openStore()
                         }
                     )
@@ -91,9 +92,6 @@ struct LociateApp: App {
             .onChange(of: scenePhase) { _, newPhase in
                 scenePhaseDidChange(to: newPhase)
             }
-            .onChange(of: authService.accountState, initial: true) { _, account in
-                accountDidChange(to: account)
-            }
         }
     }
 
@@ -106,28 +104,12 @@ struct LociateApp: App {
             .environment(networkMonitor)
             .environment(authService)
             .environment(subscriptionService)
+            .environment(householdViewModel)
+            .environment(syncManager)
             .onOpenURL { url in
                 navigationRouter.handleURL(url)
             }
-            .onAppear {
-                // The audit log first: the profile sync can log to it.
-                SecurityAuditLogger.shared.attach(modelContext: container.mainContext)
-                authService.attach(modelContext: container.mainContext)
-            }
             .modelContainer(container)
-    }
-
-    /// Purchases, analytics and crash reports all follow the signed-in account.
-    private func accountDidChange(to account: AuthService.AccountState) {
-        subscriptionService.setAccount(account)
-        switch account {
-        case .unknown:
-            break
-        case .signedOut:
-            AnalyticsService.shared.clearUser()
-        case .signedIn(let authId):
-            AnalyticsService.shared.setUser(id: authId.uuidString)
-        }
     }
 
     private func scenePhaseDidChange(to newPhase: ScenePhase) {
@@ -137,7 +119,11 @@ struct LociateApp: App {
             // The phone is unlocked now, so items from older versions can move.
             KeychainService.migrateBackgroundItemsIfNeeded()
             subscriptionService.syncIdentity()
-            Task { await authService.handleForeground() }
+            Task {
+                // First, because it signs out after too long away.
+                await authService.handleForeground()
+                syncManager.syncOnForeground()
+            }
             Task {
                 await notificationService.checkAuthorizationStatus()
                 // US-195: register once permission exists, and flush any
@@ -151,6 +137,7 @@ struct LociateApp: App {
             biometricService.recordBackgroundTransition()
             // US-178: Purge any plaintext decrypted audio left in /tmp.
             AudioEncryptionService.cleanupTempFiles()
+            syncManager.appDidEnterBackground()
         default:
             break
         }
@@ -186,13 +173,12 @@ struct ContentView: View {
     // Needed by the deferred launch task, which calls start() once RevenueCat is
     // configured. LociateApp owns the instance and injects it above.
     @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(HouseholdViewModel.self) private var householdViewModel
     @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil }) private var loci: [Locus]
-    @Query private var householdMembers: [HouseholdMember]
 
     @State private var selectedTab: AppTab = .map
     @State private var mapViewModel: HomeMapViewModel?
     @State private var settingsViewModel = SettingsViewModel()
-    @State private var householdViewModel = HouseholdViewModel()
     @State private var audioCacheManager = AudioCacheManager()
     @State private var onboardingViewModel = OnboardingViewModel()
 
@@ -313,7 +299,7 @@ struct ContentView: View {
     }
 
     private var hasHousehold: Bool {
-        !householdMembers.isEmpty
+        householdViewModel.hasHousehold
     }
 
     private var lociCountsByCategory: [LocusCategory: Int] {

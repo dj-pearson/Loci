@@ -86,9 +86,19 @@ final class Locus {
         serverUpdatedAt != nil || remoteAudioPath != nil || syncStatus != .pending
     }
 
+    /// Whether the user wrote this note. Notes other people share are read-only.
+    ///
+    /// - Parameter userId: The user's `public.users.id`.
+    func isWritten(by userId: UUID?) -> Bool {
+        ownerUserId == nil || ownerUserId == userId
+    }
+
     /// Records a local change. Every edit goes through `LocusRepository`, which calls this.
+    ///
+    /// Always later than the version it changes, even when this device's clock runs slow.
+    /// The server drops edits that look older than what it has.
     func markChangedLocally(at date: Date = Date()) {
-        updatedAt = date
+        updatedAt = max(date, updatedAt.addingTimeInterval(0.001))
         needsSync = true
         if syncStatus == .synced {
             syncStatus = .modified

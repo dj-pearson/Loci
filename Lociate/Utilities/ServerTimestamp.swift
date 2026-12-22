@@ -23,4 +23,12 @@ enum ServerTimestamp {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.string(from: date)
     }
+
+    /// For `client_updated_at`. Never earlier than `date`, which the server would take for
+    /// an edit older than the one it has.
+    static func string(roundingUp date: Date) -> String {
+        let milliseconds = (date.timeIntervalSince1970 * 1000).rounded(.up)
+        // The extra tenth keeps the formatter from cutting x.1229999 down to x.122.
+        return string(from: Date(timeIntervalSince1970: (milliseconds + 0.1) / 1000))
+    }
 }

@@ -97,7 +97,7 @@ final class HomeMapViewModel {
             !locus.isArchived
                 && locus.deletedAt == nil
                 && selectedCategories.contains(locus.category)
-                && (showFamilyLoci || !locus.isShared || locus.createdByName == nil)
+                && (showFamilyLoci || locus.isMine)
         }
     }
 

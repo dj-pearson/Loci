@@ -4,9 +4,9 @@ import SwiftUI
 struct RecordingView: View {
     @Bindable var viewModel: RecordViewModel
     let geocodingService: ReverseGeocodingService
-    var householdName: String?
-    var householdId: UUID?
-    var createdByName: String?
+    /// Set when the user can share the note, with whom.
+    var household: Household?
+    var author: UserProfile?
     /// Set when picking up a recording that an earlier launch left behind.
     var recoveredDraft: RecordingDraft?
     var onDismiss: (() -> Void)?
@@ -127,7 +127,7 @@ struct RecordingView: View {
             // from an earlier launch.
             locationName: recoveredDraft == nil ? locationName : String(localized: "Where you recorded it"),
             detectedCategory: AICategoryService.categorize(transcription: result.transcription),
-            householdName: householdName,
+            householdName: household?.name,
             mapStart: viewModel.expectedCoordinate,
             isLocationAuthorized: viewModel.isLocationAuthorized,
             notice: viewModel.stopNotice,
@@ -139,9 +139,7 @@ struct RecordingView: View {
                         transcription: result.transcription,
                         coordinate: coordinate,
                         category: category,
-                        isShared: shared,
-                        householdId: shared ? householdId : nil,
-                        createdByName: shared ? createdByName : nil
+                        sharing: .init(isShared: shared, household: household, author: author) ?? .off
                     )
                 }
             },

@@ -7,9 +7,21 @@ import WidgetKit
 final class SubscriptionService: NSObject, PurchasesDelegate {
     // MARK: - Published State
 
-    private(set) var currentTier: SubscriptionTier = .free
+    /// Starts as it was last time: RevenueCat is not asked on background launches, and
+    /// may not answer without a connection.
+    private(set) var currentTier: SubscriptionTier {
+        didSet {
+            guard currentTier != oldValue else { return }
+            defaults.set(currentTier.rawValue, forKey: Self.lastTierKey)
+            tierDidChange()
+        }
+    }
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+
+    private static let lastTierKey = "loci_last_known_tier"
+    private let defaults: UserDefaults
+    @ObservationIgnored var tierDidChange: () -> Void = {}
 
     /// Who purchases belong to. Remembered until `start()`, because the session is
     /// usually restored before RevenueCat has been configured.
@@ -30,7 +42,9 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     /// abort: the test host launches the app.
     ///
     /// Call `start()` once RevenueCat has been configured.
-    override init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        currentTier = defaults.string(forKey: Self.lastTierKey).flatMap(SubscriptionTier.init(rawValue:)) ?? .free
         super.init()
     }
 
@@ -157,6 +171,12 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         }
     }
 
+    /// Account deletion. A subscription outlives it and comes back with "Restore".
+    func forgetTier() {
+        currentTier = .free
+        updateWidget()
+    }
+
     // MARK: - PurchasesDelegate
 
     nonisolated func purchases(_ purchases: Purchases, receivedUpdated customerInfo: CustomerInfo) {
@@ -176,6 +196,10 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
             currentTier = .free
         }
 
+        updateWidget()
+    }
+
+    private func updateWidget() {
         // Persist premium status to App Group for widget access
         let defaults = UserDefaults(suiteName: "group.app.lociate.ios")
         defaults?.set(currentTier != .free, forKey: "widget_is_premium")

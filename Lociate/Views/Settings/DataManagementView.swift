@@ -147,7 +147,7 @@ struct DataManagementView: View {
 
     private func deleteAllArchived() {
         do {
-            try LocusRepository(modelContext: modelContext).delete(archivedLoci)
+            try LocusRepository(modelContext: modelContext).delete(archivedLoci.filter(\.isMine))
         } catch {
             showSaveFailure = true
         }

@@ -5,7 +5,6 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>app.lociate.ios.sync</string>
-		<string>app.lociate.ios.geofence-refresh</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

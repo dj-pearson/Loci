@@ -1,12 +1,12 @@
-import SwiftData
 import SwiftUI
 
 struct JoinHouseholdView: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthService.self) private var authService
 
     @Bindable var viewModel: HouseholdViewModel
 
+    @State private var showSignIn = false
     @State private var inviteCode = ""
     @State private var hasJoined = false
 
@@ -47,9 +47,15 @@ struct JoinHouseholdView: View {
                 ),
                 presenting: viewModel.errorMessage
             ) { _ in
-                Button(String(localized: "OK")) {}
+                if !authService.isAuthenticated {
+                    Button(String(localized: "Sign In")) { showSignIn = true }
+                }
+                Button(String(localized: "OK"), role: .cancel) {}
             } message: { message in
                 Text(message)
+            }
+            .sheet(isPresented: $showSignIn) {
+                SignInView()
             }
         }
     }
@@ -58,6 +64,13 @@ struct JoinHouseholdView: View {
 
     private var codeEntryView: some View {
         Form {
+            if !authService.isAuthenticated {
+                Section {
+                    Text(String(localized: "You need an account to join a family."))
+                    Button(String(localized: "Sign In")) { showSignIn = true }
+                }
+            }
+
             Section {
                 TextField(String(localized: "Invite Code"), text: $inviteCode)
                     .font(.system(size: 24, weight: .bold, design: .monospaced))
@@ -98,7 +111,7 @@ struct JoinHouseholdView: View {
                         Spacer()
                     }
                 }
-                .disabled(inviteCode.count != AppConstants.inviteCodeLength || viewModel.isLoading)
+                .disabled(inviteCode.count != AppConstants.inviteCodeLength || viewModel.isLoading || !authService.isAuthenticated)
             }
         }
     }
@@ -140,7 +153,7 @@ struct JoinHouseholdView: View {
 
         Task {
             do {
-                try await viewModel.joinHousehold(code: code, modelContext: modelContext)
+                try await viewModel.joinHousehold(code: code)
                 await MainActor.run {
                     hasJoined = true
                     let generator = UINotificationFeedbackGenerator()

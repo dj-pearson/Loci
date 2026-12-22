@@ -140,6 +140,13 @@ final class GeofenceManager {
         await refreshTask?.value
     }
 
+    /// Account deletion. Takes down every region and forgets where the phone was.
+    func forgetEverything() async {
+        await refresh()
+        lastPlace = nil
+        defaults.removeObject(forKey: Self.lastPlaceKey)
+    }
+
     private func applyPlan() async {
         guard let targets = lociProvider?() else { return }
         let place = placeProvider?()

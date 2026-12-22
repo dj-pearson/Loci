@@ -25,7 +25,12 @@ final class AuthService {
         case signedIn(UUID)
     }
 
-    private(set) var accountState: AccountState = .unknown
+    private(set) var accountState: AccountState = .unknown {
+        didSet {
+            guard accountState != oldValue else { return }
+            accountDidChange(accountState)
+        }
+    }
     private(set) var currentUser: UserProfile?
     private(set) var currentIdentity: AuthIdentity?
     private(set) var isLoading = false
@@ -49,7 +54,13 @@ final class AuthService {
     /// US-149: Security audit logger for authentication events.
     private let auditLogger: SecurityAuditLogger
 
+    /// Told about every change of account, including on launches without a screen.
+    @ObservationIgnored var accountDidChange: (AccountState) -> Void = { _ in }
+    /// Removes the data of a deleted account from this phone. Gets its auth uid.
+    @ObservationIgnored var wipeLocalData: (UUID) async -> Void = { _ in }
+
     private let backend: any AuthBackend
+    private let profiles: ProfileService
     private let pushTokens: any PushTokenSyncing
 
     /// Where the local profile lives. Set once at launch by `attach(modelContext:)`.
@@ -64,12 +75,14 @@ final class AuthService {
     init(
         backend: (any AuthBackend)? = nil,
         pushTokens: (any PushTokenSyncing)? = nil,
+        profiles: ProfileService? = nil,
         sessionManager: SessionManager? = nil,
         loginAttemptTracker: LoginAttemptTracker? = nil,
         auditLogger: SecurityAuditLogger? = nil
     ) {
         self.backend = backend ?? SupabaseAuthBackend()
         self.pushTokens = pushTokens ?? PushRegistrationService.shared
+        self.profiles = profiles ?? .shared
         self.sessionManager = sessionManager ?? SessionManager()
         self.loginAttemptTracker = loginAttemptTracker ?? LoginAttemptTracker()
         self.auditLogger = auditLogger ?? .shared
@@ -226,12 +239,12 @@ final class AuthService {
             let identity = try await backend.signInWithApple(idToken: tokenString, nonce: rawNonce)
             sessionManager.recordActivity()
             auditLogger.log(event: .signInSuccess, email: identity.email)
-            adopt(
-                identity,
-                chosenName: credential.fullName.flatMap {
-                    PersonNameComponentsFormatter.localizedString(from: $0, style: .default)
-                }
-            )
+            // Apple gives the name once, the first time someone signs in.
+            let name = credential.fullName.map {
+                PersonNameComponentsFormatter.localizedString(from: $0, style: .default)
+            } ?? ""
+            adopt(identity, chosenName: name)
+            await profiles.setDisplayName(name, authId: identity.id)
         } catch {
             auditLogger.log(event: .signInFailure, email: credential.email)
             errorMessage = mapAuthError(error)
@@ -338,31 +351,65 @@ final class AuthService {
         try await endSession(notice: nil)
     }
 
-    func deleteAccount(modelContext: ModelContext) async throws {
-        let email = supabaseEmail
+    /// Deletes the account on the server, then everything of the user's on this phone.
+    ///
+    /// If the server does not confirm, nothing here changes. Safe to repeat.
+    ///
+    /// - Parameter appleAuthorizationCode: See `reauthenticate(credential:rawNonce:)`.
+    /// - Throws: `AccountDeletionError`.
+    func deleteAccount(appleAuthorizationCode: String? = nil) async throws {
+        guard case .signedIn(let authId) = accountState else { throw AccountDeletionError.sessionEnded }
 
-        // Call server-side deletion RPC
-        try await backend.deleteAccount()
-
-        // US-149: Audit log account deletion
-        auditLogger.log(event: .accountDeleted, email: email)
+        do {
+            try await backend.deleteAccount(appleAuthorizationCode: appleAuthorizationCode)
+        } catch {
+            let problem = AccountDeletionError(error)
+            if problem == .sessionEnded {
+                // Signs out if that is true, so the user can sign in again.
+                await restoreSession()
+            }
+            throw problem
+        }
 
         // US-195: the users row (and its apns_token) is already gone, so only the
         // local token state needs dropping.
         pushTokens.handleAccountDeleted()
 
-        // Signing out clears `currentUser`, so keep hold of the profile to delete.
-        let profile = currentUser
         isEndingSession = true
         defer { isEndingSession = false }
         // The account no longer exists; there is nothing left to revoke elsewhere.
         try? await backend.signOut(onlyThisDevice: true)
+        // Before the wipe, because screens show the profile it deletes.
         finishSignOut(notice: nil)
+        await wipeLocalData(authId)
+    }
 
-        if let profile {
-            modelContext.delete(profile)
-            try modelContext.save()
+    // MARK: - Signing in again
+
+    var canReauthenticateWithApple: Bool {
+        currentIdentity?.appleUserId != nil
+    }
+
+    var canReauthenticateWithPassword: Bool {
+        currentIdentity?.hasPassword == true && currentIdentity?.email != nil
+    }
+
+    /// Signs the current user in again. The server requires it before deleting an account.
+    func reauthenticate(password: String) async throws {
+        guard let email = supabaseEmail else { throw AuthError.invalidCredential }
+        try await signIn(email: email, password: password)
+    }
+
+    /// - Returns: Apple's authorization code, valid for a few minutes.
+    func reauthenticate(credential: ASAuthorizationAppleIDCredential, rawNonce: String?) async throws -> String? {
+        // Checked first: signing in with another Apple ID would switch accounts, and the
+        // deletion that follows would then hit the wrong one.
+        guard credential.user == currentIdentity?.appleUserId else {
+            errorMessage = AuthError.differentAccount.localizedDescription
+            throw AuthError.differentAccount
         }
+        try await signInWithApple(credential: credential, rawNonce: rawNonce)
+        return credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
     }
 
     private func endSession(notice: String?) async throws {
@@ -447,6 +494,20 @@ final class AuthService {
         }
     }
 
+    /// Changes the name family members see, here now and on the server when it can be reached.
+    func setDisplayName(_ name: String) async throws {
+        let name = InputSanitizer.sanitizeDisplayName(name)
+        guard !name.isEmpty, let currentUser, let authId = currentIdentity?.id else { return }
+        currentUser.displayName = name
+        do {
+            try modelContext?.save()
+        } catch {
+            modelContext?.rollback()
+            throw error
+        }
+        await profiles.setDisplayName(name, authId: authId)
+    }
+
     // MARK: - Helpers
 
     /// Surfaces a client-side validation failure through the same channel as server
@@ -487,6 +548,7 @@ enum AuthError: LocalizedError {
     case passwordTooWeak
     case passwordsDoNotMatch
     case rateLimited
+    case differentAccount
 
     var errorDescription: String? {
         switch self {
@@ -502,6 +564,8 @@ enum AuthError: LocalizedError {
             String(localized: "Passwords do not match.")
         case .rateLimited:
             String(localized: "Too many attempts. Please wait before trying again.")
+        case .differentAccount:
+            String(localized: "That Apple Account belongs to someone else. Use the one you signed up with.")
         }
     }
 }

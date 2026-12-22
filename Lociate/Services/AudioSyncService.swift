@@ -1,112 +1,121 @@
 import Foundation
 import os.log
-import Supabase
 
 /// Moves recordings to and from storage. Files are encrypted on this device and plain on
 /// the server, where access is controlled by the bucket's policies.
+///
+/// Like `SyncService`, it throws when the server cannot be reached and keeps going when a
+/// single recording is refused.
 @MainActor
-@Observable
 final class AudioSyncService {
-    private(set) var isUploading = false
-    private(set) var isDownloading = false
-
-    private let store: SyncStoreProvider
-    private let supabase = SupabaseClientProvider.shared
-    private let bucket = "loci-audio"
+    private let store: SyncStore
+    private let remote: any SyncRemote
+    private let states: SyncStateStore
+    private let documentsDirectory: URL
     private let logger = Logger(subsystem: "app.lociate.ios", category: "AudioSync")
 
-    init(store: SyncStoreProvider) {
+    /// The first thing that went wrong with a single recording since `beginPass()`.
+    private(set) var problem: SyncProblem?
+
+    init(
+        store: SyncStore,
+        remote: (any SyncRemote)? = nil,
+        defaults: UserDefaults = .standard,
+        documentsDirectory: URL = .documentsDirectory
+    ) {
         self.store = store
+        self.remote = remote ?? SupabaseSyncRemote()
+        states = SyncStateStore(defaults: defaults)
+        self.documentsDirectory = documentsDirectory
     }
 
     /// `<users.id>/<locus id>.m4a`, both lowercase. Android builds the same string.
-    static func remotePath(userId: UUID, locusId: UUID) -> String {
+    nonisolated static func remotePath(userId: UUID, locusId: UUID) -> String {
         "\(userId.uuidString.lowercased())/\(locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
+    }
+
+    func beginPass() {
+        problem = nil
     }
 
     // MARK: - Upload
 
     /// Uploads the user's own recordings that the server does not have yet.
-    func uploadPendingAudio() async {
-        guard let userId = await CurrentUserLookup.userId(using: supabase) else { return }
-        let store = await store.store()
+    func uploadPendingAudio(userId: UUID, scope: SyncScope) async throws {
 
-        isUploading = true
-        defer { isUploading = false }
+        for audio in try await store.audioToUpload(currentUserId: userId, scope: scope) {
+            try Task.checkCancellation()
+            guard let url = LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory),
+                  FileManager.default.fileExists(atPath: url.path) else { continue }
 
-        do {
-            for audio in try await store.audioToUpload(currentUserId: userId) {
-                try Task.checkCancellation()
-                guard let url = LocusRepository.audioURL(for: audio.fileName),
-                      FileManager.default.fileExists(atPath: url.path) else { continue }
-
-                let remotePath = Self.remotePath(userId: userId, locusId: audio.locusId)
-                do {
-                    let data = try await Self.readPlainAudio(at: url)
-                    let files = supabase.storage.from(bucket)
-                    try await RetryHelper.withRetry(shouldRetry: RetryHelper.isTransientError) {
-                        _ = try await files.upload(
-                            path: remotePath,
-                            file: data,
-                            options: .init(contentType: "audio/mp4", upsert: true)
-                        )
-                    }
-                    try await store.didUploadAudio(
-                        for: audio.locusId,
-                        fileName: audio.fileName,
-                        remotePath: remotePath
-                    )
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    // No remote path was recorded, so the next pass retries it.
-                    logger.error("Audio upload failed: \(error.localizedDescription, privacy: .public)")
-                }
+            let remotePath = Self.remotePath(userId: userId, locusId: audio.locusId)
+            let data: Data
+            do {
+                data = try await Self.readPlainAudio(at: url)
+            } catch {
+                // Locked phone or a damaged file. Neither should hold up the rest.
+                logger.error("Recording could not be read: \(error.localizedDescription, privacy: .public)")
+                problem = problem ?? .server
+                continue
             }
-        } catch {
-            logger.error("Audio upload pass stopped: \(error.localizedDescription, privacy: .public)")
+            do {
+                try await remote.uploadAudio(data, to: remotePath)
+            } catch let rejection as SyncRejection {
+                // No remote path was recorded, so the next pass retries it.
+                logger.error("Audio upload refused: \(rejection.code ?? "none", privacy: .public)")
+                problem = problem ?? .server
+                continue
+            }
+            try await store.didUploadAudio(for: audio.locusId, fileName: audio.fileName, remotePath: remotePath)
         }
     }
 
     // MARK: - Download
 
-    /// Downloads recordings that exist remotely but not locally.
-    func downloadMissingAudio() async {
-        guard await CurrentUserLookup.userId(using: supabase) != nil else { return }
-        let store = await store.store()
+    /// Downloads recordings that exist remotely but not locally, or that were replaced.
+    func downloadMissingAudio(userId: UUID) async throws {
+        let staleAudio = states.load(userId: userId).staleAudio
+        var downloadedCount = 0
+        defer {
+            if downloadedCount > 0 {
+                NotificationCenter.default.post(
+                    name: .lociDidChange, object: nil, userInfo: [Notification.isFromSyncKey: true]
+                )
+            }
+        }
 
-        isDownloading = true
-        defer { isDownloading = false }
+        for audio in try await store.remoteAudio() {
+            try Task.checkCancellation()
+            guard let remotePath = audio.remotePath else { continue }
+            if !staleAudio.contains(audio.locusId),
+               let url = LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory),
+               FileManager.default.fileExists(atPath: url.path) { continue }
 
-        do {
-            for audio in try await store.remoteAudio() {
-                try Task.checkCancellation()
-                if let url = LocusRepository.audioURL(for: audio.fileName),
-                   FileManager.default.fileExists(atPath: url.path) { continue }
-                guard let remotePath = audio.remotePath else { continue }
+            let fileName = "\(audio.locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
+            let destination = documentsDirectory.appendingPathComponent(fileName)
+            do {
+                let data = try await remote.downloadAudio(from: remotePath)
+                try await Self.writeEncryptedAudio(data, to: destination)
+            } catch let rejection as SyncRejection {
+                // The next pass tries again. Often the author's upload is still under way.
+                logger.error("Audio download refused: \(rejection.code ?? "none", privacy: .public)")
+                continue
+            }
 
-                let fileName = "\(audio.locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
-                let destination = URL.documentsDirectory.appendingPathComponent(fileName)
-                do {
-                    let data = try await supabase.storage.from(bucket).download(path: remotePath)
-                    try await Self.writeEncryptedAudio(data, to: destination)
-                    let isWanted = try await store.didDownloadAudio(
-                        for: audio.locusId,
-                        remotePath: remotePath,
-                        fileName: fileName
-                    )
-                    if !isWanted {
-                        try? FileManager.default.removeItem(at: destination)
-                    }
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    // The next pass tries again.
-                    logger.error("Audio download failed: \(error.localizedDescription, privacy: .public)")
+            switch try await store.didDownloadAudio(
+                for: audio.locusId, remotePath: remotePath, fileName: fileName
+            ) {
+            case .unwanted:
+                try? FileManager.default.removeItem(at: destination)
+            case .saved(let oldName):
+                downloadedCount += 1
+                if let old = oldName.flatMap({ LocusRepository.audioURL(for: $0, in: documentsDirectory) }) {
+                    try? FileManager.default.removeItem(at: old)
                 }
             }
-        } catch {
-            logger.error("Audio download pass stopped: \(error.localizedDescription, privacy: .public)")
+            var state = states.load(userId: userId)
+            state.staleAudio.remove(audio.locusId)
+            states.save(state)
         }
     }
 
