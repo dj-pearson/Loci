@@ -6,6 +6,7 @@ import UserNotifications
 protocol AlertCenter: AnyObject {
     func add(_ request: UNNotificationRequest)
     func removePending(identifiers: [String])
+    func removeDelivered()
     /// Waiting and delivered ones.
     func removeAll()
 }
@@ -23,6 +24,10 @@ private final class SystemAlertCenter: AlertCenter {
 
     func removePending(identifiers: [String]) {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func removeDelivered() {
+        center.removeAllDeliveredNotifications()
     }
 
     func removeAll() {
@@ -239,10 +244,17 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         return content
     }
 
-    /// Account deletion: alerts quote the notes that were just deleted.
-    func forgetEverything() {
-        history.setDeferred(nil)
-        alertCenter.removeAll()
+    /// Account deletion: alerts quote the notes that were just deleted. One that waits for
+    /// quiet hours to end stays if it is about a note that does.
+    func forgetDeletedNotes() {
+        guard history.deferred(now: now()) != nil else {
+            history.setDeferred(nil)
+            alertCenter.removeAll()
+            return
+        }
+        alertCenter.removeDelivered()
+        // Drops the deleted notes, and the whole alert if none are left.
+        refreshDeferredAlerts()
     }
 
     private func summaryContent(for alerts: [LocusAlert]) -> UNMutableNotificationContent {

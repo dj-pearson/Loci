@@ -151,6 +151,22 @@ struct SyncStateStore: Sendable {
         defaults.value.set(data, forKey: Self.key)
     }
 
+    /// Account deletion.
+    ///
+    /// - Parameter keepsOthers: Another account's notes stay on this phone. What sync still
+    ///   has to do for them stays too, such as removing recordings of deleted notes. The
+    ///   notes its household shared are gone, so those have to be downloaded again.
+    func forget(userId: UUID?, keepsOthers: Bool) {
+        guard keepsOthers, let data = defaults.value.data(forKey: Self.key),
+              var state = try? JSONDecoder().decode(SyncState.self, from: data),
+              state.userId != userId else {
+            reset()
+            return
+        }
+        state.sharedCursors = [:]
+        save(state)
+    }
+
     /// Makes the next pass download everything again.
     func reset() {
         defaults.value.removeObject(forKey: Self.key)

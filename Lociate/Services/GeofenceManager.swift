@@ -140,8 +140,9 @@ final class GeofenceManager {
         await refreshTask?.value
     }
 
-    /// Account deletion. Takes down every region and forgets where the phone was.
-    func forgetEverything() async {
+    /// Account deletion. Takes down the regions of notes that are gone and forgets where the
+    /// phone was.
+    func forgetDeletedNotes() async {
         await refresh()
         lastPlace = nil
         defaults.removeObject(forKey: Self.lastPlaceKey)

@@ -283,8 +283,7 @@ actor SyncStore {
             } else if locus.isFromHousehold {
                 // Other people's notes are read-only, so unsent changes or an unsent
                 // recording come from the author, who has used this phone too. Keep those.
-                let hasUnsentAudio = locus.remoteAudioPath == nil && !locus.audioFileURL.isEmpty
-                guard !locus.needsSync, !hasUnsentAudio else { continue }
+                guard !locus.hasUnsentWork else { continue }
                 remove(locus, into: &result)
             }
         }

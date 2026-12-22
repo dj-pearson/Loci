@@ -56,13 +56,14 @@ final class AuthService {
 
     /// Told about every change of account, including on launches without a screen.
     @ObservationIgnored var accountDidChange: (AccountState) -> Void = { _ in }
-    /// Removes the data of a deleted account from this phone. Gets its auth uid.
-    @ObservationIgnored var wipeLocalData: (UUID) async -> Void = { _ in }
+    /// Removes the data of a deleted account from this phone.
+    @ObservationIgnored var wipeLocalData: (DeletedAccount) async -> Void = { _ in }
 
     private let backend: any AuthBackend
     private let profiles: ProfileService
     private let pushTokens: any PushTokenSyncing
     private let accountLink: AccountLink
+    private let deletedAccounts: DeletedAccountStore
 
     /// Where the local profile lives. Set once at launch by `attach(modelContext:)`.
     @ObservationIgnored private var modelContext: ModelContext?
@@ -80,7 +81,8 @@ final class AuthService {
         sessionManager: SessionManager? = nil,
         loginAttemptTracker: LoginAttemptTracker? = nil,
         auditLogger: SecurityAuditLogger? = nil,
-        accountLink: AccountLink = AccountLink()
+        accountLink: AccountLink = AccountLink(),
+        deletedAccounts: DeletedAccountStore = DeletedAccountStore()
     ) {
         self.backend = backend ?? SupabaseAuthBackend()
         self.pushTokens = pushTokens ?? PushRegistrationService.shared
@@ -89,6 +91,7 @@ final class AuthService {
         self.loginAttemptTracker = loginAttemptTracker ?? LoginAttemptTracker()
         self.auditLogger = auditLogger ?? .shared
         self.accountLink = accountLink
+        self.deletedAccounts = deletedAccounts
         observeAuthState()
     }
 
@@ -461,13 +464,23 @@ final class AuthService {
     }
 
     /// Deletes the account on the server, then everything of the user's on this phone.
+    /// Notes that another account recorded here stay.
     ///
-    /// If the server does not confirm, nothing here changes. Safe to repeat.
+    /// If the server does not confirm, nothing here changes. Safe to repeat. Once it has,
+    /// the account is on a list, so a removal that is cut short is finished later.
     ///
     /// - Parameter appleAuthorizationCode: See `reauthenticate(credential:rawNonce:)`.
     /// - Throws: `AccountDeletionError`.
     func deleteAccount(appleAuthorizationCode: String? = nil) async throws {
         guard case .signedIn(let authId) = accountState else { throw AccountDeletionError.sessionEnded }
+
+        // Afterwards the server no longer knows it.
+        if profiles.knownUserId(for: authId) == nil {
+            _ = try? await profiles.userId(for: authId)
+            guard accountState == .signedIn(authId) else { throw AccountDeletionError.sessionEnded }
+        }
+        let userId = localUserId
+        let emailDigest = supabaseEmail.map(SecurityAuditLogger.digest(ofEmail:))
 
         do {
             try await backend.deleteAccount(appleAuthorizationCode: appleAuthorizationCode)
@@ -480,6 +493,10 @@ final class AuthService {
             throw problem
         }
 
+        let account = DeletedAccount(authId: authId, userId: userId, emailDigest: emailDigest, date: Date())
+        // Before anything else, because the app can be closed at any point from here on.
+        deletedAccounts.add(account)
+
         // US-195: the users row (and its apns_token) is already gone, so only the
         // local token state needs dropping.
         pushTokens.handleAccountDeleted()
@@ -490,7 +507,7 @@ final class AuthService {
         try? await backend.signOut(onlyThisDevice: true)
         // Before the wipe, because screens show the profile it deletes.
         finishSignOut(notice: nil)
-        await wipeLocalData(authId)
+        await wipeLocalData(account)
     }
 
     // MARK: - Signing in again
@@ -564,6 +581,23 @@ final class AuthService {
     /// The current authenticated user's email (for re-auth flows, US-145).
     var supabaseEmail: String? {
         currentIdentity?.email ?? backend.cachedIdentity?.email
+    }
+
+    var signedInAccountId: UUID? {
+        if case .signedIn(let authId) = accountState { return authId }
+        return nil
+    }
+
+    /// The account whose session is stored, whether or not it has been restored yet.
+    var storedAccountId: UUID? {
+        backend.cachedIdentity?.id
+    }
+
+    /// The signed-in user's `public.users.id`, as far as this phone knows it.
+    var localUserId: UUID? {
+        guard let authId = signedInAccountId else { return nil }
+        // The profile takes over the server's id the first time it is loaded.
+        return profiles.knownUserId(for: authId) ?? currentUser?.id
     }
 
     // MARK: - Local Profile

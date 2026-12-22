@@ -432,14 +432,14 @@ final class BackgroundSyncManager {
 
     // MARK: - Account deletion
 
-    /// Stops syncing and forgets everything sync remembers.
+    /// Stops syncing and forgets how it went. `LocalDataWiper` clears what sync remembers
+    /// about the notes, because some of that can belong to another account.
     func forgetEverything() async {
         localChangeTask?.cancel()
         localChangeTask = nil
         needsAccountRefresh = false
         passTask?.cancel()
         _ = await passTask?.value
-        SyncStateStore(defaults: defaults).reset()
         defaults.removeObject(forKey: Keys.lastSync)
         lastSyncDate = nil
         setProblem(nil)

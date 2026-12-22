@@ -1348,6 +1348,9 @@
     "This permanently deletes your account, voice notes, recordings and household, here and on our server. It can't be undone. It doesn't cancel a subscription; do that in your App Store settings.": {
       "extractionState": "manual"
     },
+    "This permanently deletes your account, voice notes, recordings and household, here and on our server. Notes that another account recorded on this iPhone stay here. It can't be undone. It doesn't cancel a subscription; do that in your App Store settings.": {
+      "extractionState": "manual"
+    },
     "This recording can't be played right now. Try again in a moment.": {
       "extractionState": "manual"
     },

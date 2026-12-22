@@ -42,6 +42,8 @@ final class FakeAlertCenter: AlertCenter {
     private(set) var added: [UNNotificationRequest] = []
     private(set) var pending: [String: UNNotificationRequest] = [:]
 
+    private(set) var deliveredRemovalCount = 0
+
     var immediate: [UNNotificationRequest] { added.filter { $0.trigger == nil } }
 
     func add(_ request: UNNotificationRequest) {
@@ -53,7 +55,12 @@ final class FakeAlertCenter: AlertCenter {
         identifiers.forEach { pending[$0] = nil }
     }
 
+    func removeDelivered() {
+        deliveredRemovalCount += 1
+    }
+
     func removeAll() {
+        removeDelivered()
         pending = [:]
     }
 }

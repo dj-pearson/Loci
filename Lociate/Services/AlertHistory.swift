@@ -31,6 +31,20 @@ struct AlertHistory {
         defaults.set(dates, forKey: Keys.alertedAt)
     }
 
+    /// Forgets every note but these.
+    func forgetAll(except ids: Set<UUID>) {
+        let dates = alertedAt.filter { UUID(uuidString: $0.key).map(ids.contains) ?? false }
+        if dates.isEmpty {
+            defaults.removeObject(forKey: Keys.alertedAt)
+        } else {
+            defaults.set(dates, forKey: Keys.alertedAt)
+        }
+
+        var waiting = deferred(now: .distantPast)
+        waiting?.locusIds.removeAll { !ids.contains($0) }
+        setDeferred(waiting?.locusIds.isEmpty == false ? waiting : nil)
+    }
+
     private var alertedAt: [String: Date] {
         defaults.dictionary(forKey: Keys.alertedAt) as? [String: Date] ?? [:]
     }

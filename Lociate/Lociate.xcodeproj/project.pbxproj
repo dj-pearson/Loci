@@ -108,6 +108,7 @@
 		A7049BA93886941DF3D28BE5 /* CertificatePinningDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C277C682EC112A5097FA503F /* CertificatePinningDelegate.swift */; };
 		B0D343E0BAD276020E0E8111 /* CrashReportingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E49108439836A97E137747FB /* CrashReportingService.swift */; };
 		542AE010AD72B51B29BDE1E7 /* DataExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 795D3DEDC014F215CF52D61A /* DataExportService.swift */; };
+		22FAF2180E1BBA1CACA9BB34 /* DeletedAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06D4C124B5BF5038FCFE2F39 /* DeletedAccount.swift */; };
 		7E3E425B40F98DBBA6713833 /* GeofenceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2B2B89875B7A56B4A923902 /* GeofenceManager.swift */; };
 		BB2758CD1454381E6C86AA51 /* GeofencePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9B39ED7AE2AD4F42294D214 /* GeofencePlan.swift */; };
 		627AF2D8F49BACE22926F24B /* HouseholdBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 355C561E638FEB4B9067BC43 /* HouseholdBackend.swift */; };
@@ -203,6 +204,7 @@
 		7D0DF1EBF78C6182E9B083CC /* Colors.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 95BA94582FB1BD774EA5B8F1 /* Colors.xcassets */; };
 		183C1E285637C02CF94B7BE2 /* Overpass-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 054B117F54CA849B926176EB /* Overpass-Bold.ttf */; };
 		ECB1B30147B16A56C29043CD /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 887F64B44CF303979CFCD66B /* Localizable.xcstrings */; };
+		09450C4E9CA24C63C66A1F8E /* AccountDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BC177F4D58F75F9E8E290C6 /* AccountDeletionTests.swift */; };
 		195713414A6F94462709C6D1 /* AlertDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8C772964E73D0C75F7510C /* AlertDeliveryTests.swift */; };
 		0DF53F47AACA4B83CBE26BC7 /* AudioEncryptionServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10503FED2CA2BE4A29A5896 /* AudioEncryptionServiceTests.swift */; };
 		8432F0FE1AFBADF615581C9C /* AuthServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BA74C32675EDB4C24920AAB /* AuthServiceTests.swift */; };
@@ -329,6 +331,7 @@
 		C277C682EC112A5097FA503F /* CertificatePinningDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificatePinningDelegate.swift; sourceTree = "<group>"; };
 		E49108439836A97E137747FB /* CrashReportingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportingService.swift; sourceTree = "<group>"; };
 		795D3DEDC014F215CF52D61A /* DataExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataExportService.swift; sourceTree = "<group>"; };
+		06D4C124B5BF5038FCFE2F39 /* DeletedAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeletedAccount.swift; sourceTree = "<group>"; };
 		D2B2B89875B7A56B4A923902 /* GeofenceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeofenceManager.swift; sourceTree = "<group>"; };
 		A9B39ED7AE2AD4F42294D214 /* GeofencePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeofencePlan.swift; sourceTree = "<group>"; };
 		355C561E638FEB4B9067BC43 /* HouseholdBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdBackend.swift; sourceTree = "<group>"; };
@@ -462,6 +465,7 @@
 		02AFF759939BF7653EF93CC2 /* NearbyLociTimelineProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyLociTimelineProvider.swift; sourceTree = "<group>"; };
 		8396E0FAB3C8E414F7A98B0A /* NearbyLociWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyLociWidget.swift; sourceTree = "<group>"; };
 		CF206E76F4391C3094E443A1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		7BC177F4D58F75F9E8E290C6 /* AccountDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionTests.swift; sourceTree = "<group>"; };
 		FB8C772964E73D0C75F7510C /* AlertDeliveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertDeliveryTests.swift; sourceTree = "<group>"; };
 		F10503FED2CA2BE4A29A5896 /* AudioEncryptionServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEncryptionServiceTests.swift; sourceTree = "<group>"; };
 		9BA74C32675EDB4C24920AAB /* AuthServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthServiceTests.swift; sourceTree = "<group>"; };
@@ -572,6 +576,7 @@
 				C277C682EC112A5097FA503F /* CertificatePinningDelegate.swift */,
 				E49108439836A97E137747FB /* CrashReportingService.swift */,
 				795D3DEDC014F215CF52D61A /* DataExportService.swift */,
+				06D4C124B5BF5038FCFE2F39 /* DeletedAccount.swift */,
 				D2B2B89875B7A56B4A923902 /* GeofenceManager.swift */,
 				A9B39ED7AE2AD4F42294D214 /* GeofencePlan.swift */,
 				355C561E638FEB4B9067BC43 /* HouseholdBackend.swift */,
@@ -804,6 +809,7 @@
 		AAD0EC9B88842D238B9446F9 /* LociateTests */ = {
 			isa = PBXGroup;
 			children = (
+				7BC177F4D58F75F9E8E290C6 /* AccountDeletionTests.swift */,
 				FB8C772964E73D0C75F7510C /* AlertDeliveryTests.swift */,
 				F10503FED2CA2BE4A29A5896 /* AudioEncryptionServiceTests.swift */,
 				9BA74C32675EDB4C24920AAB /* AuthServiceTests.swift */,
@@ -1150,6 +1156,7 @@
 				A7049BA93886941DF3D28BE5 /* CertificatePinningDelegate.swift in Sources */,
 				B0D343E0BAD276020E0E8111 /* CrashReportingService.swift in Sources */,
 				542AE010AD72B51B29BDE1E7 /* DataExportService.swift in Sources */,
+				22FAF2180E1BBA1CACA9BB34 /* DeletedAccount.swift in Sources */,
 				7E3E425B40F98DBBA6713833 /* GeofenceManager.swift in Sources */,
 				BB2758CD1454381E6C86AA51 /* GeofencePlan.swift in Sources */,
 				627AF2D8F49BACE22926F24B /* HouseholdBackend.swift in Sources */,
@@ -1238,6 +1245,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				09450C4E9CA24C63C66A1F8E /* AccountDeletionTests.swift in Sources */,
 				195713414A6F94462709C6D1 /* AlertDeliveryTests.swift in Sources */,
 				0DF53F47AACA4B83CBE26BC7 /* AudioEncryptionServiceTests.swift in Sources */,
 				8432F0FE1AFBADF615581C9C /* AuthServiceTests.swift in Sources */,

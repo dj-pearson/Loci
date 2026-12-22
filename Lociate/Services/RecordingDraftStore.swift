@@ -36,6 +36,10 @@ struct RecordingDraftStore {
         write(all.filter { $0.fileName != fileName })
     }
 
+    func removeAll() {
+        write([])
+    }
+
     private func write(_ drafts: [RecordingDraft]) {
         guard !drafts.isEmpty, let data = try? JSONEncoder().encode(drafts) else {
             defaults.removeObject(forKey: Self.key)

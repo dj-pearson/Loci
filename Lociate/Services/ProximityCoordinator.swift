@@ -53,10 +53,10 @@ final class ProximityCoordinator {
         geofences.start()
     }
 
-    /// Account deletion, after the notes are gone.
-    func forgetEverything() async {
-        notifications.forgetEverything()
-        await geofences.forgetEverything()
+    /// Account deletion, after the notes are gone. Notes that stay keep their regions.
+    func forgetDeletedNotes() async {
+        notifications.forgetDeletedNotes()
+        await geofences.forgetDeletedNotes()
     }
 
     // MARK: - Notes

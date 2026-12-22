@@ -93,6 +93,12 @@ final class Locus {
         serverUpdatedAt != nil || remoteAudioPath != nil || syncStatus != .pending
     }
 
+    /// Whether this phone has something of the note that the server does not: a change, a
+    /// deletion or the recording.
+    var hasUnsentWork: Bool {
+        needsSync || (remoteAudioPath == nil && !audioFileURL.isEmpty)
+    }
+
     /// Whether the user wrote this note. Only the author can share it, and only the
     /// author's account sends it to the server.
     ///

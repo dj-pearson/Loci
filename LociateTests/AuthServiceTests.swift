@@ -126,7 +126,8 @@ private final class AuthFixture {
     private(set) var auth: AuthService!
     let profileBackend = FakeProfileBackend()
     let defaults: UserDefaults
-    private(set) var wipedAccounts: [UUID] = []
+    private(set) var wipedAccounts: [DeletedAccount] = []
+    var deletedAccounts: DeletedAccountStore { DeletedAccountStore(defaults: defaults) }
 
     init(cached: AuthIdentity? = nil) throws {
         backend = FakeAuthBackend(cached: cached)
@@ -146,7 +147,8 @@ private final class AuthFixture {
             sessionManager: SessionManager(keychain: store, now: { [unowned self] in self.now }),
             loginAttemptTracker: LoginAttemptTracker(keychain: store),
             auditLogger: audit,
-            accountLink: AccountLink(defaults: defaults)
+            accountLink: AccountLink(defaults: defaults),
+            deletedAccounts: deletedAccounts
         )
         auth.attach(modelContext: container.mainContext)
         auth.wipeLocalData = { [unowned self] in self.wipedAccounts.append($0) }
@@ -417,6 +419,7 @@ final class AuthServiceTests: XCTestCase {
             XCTAssertNotNil(fixture.auth.currentUser)
         }
         XCTAssertTrue(fixture.wipedAccounts.isEmpty)
+        XCTAssertTrue(fixture.deletedAccounts.all.isEmpty)
         XCTAssertEqual(fixture.push.deletedCount, 0)
     }
 
@@ -434,7 +437,7 @@ final class AuthServiceTests: XCTestCase {
         try await fixture.auth.deleteAccount(appleAuthorizationCode: "code")
 
         XCTAssertEqual(fixture.backend.deletionCodes, [nil, "code"])
-        XCTAssertEqual(fixture.wipedAccounts, [ann.id])
+        XCTAssertEqual(fixture.wipedAccounts.map(\.authId), [ann.id])
         XCTAssertEqual(fixture.auth.accountState, .signedOut)
         XCTAssertEqual(fixture.backend.signOutScopes, [true])
         XCTAssertEqual(fixture.push.deletedCount, 1)
@@ -561,7 +564,7 @@ final class AuthServiceTests: XCTestCase {
         let keyID = KeychainItemID(service: nil, account: KeychainService.audioEncryptionKey)
         fixture.keychain.items[keyID] = .init(data: Data([1]), accessibility: .afterFirstUnlock)
 
-        fixture.auth.wipeLocalData = { _ in
+        fixture.auth.wipeLocalData = { account in
             LocalDataWiper(
                 container: container,
                 documentsDirectory: documents,
@@ -569,7 +572,7 @@ final class AuthServiceTests: XCTestCase {
                 defaults: fixture.defaults,
                 widgetDefaults: widget,
                 keychain: KeychainItemStore(backend: fixture.keychain)
-            ).wipe()
+            ).wipe(account)
         }
         try await fixture.auth.deleteAccount()
 
@@ -587,6 +590,27 @@ final class AuthServiceTests: XCTestCase {
         XCTAssertNotNil(fixture.defaults.object(forKey: "quiet_choice"))
         XCTAssertEqual(fixture.auth.accountState, .signedOut)
         XCTAssertEqual(fixture.push.deletedCount, 1)
+    }
+
+    /// The wipe tells accounts apart by the server's id, which nobody can ask for afterwards.
+    @MainActor
+    func testADeletedAccountIsOnTheListWithItsIdBeforeAnythingIsRemoved() async throws {
+        let fixture = try AuthFixture(cached: ann)
+        let userId = UUID()
+        fixture.profileBackend.profile = RemoteProfile(
+            id: userId, displayName: "Ann", subscriptionTier: "free", digestEnabled: true, timezone: "UTC"
+        )
+        await fixture.auth.restoreSession()
+        var listed: [DeletedAccount] = []
+        fixture.auth.wipeLocalData = { _ in listed = fixture.deletedAccounts.all }
+        try await fixture.auth.deleteAccount()
+
+        XCTAssertEqual(listed.map(\.authId), [ann.id])
+        XCTAssertEqual(listed.first?.userId, userId)
+        XCTAssertEqual(listed.first?.emailDigest, SecurityAuditLogger.digest(ofEmail: "ann@example.com"))
+        XCTAssertEqual(fixture.deletedAccounts.all, listed, "It leaves the list once everything is gone")
+        fixture.deletedAccounts.remove(authId: ann.id)
+        XCTAssertTrue(fixture.deletedAccounts.all.isEmpty)
     }
 
     // MARK: - Security log (US-278)

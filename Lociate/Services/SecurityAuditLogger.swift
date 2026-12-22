@@ -20,6 +20,8 @@ final class SecurityAuditLogger {
 
     private let logger = Logger(subsystem: "app.lociate.ios", category: "SecurityAudit")
     private let maxEntries = 1000
+    /// Stands where the digest would be, for events that name no account.
+    static let noAddress = "anonymous"
 
     @ObservationIgnored private var modelContext: ModelContext?
     /// Events logged before the store was open.
@@ -41,7 +43,7 @@ final class SecurityAuditLogger {
     func log(event: SecurityAuditEvent, email: String? = nil) {
         let entry = AuditLogEntry(
             eventType: event,
-            emailHash: email.map { hashEmail($0) } ?? "anonymous"
+            emailHash: email.map(Self.digest(ofEmail:)) ?? Self.noAddress
         )
         if let modelContext {
             store(entry, in: modelContext)
@@ -76,7 +78,7 @@ final class SecurityAuditLogger {
     // MARK: - Helpers
 
     /// SHA-256 hash of email for privacy — never store plaintext emails in logs.
-    private func hashEmail(_ email: String) -> String {
+    static func digest(ofEmail email: String) -> String {
         let data = Data(email.lowercased().utf8)
         let hash = SHA256.hash(data: data)
         return hash.compactMap { String(format: "%02x", $0) }.joined().prefix(16) + "..."
