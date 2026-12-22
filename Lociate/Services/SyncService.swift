@@ -153,6 +153,7 @@ final class SyncService {
         case .notAMember where upload.householdId != nil:
             // The next push, without the household, goes through.
             try await store.stopSharing(noteWithID: upload.id)
+            finish(MergeResult(changedCount: 1), state: &state)
             isMembershipStale = true
         case .invalid:
             CrashReportingService.capture(rejection, context: ["operation": "sync_push"])

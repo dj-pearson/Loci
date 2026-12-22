@@ -241,7 +241,7 @@ struct LocusRepository {
     private func catchUpWithSync(_ loci: [Locus]) {
         let stored = ModelContext(modelContext.container)
         var isBehind = false
-        for locus in loci {
+        for locus in loci where !locus.hasChanges {
             let id = locus.id
             var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
             descriptor.fetchLimit = 1

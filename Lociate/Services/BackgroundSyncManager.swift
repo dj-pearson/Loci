@@ -221,11 +221,20 @@ final class BackgroundSyncManager {
         changeObserver = NotificationCenter.default.addObserver(
             forName: .lociDidChange, object: nil, queue: .main
         ) { [weak self] notification in
-            guard !notification.isFromSync else { return }
+            let isFromSync = notification.isFromSync
             MainActor.assumeIsolated {
-                self?.localNotesDidChange()
+                if isFromSync {
+                    self?.refreshScreens()
+                } else {
+                    self?.localNotesDidChange()
+                }
             }
         }
+    }
+
+    /// Notes the screens hold keep their old values until something fetches them again.
+    private func refreshScreens() {
+        _ = try? services?.container.mainContext.fetch(FetchDescriptor<Locus>())
     }
 
     private func localNotesDidChange() {

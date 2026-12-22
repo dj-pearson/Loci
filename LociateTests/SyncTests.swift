@@ -211,7 +211,7 @@ final class SyncTests: XCTestCase {
         }
         await phone.manager.performFullSync()
         XCTAssertEqual(phone.server.rows[locus.id]?.transcription, "two")
-        try await TestSupport.wait(for: { !locus.needsSync })
+        XCTAssertEqual(try phone.locus(locus.id)?.needsSync, false)
     }
 
     /// The first upload was still running, so nothing here knew of the server's copy.
