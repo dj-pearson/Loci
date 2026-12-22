@@ -498,6 +498,22 @@ US-286..US-308 and US-324..US-342, plus the halves round 1 left to the apps. 103
 45. **RevenueCat packages are looked up by exact identifier.** The names are in
     LAUNCH_RUNBOOK.md section 5.5; a package with another name gets no buy button.
 
+## 2026-12-22: independent review of the audit work
+
+Five reviewers who had not written the code reported 39 problems, and later rechecks 8 more.
+All are fixed. 338 of 342 stories pass. US-285 and US-298 wait for checks on an iPhone,
+US-253 for a lawyer, US-308 for branch protection on GitHub.
+
+46. **Several accounts can share a phone.** `isFromHousehold` marks a received note; the
+    author alone doesn't tell. Leaving a household or deleting an account removes only what
+    belongs to it (API_CONTRACT.md section 3).
+47. **Docker resolves a plain service name on every network a container is in.** Coolify has
+    a `redis` of its own, so this stack uses `lociate-*` aliases.
+48. **Coolify before 4.7.7 drops a compose network entry without a value.**
+49. **A new Play app has three signing keys**, and assetlinks.json needs all of them.
+50. **A plan bought before sign-in belongs to an anonymous RevenueCat id.** The apps ask
+    `/api/subscription/refresh` to look it up.
+
 ## Notes for Ralph Iterations
 
 1. **iOS Build**: Use `xcodebuild -scheme Lociate -sdk iphonesimulator` for build verification.
