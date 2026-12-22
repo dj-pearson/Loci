@@ -53,6 +53,12 @@
         android:theme="@style/Theme.Lociate"
         tools:targetApi="35">
 
+        <!-- CrashReporting starts Sentry itself, with scrubbing, and only when there is a
+             DSN. Sentry's own start-up provider throws at launch when there is none. -->
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"

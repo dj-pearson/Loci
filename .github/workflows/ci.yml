@@ -181,7 +181,12 @@ jobs:
           persist-credentials: false
 
       - name: Install psql and age
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client age
+        # The client must match the server's major version, as it does in production. A
+        # newer pg_restore sends settings that an older server rejects.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
 
       # US-248 to US-251: health checks the images can run, no missing or undocumented
       # variable, Kong keys that come from the environment, and a runbook that agrees.
