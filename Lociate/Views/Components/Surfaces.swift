@@ -83,7 +83,7 @@ struct Notice: View {
             .foregroundStyle(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, Space.sm)
-            .padding(.bottom, action == nil ? Space.sm : 0)
+            .padding(.bottom, actionTitle == nil ? Space.sm : 0)
 
             Spacer(minLength: 0)
 

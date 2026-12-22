@@ -13,7 +13,7 @@ struct MicrophonePermissionView: View {
         ) {
             Button(String(localized: "Enable Microphone")) {
                 Task {
-                    await audioService.requestMicrophonePermission()
+                    _ = await audioService.requestMicrophonePermission()
                     onComplete()
                 }
             }

@@ -55,7 +55,14 @@ struct RecordControl: View {
         ZStack {
             waves(radius: 62 + 10 * reach, opacity: 0.75)
             waves(radius: 82 + 20 * reach, opacity: 0.4)
-            RecordButton(isRecording: isRecording, size: 96, action: action)
+            RecordButton(isRecording: isRecording, size: 96) {
+                // Before the microphone is on: iOS keeps the phone still while recording.
+                if !isRecording { HapticManager.recordStart() }
+                action()
+            }
+            .onChange(of: isRecording) { _, isRecording in
+                if !isRecording { HapticManager.recordStop() }
+            }
         }
         // Follows the voice, so it is short and has no rhythm of its own.
         .animation(.easeOut(duration: 0.09), value: reach)

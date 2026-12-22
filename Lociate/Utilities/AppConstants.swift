@@ -12,7 +12,6 @@ enum AppConstants {
     // MARK: - Household
     static let maxHouseholdMembers = 6
     static let inviteCodeLength = 6
-    static let inviteExpiryHours = 48
 
     // MARK: - Recording Limits
     static let maxRecordingDurationSeconds: TimeInterval = 300 // 5 minutes

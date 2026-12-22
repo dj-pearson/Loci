@@ -12,8 +12,6 @@ final class HomeMapViewModel {
     private static let viewportPaddingFactor: Double = 0.10
     /// Maximum annotations rendered before forcing additional clustering.
     private static let maxAnnotations: Int = 100
-    /// Debounce interval for map region changes in seconds.
-    private static let regionDebounceInterval: TimeInterval = 0.2
 
     // MARK: - State
 

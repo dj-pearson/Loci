@@ -57,10 +57,6 @@ final class LocationService: NSObject, CLLocationManagerDelegate, LocationProvid
         authorizationStatus == .denied
     }
 
-    var isRestricted: Bool {
-        authorizationStatus == .restricted
-    }
-
     /// Whether the Always prompt has been used up. iOS shows it once; after that only the
     /// Settings app can grant Always.
     private(set) var hasAskedForAlways: Bool {

@@ -61,7 +61,7 @@ struct LocationAccessNotice: View {
                 systemImage: "location.slash.fill",
                 text: locationService.accessExplanation,
                 actionTitle: locationService.accessActionTitle,
-                action: locationService.accessActionTitle == nil ? nil : locationService.performAccessStep,
+                action: { locationService.performAccessStep() },
                 onDismiss: { dismissedStatus = status }
             )
             .floatingCard()

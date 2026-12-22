@@ -23,14 +23,3 @@ extension CLLocationDistance {
             .formatted(.measurement(width: .abbreviated, usage: .road).locale(locale))
     }
 }
-
-// MARK: - Array<Locus> Extensions
-
-extension Array where Element: Locus {
-    /// Returns the array sorted by ascending distance from the given coordinate.
-    func sortedByDistance(from coordinate: CLLocationCoordinate2D) -> [Locus] {
-        sorted { lhs, rhs in
-            lhs.coordinate.distance(to: coordinate) < rhs.coordinate.distance(to: coordinate)
-        }
-    }
-}
