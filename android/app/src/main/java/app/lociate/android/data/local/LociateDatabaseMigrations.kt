@@ -66,5 +66,30 @@ object LociateDatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /**
+     * Tells received notes from those an earlier account recorded here, and marks recordings
+     * that were replaced elsewhere.
+     *
+     * A received note is never queued, so one with a change waiting was recorded here.
+     */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `loci` ADD COLUMN `is_from_household` INTEGER NOT NULL DEFAULT 0"
+            )
+            db.execSQL(
+                "ALTER TABLE `loci` ADD COLUMN `is_audio_stale` INTEGER NOT NULL DEFAULT 0"
+            )
+            db.execSQL(
+                """
+                UPDATE `loci` SET `is_from_household` = 1
+                WHERE `is_shared` = 1 AND `server_updated_at` IS NOT NULL AND `needs_sync` = 0
+                AND `owner_user_id` != (SELECT `id` FROM `user_profile` LIMIT 1)
+                """.trimIndent()
+            )
+        }
+    }
+
+    val ALL: Array<Migration> =
+        arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

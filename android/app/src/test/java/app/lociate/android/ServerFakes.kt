@@ -49,7 +49,11 @@ class FakeSyncRemote : SyncRemote {
     var auth: String? = AUTH
     var pageSize = SyncRemote.PAGE_SIZE
     var refuse: (LocusUpload) -> ApiFailure? = { null }
+
+    /** The stored row, when the server keeps it instead of what was sent. */
+    var answer: (LocusUpload) -> LocusRow? = { null }
     var whilePushing: suspend (LocusUpload) -> Unit = {}
+    var whileAnnouncing: suspend (String) -> Unit = {}
     private var clock = Instant.parse("2026-01-01T00:00:00Z")
 
     /** The server's `now()`, later on every write. */
@@ -68,6 +72,7 @@ class FakeSyncRemote : SyncRemote {
         whilePushing(note)
         refuse(note)?.let { throw ApiException(it) }
         pushes += note
+        answer(note)?.let { return it }
         val point = Regex("POINT\\((\\S+) (\\S+)\\)").find(note.location)!!.groupValues
         put(
             LocusRow(
@@ -124,6 +129,7 @@ class FakeSyncRemote : SyncRemote {
     }
 
     override suspend fun announceShare(locusId: String) {
+        whileAnnouncing(locusId)
         announced += locusId
     }
 }

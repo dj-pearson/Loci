@@ -51,6 +51,7 @@ internal class NoteFixture {
         audio: String = "/missing.m4a",
         isArchived: Boolean = false,
         sharedBy: String? = null,
+        owner: String? = sharedBy?.let { OTHER },
         remoteAudio: String? = null
     ): String {
         val note = LocusEntity(
@@ -63,7 +64,8 @@ internal class NoteFixture {
             createdAt = createdAt,
             isArchived = isArchived,
             isShared = sharedBy != null,
-            ownerUserId = sharedBy?.let { OTHER },
+            ownerUserId = owner,
+            isFromHousehold = sharedBy != null,
             createdByName = sharedBy,
             serverUpdatedAt = 1,
             remoteAudioPath = remoteAudio,

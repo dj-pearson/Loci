@@ -1,11 +1,13 @@
 package app.lociate.android
 
 import android.content.Context
+import androidx.core.os.bundleOf
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.Configuration
 import androidx.work.ListenableWorker
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -14,8 +16,10 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.service.HeldAlertsWorker
+import app.lociate.android.service.LociateMessagingService
 import app.lociate.android.service.SyncWorker
 import com.google.common.truth.Truth.assertThat
+import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -25,6 +29,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 
 /**
@@ -84,6 +89,24 @@ class HiltWorkerTest {
             ListenableWorker.Result.success(),
             ListenableWorker.Result.retry()
         )
+    }
+
+    /** The note is on its way before the notification about it is tapped. */
+    @Test
+    fun aPushAboutASharedNoteStartsASync() {
+        val service = Robolectric.setupService(LociateMessagingService::class.java)
+        fun syncs() = WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork("loci_sync_once").get()
+
+        fun receive(vararg extra: Pair<String, String>) = service.onMessageReceived(
+            RemoteMessage(bundleOf("title" to "Lociate", "body" to "Ben shared a note", *extra))
+        )
+        receive()
+        assertThat(syncs()).isEmpty()
+        receive("locus_id" to "8a5c4a0e-0000-4000-8000-000000000001")
+        assertThat(syncs()).hasSize(1)
+        assertThat(syncs().single().constraints.requiredNetworkType)
+            .isEqualTo(NetworkType.CONNECTED)
     }
 
     @Test

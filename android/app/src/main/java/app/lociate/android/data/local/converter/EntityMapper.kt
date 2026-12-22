@@ -26,7 +26,9 @@ fun LocusEntity.toDomain(): Locus = Locus(
     deletedAt = deletedAt?.let { Instant.ofEpochMilli(it) },
     serverUpdatedAt = serverUpdatedAt?.let { Instant.ofEpochMilli(it) },
     remoteAudioPath = remoteAudioPath,
-    needsSync = needsSync
+    needsSync = needsSync,
+    isFromHousehold = isFromHousehold,
+    isAudioStale = isAudioStale
 )
 
 fun Locus.toEntity(): LocusEntity = LocusEntity(
@@ -48,5 +50,7 @@ fun Locus.toEntity(): LocusEntity = LocusEntity(
     deletedAt = deletedAt?.toEpochMilli(),
     serverUpdatedAt = serverUpdatedAt?.toEpochMilli(),
     remoteAudioPath = remoteAudioPath,
-    needsSync = needsSync
+    needsSync = needsSync,
+    isFromHousehold = isFromHousehold,
+    isAudioStale = isAudioStale
 )

@@ -29,14 +29,22 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.lociate.android.data.local.entity.HouseholdEntity
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.ApiFailure
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.AuthState
+import app.lociate.android.data.remote.api.HouseholdRepository
 import app.lociate.android.data.remote.api.SyncProgress
 import app.lociate.android.data.remote.api.SyncRepository
+import app.lociate.android.data.remote.api.SyncUploadResult
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.service.AlertPreferences
+import app.lociate.android.service.AudioPlayerService
 import app.lociate.android.service.LocationService
 import app.lociate.android.ui.screen.detail.EditNoteSheet
+import app.lociate.android.ui.screen.detail.LocusDetailScreen
+import app.lociate.android.ui.screen.detail.LocusDetailViewModel
 import app.lociate.android.ui.screen.detail.Playback
 import app.lociate.android.ui.screen.detail.Player
 import app.lociate.android.ui.screen.map.ChooseNoteDialog
@@ -59,6 +67,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
@@ -116,6 +125,66 @@ class NoteScreensTest {
     }
 
     private fun isArchived(id: String) = runBlocking { f.dao.getById(id)?.isArchived }
+
+    // --- One note ---
+
+    private fun showNote(id: String, sync: SyncRepository = mockk(relaxed = true)) {
+        val home = HouseholdEntity(HOME, "The Millers", ME, inviteCode = "", inviteExpiresAt = 0)
+        val viewModel = LocusDetailViewModel(
+            SavedStateHandle(mapOf("locusId" to id)),
+            f.repository,
+            f.archivedNotes,
+            AudioPlayerService(),
+            sync,
+            mockk<HouseholdRepository> { every { household } returns flowOf(home) },
+            CoroutineScope(Dispatchers.Unconfined)
+        )
+        compose.setContent {
+            LociateTheme {
+                LocusDetailScreen(onBack = {}, onUpgradeClick = {}, viewModel = viewModel)
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aNoteOfAnEarlierAccountSaysWhyItCannotBeShared() {
+        val id = runBlocking {
+            f.signInAs(ME)
+            f.add("spare key", owner = OTHER)
+        }
+        showNote(id)
+        compose.onNodeWithText(text(R.string.note_from_another_account)).assertExists()
+        compose.onNodeWithText(text(R.string.note_share_with, "The Millers")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aNoteOfMyOwnCanBeShared() {
+        val id = runBlocking {
+            f.signInAs(ME)
+            f.add("spare key", owner = ME)
+        }
+        showNote(id)
+        compose.onNodeWithText(text(R.string.note_from_another_account)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.note_share_with, "The Millers")).assertExists()
+    }
+
+    @Test
+    fun aNoteThatCannotBeFetchedOffersAnotherTry() {
+        var isOnline = false
+        val sync = mockk<SyncRepository> {
+            coEvery { sync() } answers {
+                if (!isOnline) throw ApiException(ApiFailure.OFFLINE)
+                SyncUploadResult(0, 0, retryable = false)
+            }
+        }
+        showNote("8a5c4a0e-0000-4000-8000-000000000001", sync)
+        compose.onNodeWithText(text(R.string.note_unreachable_title)).assertExists()
+        isOnline = true
+        compose.onNodeWithText(text(R.string.try_again)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.note_not_found_title)).assertExists()
+    }
 
     // --- List ---
 

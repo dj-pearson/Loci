@@ -33,7 +33,9 @@ class EntityMapperTest {
             deletedAt = Instant.ofEpochMilli(1_700_000_000_000),
             serverUpdatedAt = Instant.ofEpochMilli(1_700_000_000_123),
             remoteAudioPath = "owner/locus.m4a",
-            needsSync = false
+            needsSync = false,
+            isFromHousehold = true,
+            isAudioStale = true
         )
 
         val entity = original.toEntity()
@@ -56,6 +58,8 @@ class EntityMapperTest {
         assertThat(restored.serverUpdatedAt).isEqualTo(original.serverUpdatedAt)
         assertThat(restored.remoteAudioPath).isEqualTo(original.remoteAudioPath)
         assertThat(restored.needsSync).isEqualTo(original.needsSync)
+        assertThat(restored.isFromHousehold).isTrue()
+        assertThat(restored.isAudioStale).isTrue()
     }
 
     @Test

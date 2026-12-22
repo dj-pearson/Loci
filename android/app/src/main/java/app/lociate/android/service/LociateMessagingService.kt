@@ -27,6 +27,9 @@ class LociateMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var pushRegistrationService: PushRegistrationService
 
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
     override fun onNewToken(token: String) {
         // FCM rotates tokens (app restore, data clear, reinstall). Without this the
         // server keeps a token that silently stops delivering.
@@ -41,6 +44,9 @@ class LociateMessagingService : FirebaseMessagingService() {
         val title = data["title"] ?: message.notification?.title ?: return
         val body = data["body"] ?: message.notification?.body ?: ""
         val locusId = data["locus_id"]
+
+        // Gets the shared note, so it is usually here before the notification is tapped.
+        if (locusId != null) syncScheduler.requestSync()
 
         sendNotification(title = title, body = body, locusId = locusId)
     }

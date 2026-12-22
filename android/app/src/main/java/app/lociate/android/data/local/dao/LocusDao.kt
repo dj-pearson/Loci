@@ -196,28 +196,47 @@ interface LocusDao {
     @Transaction
     suspend fun applyPushed(sent: LocusEntity, saved: LocusEntity): Boolean {
         val current = getByIdIncludingDeleted(sent.id) ?: return false
+        // The server kept a later version from another device, which may have a new recording.
+        val isAudioStale = current.isAudioStale || saved.updatedAt > sent.updatedAt
         if (current.updatedAt == sent.updatedAt) {
-            update(saved)
+            update(saved.copy(isAudioStale = isAudioStale))
         } else {
             update(
                 current.copy(
                     syncStatus = "MODIFIED",
                     needsSync = true,
                     serverUpdatedAt = saved.serverUpdatedAt,
-                    remoteAudioPath = saved.remoteAudioPath
+                    remoteAudioPath = saved.remoteAudioPath,
+                    isAudioStale = isAudioStale
                 )
             )
         }
         return true
     }
 
-    /** Stores a downloaded row unless there is a local change, which goes first. */
+    /**
+     * Stores a downloaded row unless there is a local change, which goes first.
+     *
+     * A new recording goes to the same storage path as the old one, and the row does not say
+     * that it did. So after any edit on another device it is downloaded again. What the server
+     * itself changes, such as the author's name, leaves the note's version as it was.
+     *
+     * @param userId `public.users.id` of the user whose phone this is.
+     */
     @Transaction
-    suspend fun applyPulled(row: LocusEntity): Boolean {
+    suspend fun applyPulled(row: LocusEntity, userId: String): Boolean {
         val current = getByIdIncludingDeleted(row.id)
         if (current?.needsSync == true) return false
         if (current?.serverUpdatedAt == row.serverUpdatedAt) return false
-        insert(row.copy(audioFilePath = current?.audioFilePath ?: row.audioFilePath))
+        insert(
+            row.copy(
+                audioFilePath = current?.audioFilePath ?: row.audioFilePath,
+                // One that was here already was recorded here, by an earlier account.
+                isFromHousehold = row.ownerUserId != userId && current?.isFromHousehold != false,
+                isAudioStale = current != null &&
+                    (current.isAudioStale || row.updatedAt > current.updatedAt)
+            )
+        )
         return true
     }
 
@@ -227,6 +246,20 @@ interface LocusDao {
 
     @Query(IS_SHARED_BY_OTHER)
     fun observeIsSharedByOther(id: String): Flow<Boolean>
+
+    /**
+     * True when the note's author is not the user who is signed in. Only the author's account
+     * can share it or send changes to it.
+     */
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM loci
+            WHERE id = :id AND owner_user_id != (SELECT id FROM user_profile LIMIT 1)
+        )
+        """
+    )
+    fun observeIsFromAnotherAccount(id: String): Flow<Boolean>
 
     @Query("SELECT id FROM loci")
     suspend fun getAllIds(): List<String>
@@ -238,17 +271,18 @@ interface LocusDao {
     @Query("SELECT * FROM loci WHERE remote_audio_path IS NOT NULL AND deleted_at IS NULL")
     suspend fun getWithRemoteAudio(): List<LocusEntity>
 
-    @Query("UPDATE loci SET audio_file_path = :path WHERE id = :id")
+    /** A recording has been downloaded to [path]. */
+    @Query("UPDATE loci SET audio_file_path = :path, is_audio_stale = 0 WHERE id = :id")
     suspend fun setAudioFilePath(id: String, path: String)
 
     /**
-     * Notes someone else shared. A private note with another owner is left alone: it was
-     * recorded here by an account that has since signed out.
+     * Notes that are here because someone else shares them. One with another owner that was
+     * recorded here, by an account that has since signed out, is not among them.
      */
     @Query(
         """
         SELECT * FROM loci
-        WHERE is_shared = 1 AND server_updated_at IS NOT NULL
+        WHERE is_from_household = 1
         AND owner_user_id IS NOT NULL AND owner_user_id != :userId
         """
     )
@@ -282,16 +316,14 @@ interface LocusDao {
     suspend fun updateSyncStatus(id: String, status: String)
 }
 
-private const val IDS_SHARED_BY_OTHERS = """
-    SELECT id FROM loci
-    WHERE is_shared = 1 AND server_updated_at IS NOT NULL
+/** Received from the household, or shared with it by an account that used this phone before. */
+private const val SHARED_BY_OTHER = """
+    is_shared = 1 AND server_updated_at IS NOT NULL
     AND owner_user_id != (SELECT id FROM user_profile LIMIT 1)
+    AND (is_from_household = 1 OR household_id IN (SELECT id FROM households))
 """
 
-private const val IS_SHARED_BY_OTHER = """
-    SELECT EXISTS(
-        SELECT 1 FROM loci
-        WHERE id = :id AND is_shared = 1 AND server_updated_at IS NOT NULL
-        AND owner_user_id != (SELECT id FROM user_profile LIMIT 1)
-    )
-"""
+private const val IDS_SHARED_BY_OTHERS = "SELECT id FROM loci WHERE $SHARED_BY_OTHER"
+
+private const val IS_SHARED_BY_OTHER =
+    "SELECT EXISTS(SELECT 1 FROM loci WHERE id = :id AND $SHARED_BY_OTHER)"

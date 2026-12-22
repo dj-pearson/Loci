@@ -158,10 +158,13 @@ class SyncRepository @Inject constructor(
         }
         downloadAndMerge(pass)
         downloadMissingAudio(pass)
-        // What was changed here while the pass ran. Its own request was merged into this one.
-        uploadPending(pass)
-        // Last, so the recording is there when somebody opens the note.
-        announceShares(pass)
+        // What was changed here while the pass ran. Its own request was merged into this one,
+        // so go on until nothing is left: a share taken back must not wait for the next pass.
+        do {
+            uploadPending(pass)
+            // After the upload, so the recording is there when somebody opens the note.
+            announceShares(pass)
+        } while (pending(pass).any { state(pass).limited[it.id] != it.updatedAt })
 
         save(pass) { it.copy(lastSyncedAt = System.currentTimeMillis()) }
         return pass
@@ -176,16 +179,17 @@ class SyncRepository @Inject constructor(
 
     // --- Upload ---
 
+    /** What this pass may send and has not tried yet, in the version it has now. */
+    private suspend fun pending(pass: Pass): List<LocusEntity> = locusDao.getUnsynced()
+        .filter { it.ownerUserId == pass.userId && pass.scope.covers(it) }
+        .filter { pass.attempted[it.id] != it.updatedAt }
+
     private suspend fun uploadPending(pass: Pass) {
         locusDao.claimUnowned(pass.userId)
         if (pass.scope == SyncScope.EVERYTHING) save(pass) { it.copy(limited = emptyMap()) }
 
-        val pending = locusDao.getUnsynced()
-            .filter { it.ownerUserId == pass.userId && pass.scope.covers(it) }
-            .filter { pass.attempted[it.id] != it.updatedAt }
-            // Deletions and archiving make room under the free limit, so they go first.
-            .sortedByDescending { it.deletedAt != null || it.isArchived }
-        for (note in pending) {
+        // Deletions and archiving make room under the free limit, so they go first.
+        for (note in pending(pass).sortedByDescending { it.deletedAt != null || it.isArchived }) {
             if (state(pass).limited[note.id] == note.updatedAt) {
                 pass.problem = pass.problem ?: SyncProblem.TIER_LIMIT
                 continue
@@ -251,9 +255,14 @@ class SyncRepository @Inject constructor(
         limited = emptyMap()
     )
 
-    /** Recordings never change, so each is sent once. It goes before the row that names it. */
+    /**
+     * A recording made here never changes, so it is sent once. It goes before the row that
+     * names it.
+     */
     private suspend fun uploadAudio(note: LocusEntity, pass: Pass): String? {
         note.remoteAudioPath?.let { return it }
+        // Another device has a newer one and is still sending it. This one must not replace it.
+        if (note.isAudioStale) return null
         val file = File(note.audioFilePath)
         if (!file.isFile) {
             Timber.w("A recording is missing; sending the note without it")
@@ -337,6 +346,7 @@ class SyncRepository @Inject constructor(
         var changed = 0
         if (pass.scope == SyncScope.EVERYTHING) {
             changed += pull(
+                userId = pass.userId,
                 since = state(pass).ownCursor,
                 fetch = { since, offset -> remote.ownNotes(pass.userId, since, offset) },
                 saveCursor = { cursor -> save(pass) { it.copy(ownCursor = cursor) } }
@@ -359,6 +369,7 @@ class SyncRepository @Inject constructor(
     }
 
     private suspend fun pullShared(pass: Pass, householdId: String, since: String?) = pull(
+        userId = pass.userId,
         since = since,
         fetch = { from, offset -> remote.sharedNotes(householdId, from, offset) },
         saveCursor = { cursor ->
@@ -374,6 +385,7 @@ class SyncRepository @Inject constructor(
      * of sight. Offsets are only used among rows with the same date.
      */
     private suspend fun pull(
+        userId: String,
         since: String?,
         fetch: suspend (since: String?, offset: Int) -> LocusPage,
         saveCursor: (String) -> Unit
@@ -383,7 +395,7 @@ class SyncRepository @Inject constructor(
         var changed = 0
         while (true) {
             val page = fetch(from, offset)
-            changed += page.rows.count { merge(it) }
+            changed += page.rows.count { merge(it, userId) }
             val last = page.rows.lastOrNull()?.updatedAt
             if (last != null) cursorBefore(last, since)?.let(saveCursor)
 
@@ -397,7 +409,7 @@ class SyncRepository @Inject constructor(
         }
     }
 
-    private suspend fun merge(row: LocusRow): Boolean {
+    private suspend fun merge(row: LocusRow, userId: String): Boolean {
         if (row.isDeleted) {
             val local = locusDao.getByIdIncludingDeleted(row.id) ?: return false
             // The edit has been offered already and will be again; the server decides.
@@ -405,25 +417,28 @@ class SyncRepository @Inject constructor(
             remover.remove(listOf(local))
             return true
         }
-        return locusDao.applyPulled(row.toEntity(localAudioFile(row.id).path))
+        return locusDao.applyPulled(row.toEntity(localAudioFile(row.id).path), userId)
     }
 
-    /** Gets every recording that is on the server but not here, including after a reinstall. */
+    /**
+     * Gets every recording that is on the server but not here, including after a reinstall,
+     * and those that may have been replaced on another device. Until then the old one stays.
+     */
     private suspend fun downloadMissingAudio(pass: Pass) {
         // Another account's notes may still be on this phone; their recordings are not ours.
         val notes = locusDao.getWithRemoteAudio()
             .filter { it.ownerUserId == pass.userId || it.isShared }
         for (note in notes) {
-            if (File(note.audioFilePath).exists()) continue
+            val current = File(note.audioFilePath)
+            if (current.exists() && !note.isAudioStale) continue
             val path = note.remoteAudioPath ?: continue
             try {
                 val target = localAudioFile(note.id)
                 val partial = File(context.cacheDir, "${note.id}.part")
                 partial.writeBytes(fetchAudio(path))
                 if (!partial.renameTo(target)) throw IOException("Could not store a recording")
-                if (target.path != note.audioFilePath) {
-                    locusDao.setAudioFilePath(note.id, target.path)
-                }
+                locusDao.setAudioFilePath(note.id, target.path)
+                if (current != target) remover.deleteRecording(note)
             } catch (e: ApiException) {
                 if (e.failure == ApiFailure.OFFLINE || e.failure == ApiFailure.SESSION_ENDED) throw e
                 // Gone, or no longer shared. The next pass looks again.

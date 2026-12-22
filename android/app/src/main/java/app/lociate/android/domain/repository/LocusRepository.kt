@@ -41,7 +41,13 @@ interface LocusRepository {
      */
     fun observeIsSharedByOther(id: String): Flow<Boolean>
 
-    /** The same for the whole list: the ids of the notes other members shared. */
+    /**
+     * True for a note whose author is not the user who is signed in, whether it came from the
+     * household or was recorded here by an earlier account. It cannot be shared from here.
+     */
+    fun observeIsFromAnotherAccount(id: String): Flow<Boolean>
+
+    /** The same as [observeIsSharedByOther] for the whole list: the ids of the notes other members shared. */
     fun observeIdsSharedByOthers(): Flow<Set<String>>
 
     /** Shares the note with a household, or with nobody when [householdId] is null. */

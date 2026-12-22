@@ -144,6 +144,28 @@ class LociateDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate4To5_tellsReceivedNotesFromThoseRecordedHereByAnEarlierAccount() {
+        helper.createDatabase(databaseName, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO user_profile (id, display_name, subscription_tier, digest_enabled) " +
+                    "VALUES ('me', 'Ann', 'FAMILY', 1)"
+            )
+            for (id in listOf("received", "mine", "edited", "private")) {
+                insertLocus(db, id, if (id == "edited") "MODIFIED" else "SYNCED")
+            }
+            db.execSQL("UPDATE loci SET server_updated_at = 5, is_shared = (id != 'private')")
+            db.execSQL("UPDATE loci SET owner_user_id = CASE id WHEN 'mine' THEN 'me' ELSE 'ben' END")
+            db.execSQL("UPDATE loci SET needs_sync = (id = 'edited')")
+        }
+        helper.runMigrationsAndValidate(databaseName, 5, true, *LociateDatabaseMigrations.ALL)
+            .query("SELECT id FROM loci WHERE is_from_household = 1").use { cursor ->
+                assertThat(cursor.count).isEqualTo(1)
+                cursor.moveToFirst()
+                assertThat(cursor.getString(0)).isEqualTo("received")
+            }
+    }
+
+    @Test
     fun migrate1ToLatest_isReadableThroughTheCurrentDao() = runBlocking {
         helper.createDatabase(databaseName, 1).use { db ->
             insertLocus(db, id = "8d1f7c1e-3f0b-4a52-9d55-0c6d2a9f1b11", syncStatus = "PENDING")

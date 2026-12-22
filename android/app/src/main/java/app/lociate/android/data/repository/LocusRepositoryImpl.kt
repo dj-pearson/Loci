@@ -15,6 +15,7 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 @Singleton
@@ -139,10 +140,15 @@ class LocusRepositoryImpl @Inject constructor(
     override fun observeIsSharedByOther(id: String): Flow<Boolean> =
         locusDao.observeIsSharedByOther(id)
 
+    override fun observeIsFromAnotherAccount(id: String): Flow<Boolean> =
+        locusDao.observeIsFromAnotherAccount(id)
+
     override fun observeIdsSharedByOthers(): Flow<Set<String>> =
         locusDao.observeIdsSharedByOthers().map { it.toSet() }
 
     override suspend fun setShared(id: String, householdId: String?) {
+        // Sync sends only the user's own notes, so this would say shared when it never is.
+        if (locusDao.observeIsFromAnotherAccount(id).first()) return
         val note = locusDao.getById(id)?.toDomain() ?: return
         update(
             note.copy(

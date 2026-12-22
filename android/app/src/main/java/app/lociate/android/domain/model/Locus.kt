@@ -23,7 +23,9 @@ data class Locus(
     val deletedAt: Instant? = null,
     val serverUpdatedAt: Instant? = null,
     val remoteAudioPath: String? = null,
-    val needsSync: Boolean = true
+    val needsSync: Boolean = true,
+    val isFromHousehold: Boolean = false,
+    val isAudioStale: Boolean = false
 )
 
 enum class SyncStatus {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -20,7 +19,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,7 +27,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +52,7 @@ import app.lociate.android.R
 import app.lociate.android.data.local.entity.HouseholdEntity
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.ui.component.BackTopBar
 import app.lociate.android.ui.component.CategoryBadge
 import app.lociate.android.ui.component.DeleteNotesDialog
 import app.lociate.android.ui.component.NoteLimitDialog
@@ -65,7 +63,6 @@ import app.lociate.android.ui.theme.NoteTextStyle
 import app.lociate.android.util.formatDuration
 import app.lociate.android.util.toNoteTime
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocusDetailScreen(
     onBack: () -> Unit,
@@ -73,8 +70,9 @@ fun LocusDetailScreen(
     viewModel: LocusDetailViewModel = hiltViewModel()
 ) {
     val note by viewModel.locus.collectAsState()
-    val isMissing by viewModel.isMissing.collectAsState()
+    val lookup by viewModel.lookup.collectAsState()
     val canEdit by viewModel.canEdit.collectAsState()
+    val isFromAnotherAccount by viewModel.isFromAnotherAccount.collectAsState()
     val household by viewModel.household.collectAsState()
     val playback by viewModel.playback.collectAsState()
     val isFinished by viewModel.isFinished.collectAsState()
@@ -88,11 +86,9 @@ fun LocusDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.note_title)) },
-                navigationIcon = {
-                    BarButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.back, onBack)
-                },
+            BackTopBar(
+                title = stringResource(R.string.note_title),
+                onBack = onBack,
                 actions = {
                     val current = note
                     if (current != null && canEdit) {
@@ -121,7 +117,19 @@ fun LocusDetailScreen(
         val current = note
         Box(modifier = Modifier.fillMaxSize().padding(padding).padSides()) {
             when {
-                isMissing -> NotFound(onBack)
+                lookup == NoteLookup.SEARCHING -> Searching()
+                lookup == NoteLookup.MISSING -> NoNote(
+                    title = R.string.note_not_found_title,
+                    body = R.string.note_not_found_body,
+                    button = R.string.back,
+                    onClick = onBack
+                )
+                lookup == NoteLookup.FAILED -> NoNote(
+                    title = R.string.note_unreachable_title,
+                    body = R.string.note_unreachable_body,
+                    button = R.string.try_again,
+                    onClick = viewModel::searchAgain
+                )
                 current == null -> {
                     val loading = stringResource(R.string.loading)
                     CircularProgressIndicator(
@@ -134,6 +142,7 @@ fun LocusDetailScreen(
                     note = current,
                     playback = playback,
                     canEdit = canEdit,
+                    isFromAnotherAccount = isFromAnotherAccount,
                     household = household,
                     onPlayPause = viewModel::playPause,
                     onSeek = viewModel::seekTo,
@@ -167,7 +176,26 @@ private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NotFound(onBack: () -> Unit) {
+private fun Searching() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+    ) {
+        CircularProgressIndicator()
+        Text(
+            text = stringResource(R.string.note_searching),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun NoNote(title: Int, body: Int, button: Int, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -176,16 +204,16 @@ private fun NotFound(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = stringResource(R.string.note_not_found_title),
+            text = stringResource(title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() }
         )
         Text(
-            text = stringResource(R.string.note_not_found_body),
+            text = stringResource(body),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Button(onClick = onBack) { Text(stringResource(R.string.back)) }
+        Button(onClick = onClick) { Text(stringResource(button)) }
     }
 }
 
@@ -194,6 +222,7 @@ private fun NoteContent(
     note: Locus,
     playback: Playback,
     canEdit: Boolean,
+    isFromAnotherAccount: Boolean,
     household: HouseholdEntity?,
     onPlayPause: () -> Unit,
     onSeek: (Int) -> Unit,
@@ -256,7 +285,9 @@ private fun NoteContent(
         if (!canEdit) {
             note.createdByName?.let { Fact(stringResource(R.string.note_shared_by, it)) }
         }
-        if (canEdit && household != null) {
+        if (canEdit && isFromAnotherAccount) {
+            Fact(stringResource(R.string.note_from_another_account))
+        } else if (canEdit && household != null) {
             SwitchRow(
                 title = stringResource(R.string.note_share_with, household.name),
                 checked = note.isShared,

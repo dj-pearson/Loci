@@ -76,6 +76,12 @@ class AudioPlayerService {
         }
     }
 
+    /** Opens [filePath] again although it may be open: there is another recording in it now. */
+    fun reload(filePath: String): Boolean {
+        stop()
+        return load(filePath)
+    }
+
     /** Plays from the start. */
     fun play(filePath: String) {
         stop()

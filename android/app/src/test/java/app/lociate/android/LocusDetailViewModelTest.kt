@@ -3,18 +3,25 @@ package app.lociate.android
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.ApiFailure
 import app.lociate.android.data.remote.api.HouseholdRepository
+import app.lociate.android.data.remote.api.SyncRepository
+import app.lociate.android.data.remote.api.SyncUploadResult
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.service.AudioPlayerService
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.ui.screen.detail.LocusDetailViewModel
+import app.lociate.android.ui.screen.detail.NoteLookup
 import app.lociate.android.ui.screen.detail.PlaybackProblem
 import com.google.common.truth.Truth.assertThat
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -76,16 +83,28 @@ class LocusDetailViewModelTest {
         }
     }
 
+    /** What a pass over the server does for a note that is not here. */
+    private var onSync: suspend () -> Unit = {}
+    private var syncs = 0
+    private val sync = mockk<SyncRepository> {
+        coEvery { sync() } coAnswers {
+            syncs++
+            onSync()
+            SyncUploadResult(0, 0, retryable = false)
+        }
+    }
+
     private fun TestScope.open(id: String): LocusDetailViewModel {
         val viewModel = LocusDetailViewModel(
             SavedStateHandle(mapOf("locusId" to id)),
             f.repository,
             f.archivedNotes,
             player,
+            sync,
             mockk<HouseholdRepository> { every { household } returns flowOf(null) },
             TestScope(dispatcher)
         )
-        for (flow in listOf(viewModel.locus, viewModel.playback, viewModel.isMissing)) {
+        for (flow in listOf(viewModel.locus, viewModel.playback, viewModel.lookup)) {
             backgroundScope.launch { flow.collect {} }
         }
         return viewModel
@@ -201,7 +220,8 @@ class LocusDetailViewModelTest {
         assertThat(f.dao.getById(id)).isNull()
         assertThat(recording.exists()).isFalse()
         assertThat(viewModel.isFinished.value).isTrue()
-        assertThat(viewModel.isMissing.value).isFalse()
+        assertThat(viewModel.lookup.value).isEqualTo(NoteLookup.HERE)
+        assertThat(syncs).isEqualTo(0)
     }
 
     @Test
@@ -213,7 +233,45 @@ class LocusDetailViewModelTest {
 
     @Test
     fun anUnknownNoteIsMissing() = test {
-        assertThat(open(UUID.randomUUID().toString()).isMissing.value).isTrue()
+        assertThat(open(UUID.randomUUID().toString()).lookup.value).isEqualTo(NoteLookup.MISSING)
+        assertThat(syncs).isEqualTo(1)
+    }
+
+    /** The push for a shared note is quicker than the download. */
+    @Test
+    fun aNoteThatHasNotArrivedYetIsFetchedBeforeAnyoneSaysItIsMissing() = test {
+        val downloaded = CompletableDeferred<Unit>()
+        onSync = { downloaded.await() }
+        val id = UUID.randomUUID().toString()
+        val viewModel = open(id)
+        assertThat(viewModel.lookup.value).isEqualTo(NoteLookup.SEARCHING)
+
+        val sent = f.add("gate code 9920", sharedBy = "Ben")
+        f.dao.insert(f.dao.getById(sent)!!.copy(id = id))
+        assertThat(viewModel.lookup.value).isEqualTo(NoteLookup.HERE)
+        assertThat(viewModel.locus.value!!.transcription).isEqualTo("gate code 9920")
+        downloaded.complete(Unit)
+        assertThat(viewModel.lookup.value).isEqualTo(NoteLookup.HERE)
+    }
+
+    @Test
+    fun withoutAConnectionANoteIsNotCalledMissing() = test {
+        onSync = { throw ApiException(ApiFailure.OFFLINE) }
+        val viewModel = open(UUID.randomUUID().toString())
+        assertThat(viewModel.lookup.value).isEqualTo(NoteLookup.FAILED)
+        onSync = {}
+        viewModel.searchAgain()
+        assertThat(viewModel.lookup.value).isEqualTo(NoteLookup.MISSING)
+    }
+
+    @Test
+    fun aReplacedRecordingIsOpenedAgain() = test {
+        val id = f.add(audio = recording.path)
+        open(id)
+        assertThat(players).hasSize(1)
+        recording.setLastModified(recording.lastModified() + 5_000)
+        f.dao.setAudioFilePath(id, recording.path)
+        assertThat(players).hasSize(2)
     }
 
     private companion object {

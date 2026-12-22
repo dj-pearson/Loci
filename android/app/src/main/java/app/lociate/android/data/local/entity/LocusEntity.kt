@@ -77,5 +77,16 @@ data class LocusEntity(
 
     /** True while a local change has not been accepted by the server. */
     @ColumnInfo(name = "needs_sync", defaultValue = "1")
-    val needsSync: Boolean = true
+    val needsSync: Boolean = true,
+
+    /**
+     * True for a note another member's sharing brought to this phone. It leaves again with
+     * the sharing. A note recorded here by an account that has signed out does not have it.
+     */
+    @ColumnInfo(name = "is_from_household", defaultValue = "0")
+    val isFromHousehold: Boolean = false,
+
+    /** The recording may have been replaced on another device since this file was stored. */
+    @ColumnInfo(name = "is_audio_stale", defaultValue = "0")
+    val isAudioStale: Boolean = false
 )

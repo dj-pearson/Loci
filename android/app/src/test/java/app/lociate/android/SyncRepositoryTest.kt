@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lociate.android.data.local.entity.LocusEntity
 import app.lociate.android.data.remote.api.ApiException
 import app.lociate.android.data.remote.api.ApiFailure
+import app.lociate.android.data.remote.api.ProfileDto
 import app.lociate.android.data.remote.api.SyncRepository
 import app.lociate.android.data.remote.dto.LocusRow
 import app.lociate.android.domain.model.LocusCategory
@@ -355,6 +356,182 @@ class SyncRepositoryTest {
         assertThat(local(mine)).isNotNull()
         sync()
         assertThat(local(theirs)).isNotNull()
+    }
+
+    // --- Another account on the same phone ---
+
+    private fun switchAccount(householdId: String?) {
+        runBlocking { f.profiles.clear() }
+        f.remote.auth = "auth-other"
+        f.profileRemote.profile = ProfileDto(id = OTHER, displayName = "Ben", timezone = null)
+        f.householdRemote.snapshot = householdId?.let { household(ownerId = OTHER) }
+        sync()
+    }
+
+    /** "Notes on this phone stay here", says the dialog that asks about signing out. */
+    @Test
+    fun whatTheFirstAccountSharedStaysWhenAnotherOneSignsIn() {
+        f.householdRemote.snapshot = household(ownerId = ME)
+        val synced = record(1) { copy(isShared = true, householdId = HOME) }
+        val edited = record(2) { copy(isShared = true, householdId = HOME) }
+        sync()
+        runBlocking { f.notes.edit(edited, LocusCategory.FOOD, "not sent yet", null) }
+
+        switchAccount(householdId = null)
+        assertThat(local(synced)).isNotNull()
+        assertThat(audioFile(synced).exists()).isTrue()
+        assertThat(local(edited)!!.transcription).isEqualTo("not sent yet")
+        assertThat(f.remote.rows.getValue(edited).transcription).isEqualTo("note 2")
+
+        // Back again, and the edit goes out with the sharing as it was.
+        runBlocking { f.profiles.clear() }
+        f.remote.auth = AUTH
+        f.profileRemote.profile = ProfileDto(id = ME, displayName = "Me", timezone = null)
+        f.householdRemote.snapshot = household(ownerId = ME)
+        sync()
+        assertThat(f.remote.rows.getValue(edited).transcription).isEqualTo("not sent yet")
+        assertThat(f.remote.rows.getValue(edited).isShared).isTrue()
+    }
+
+    /** Two members of one household share a phone: received as well, but recorded here. */
+    @Test
+    fun aNoteRecordedHereStaysAlsoAfterItCameFromTheHousehold() {
+        f.householdRemote.snapshot = household(ownerId = ME)
+        val id = record { copy(isShared = true, householdId = HOME) }
+        sync()
+        switchAccount(householdId = HOME)
+        f.remote.put(f.remote.rows.getValue(id).copy(transcription = "changed elsewhere"))
+        sync()
+        assertThat(local(id)!!.transcription).isEqualTo("changed elsewhere")
+        assertThat(runBlocking { f.notes.observeIsSharedByOther(id).first() }).isTrue()
+
+        runBlocking { f.households.leave(HOME, OTHER) }
+        assertThat(local(id)).isNotNull()
+        assertThat(audioFile(id).exists()).isTrue()
+    }
+
+    @Test
+    fun anotherAccountsNoteCannotBeShared() {
+        val synced = record(1)
+        sync()
+        val before = local(synced)
+        switchAccount(householdId = HOME)
+        runBlocking {
+            f.notes.setShared(synced, HOME)
+            assertThat(f.notes.observeIsFromAnotherAccount(synced).first()).isTrue()
+        }
+        sync()
+        assertThat(local(synced)).isEqualTo(before)
+        assertThat(audioFile(synced).exists()).isTrue()
+
+        val own = record(2)
+        sync()
+        runBlocking {
+            assertThat(f.notes.observeIsFromAnotherAccount(own).first()).isFalse()
+            f.notes.setShared(own, HOME)
+        }
+        sync()
+        assertThat(f.remote.rows.getValue(own).isShared).isTrue()
+    }
+
+    @Test
+    fun sharingTakenBackWhileItIsAnnouncedReachesTheServerInTheSamePass() {
+        f.householdRemote.snapshot = household(ownerId = ME)
+        val id = record { copy(isShared = true, householdId = HOME) }
+        f.remote.whileAnnouncing = { f.notes.setShared(it, null) }
+        sync()
+        assertThat(f.remote.rows.getValue(id).isShared).isFalse()
+        assertThat(local(id)!!.needsSync).isFalse()
+    }
+
+    // --- A recording replaced on another device ---
+
+    /** As iOS does it: the new file goes to the same path, before the row. */
+    private fun recordAgainElsewhere(id: String, text: String, path: String? = "same") {
+        val row = f.remote.rows.getValue(id)
+        f.remote.audio[row.audioUrl!!] = "new sound".toByteArray()
+        f.remote.put(
+            row.copy(
+                transcription = text,
+                audioUrl = row.audioUrl.takeIf { path != null },
+                clientUpdatedAt = "2026-03-01T00:00:00+00:00"
+            )
+        )
+    }
+
+    @Test
+    fun aRecordingReplacedOnAnotherPhoneIsDownloadedAgain() {
+        f.householdRemote.snapshot = household(ownerId = OTHER)
+        val mine = record(1)
+        val theirs = onServer(3, owner = OTHER, householdId = HOME)
+        sync()
+        // With speech recognition off the text can be the same as before.
+        recordAgainElsewhere(mine, text = "note 1")
+        recordAgainElsewhere(theirs, text = "gate code 9920")
+        sync()
+        for (id in listOf(mine, theirs)) {
+            assertThat(File(local(id)!!.audioFilePath).readText()).isEqualTo("new sound")
+            assertThat(local(id)!!.isAudioStale).isFalse()
+        }
+        assertThat(local(theirs)!!.transcription).isEqualTo("gate code 9920")
+    }
+
+    @Test
+    fun aReplacedRecordingIsKeptUntilTheNewOneCanBeHad() {
+        val id = record()
+        sync()
+        recordAgainElsewhere(id, text = "new words")
+        val path = f.remote.rows.getValue(id).audioUrl!!
+        val uploaded = f.remote.audio.remove(path)!!
+        sync()
+        assertThat(audioFile(id).readText()).isEqualTo("sound 1")
+
+        f.remote.audio[path] = uploaded
+        sync()
+        assertThat(audioFile(id).readText()).isEqualTo("new sound")
+    }
+
+    /** iOS clears the path until its upload has succeeded. */
+    @Test
+    fun anOldRecordingNeverReplacesTheNewOne() {
+        val id = record()
+        sync()
+        val path = f.remote.rows.getValue(id).audioUrl!!
+        recordAgainElsewhere(id, text = "new words", path = null)
+        sync()
+        runBlocking { f.notes.edit(id, LocusCategory.FOOD, "new words", null) }
+        sync()
+        assertThat(String(f.remote.audio.getValue(path))).isEqualTo("new sound")
+
+        f.remote.put(f.remote.rows.getValue(id).copy(audioUrl = path))
+        sync()
+        assertThat(audioFile(id).readText()).isEqualTo("new sound")
+    }
+
+    /** The server keeps the later version and answers the push with it. */
+    @Test
+    fun aRecordingThatWonAgainstAnEditHereIsDownloaded() {
+        val id = record()
+        sync()
+        recordAgainElsewhere(id, text = "new words")
+        val winner = f.remote.rows.getValue(id)
+        runBlocking { f.loci.update(local(id)!!.copy(category = "FOOD", updatedAt = 2_000, needsSync = true)) }
+        f.remote.answer = { winner }
+        sync()
+        assertThat(local(id)!!.transcription).isEqualTo("new words")
+        assertThat(audioFile(id).readText()).isEqualTo("new sound")
+    }
+
+    /** The author's new name touches every row, and must not fetch every recording again. */
+    @Test
+    fun aChangeMadeByTheServerItselfDownloadsNothing() {
+        val id = record()
+        sync()
+        f.remote.audio[f.remote.rows.getValue(id).audioUrl!!] = "never asked for".toByteArray()
+        f.remote.put(f.remote.rows.getValue(id).copy(createdByName = "New name"))
+        sync()
+        assertThat(local(id)!!.createdByName).isEqualTo("New name")
+        assertThat(audioFile(id).readText()).isEqualTo("sound 1")
     }
 
     @Test

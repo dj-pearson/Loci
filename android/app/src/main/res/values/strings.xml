@@ -227,6 +227,9 @@
     <!-- Links and app lock (US-322, US-323) -->
     <string name="note_not_found_title">Note not found</string>
     <string name="note_not_found_body">It may have been deleted, or it belongs to someone who no longer shares it with you.</string>
+    <string name="note_searching">Getting the note…</string>
+    <string name="note_unreachable_title">This note isn\'t on this phone yet</string>
+    <string name="note_unreachable_body">Lociate couldn\'t reach the server to get it. Check your connection and try again.</string>
     <string name="biometric_credential_missing">This phone no longer has a screen lock, so Lociate can\'t check that it\'s you. Set one up to open your notes. They are still here.</string>
     <string name="set_up_screen_lock">Set up a screen lock</string>
     <string name="set_up_screen_lock_subtitle">Opens this phone\'s security settings</string>
@@ -405,6 +408,7 @@
     <string name="plan_manage">Your plan</string>
 
     <string name="note_shared_by">Shared by %1$s</string>
+    <string name="note_from_another_account">This note was recorded with another account. To share it or back up changes, sign in to that account.</string>
     <string name="note_share_with">Share with %1$s</string>
 
     <string name="household_create_subtitle">Share notes with your family</string>
