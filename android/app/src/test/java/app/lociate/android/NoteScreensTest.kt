@@ -159,6 +159,21 @@ class NoteScreensTest {
     }
 
     @Test
+    fun aNoteAnEarlierAccountSharedFromHereCanBeChanged() {
+        val id = runBlocking {
+            f.signInAs(ME)
+            f.joinHousehold()
+            f.add("spare key", sharedBy = "Ben", isRecordedHere = true)
+        }
+        showNote(id)
+        compose.onNodeWithText(text(R.string.note_from_another_account)).assertExists()
+        compose.onNodeWithText(text(R.string.note_share_with, "The Millers")).assertDoesNotExist()
+        for (action in listOf(R.string.edit_locus, R.string.archive_locus, R.string.delete_locus)) {
+            compose.onNodeWithContentDescription(text(action)).assertExists()
+        }
+    }
+
+    @Test
     fun aNoteOfMyOwnCanBeShared() {
         val id = runBlocking {
             f.signInAs(ME)

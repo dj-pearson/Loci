@@ -19,11 +19,16 @@ class ArchivedNotes @Inject constructor(
      * Makes a note active again.
      *
      * @return false when the plan has no room for it. Archived notes don't count, so
-     *   without this check archiving would be a way around the free limit.
+     *   without this check archiving would be a way around the free limit. A note that
+     *   another account recorded here never counts, so there is always room for it.
      */
     suspend fun restore(id: String): Boolean {
         val active = locusRepository.observeOwnActiveCount().first()
-        if (active >= entitlements.tier.value.maxLoci) return false
+        if (active >= entitlements.tier.value.maxLoci &&
+            !locusRepository.observeIsFromAnotherAccount(id).first()
+        ) {
+            return false
+        }
         locusRepository.unarchive(id)
         return true
     }

@@ -36,8 +36,8 @@ interface LocusRepository {
     suspend fun delete(id: String)
 
     /**
-     * True for a note another member shared. Only its author can change one, so every
-     * change to it here is ignored.
+     * True for a note received from another member. Only its author can change one, so every
+     * change to it here is ignored. False for one that another account recorded on this phone.
      */
     fun observeIsSharedByOther(id: String): Flow<Boolean>
 

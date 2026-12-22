@@ -71,4 +71,17 @@ class ArchivedViewModelTest {
         awaitNotes { it.isEmpty() }
         assertThat(f.dao.getById(archived)).isNull()
     }
+
+    /** It never counted towards this account's limit, so it needs no room. */
+    @Test
+    fun aFullFreePlanStillRestoresWhatAnotherAccountRecordedHere() = runBlocking {
+        f.signInAs(ME)
+        val archived = f.add("old", isArchived = true, owner = OTHER)
+        repeat(SubscriptionTier.FREE.maxLoci) { f.add("note $it", owner = ME) }
+
+        viewModel.restore(archived)
+        awaitNotes { it.isEmpty() }
+        assertThat(f.dao.getById(archived)!!.isArchived).isFalse()
+        assertThat(viewModel.isAtNoteLimit.value).isFalse()
+    }
 }

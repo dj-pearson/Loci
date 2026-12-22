@@ -316,11 +316,13 @@ interface LocusDao {
     suspend fun updateSyncStatus(id: String, status: String)
 }
 
-/** Received from the household, or shared with it by an account that used this phone before. */
+/**
+ * Received from the household. A note that an earlier account recorded here can be changed here,
+ * also when that account shares it with the household this user is in.
+ */
 private const val SHARED_BY_OTHER = """
-    is_shared = 1 AND server_updated_at IS NOT NULL
+    is_from_household = 1 AND is_shared = 1 AND server_updated_at IS NOT NULL
     AND owner_user_id != (SELECT id FROM user_profile LIMIT 1)
-    AND (is_from_household = 1 OR household_id IN (SELECT id FROM households))
 """
 
 private const val IDS_SHARED_BY_OTHERS = "SELECT id FROM loci WHERE $SHARED_BY_OTHER"

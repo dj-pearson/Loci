@@ -11,7 +11,10 @@ enum class NotePeriod { TODAY, THIS_WEEK, EARLIER }
 
 data class ListedNote(
     val note: Locus,
-    /** False for a note another household member shared, which only they can change. */
+    /**
+     * False for a note received from another household member, which only they can change.
+     * True for one that an earlier account recorded on this phone.
+     */
     val isMine: Boolean,
     /** From where the user was last seen; set only when sorting by it. */
     val distanceMeters: Double? = null

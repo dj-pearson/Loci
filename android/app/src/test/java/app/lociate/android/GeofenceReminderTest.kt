@@ -422,6 +422,24 @@ class GeofenceReminderTest {
         assertThat(notifications().single().actions.map { it.title.toString() })
             .containsExactly("View")
     }
+
+    @Test
+    fun aNoteAnotherAccountRecordedHereCanBeArchivedFromItsReminder(): Unit = runBlocking {
+        val f = NoteFixture()
+        try {
+            f.signInAs(ME)
+            f.joinHousehold()
+            val id = f.add(createdAt = NOW - DAY_MS, sharedBy = "Ben", isRecordedHere = true)
+            val real = GeofenceEventHandler(context, f.repository, service, registry, widget, alerts)
+            real.onEntered(listOf(id), NOW)
+            assertThat(notifications().single().actions.map { it.title.toString() })
+                .containsExactly("View", "Archive").inOrder()
+            real.archive(id)
+            assertThat(f.dao.getById(id)!!.isArchived).isTrue()
+        } finally {
+            f.close()
+        }
+    }
 }
 
 private const val NOW = 1_800_000_000_000L

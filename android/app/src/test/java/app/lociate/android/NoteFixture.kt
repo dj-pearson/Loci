@@ -42,7 +42,15 @@ internal class NoteFixture {
     suspend fun signInAs(userId: String) =
         database.householdDao().insertUserProfile(UserProfileEntity(userId, "auth", "Ana"))
 
-    /** @return the id. */
+    /** This user and [OTHER] are in one household. */
+    suspend fun joinHousehold() = with(household(ownerId = OTHER)) {
+        database.householdDao().replaceHousehold(household, members)
+    }
+
+    /**
+     * @param isRecordedHere false for a shared note that the household brought here.
+     * @return the id.
+     */
     suspend fun add(
         text: String = "text",
         createdAt: Long = System.currentTimeMillis(),
@@ -52,7 +60,8 @@ internal class NoteFixture {
         isArchived: Boolean = false,
         sharedBy: String? = null,
         owner: String? = sharedBy?.let { OTHER },
-        remoteAudio: String? = null
+        remoteAudio: String? = null,
+        isRecordedHere: Boolean = sharedBy == null
     ): String {
         val note = LocusEntity(
             id = UUID.randomUUID().toString(),
@@ -65,7 +74,8 @@ internal class NoteFixture {
             isArchived = isArchived,
             isShared = sharedBy != null,
             ownerUserId = owner,
-            isFromHousehold = sharedBy != null,
+            householdId = HOME.takeIf { sharedBy != null },
+            isFromHousehold = !isRecordedHere,
             createdByName = sharedBy,
             serverUpdatedAt = 1,
             remoteAudioPath = remoteAudio,

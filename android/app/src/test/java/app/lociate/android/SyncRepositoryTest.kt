@@ -414,11 +414,43 @@ class SyncRepositoryTest {
         f.remote.put(f.remote.rows.getValue(id).copy(transcription = "changed elsewhere"))
         sync()
         assertThat(local(id)!!.transcription).isEqualTo("changed elsewhere")
-        assertThat(runBlocking { f.notes.observeIsSharedByOther(id).first() }).isTrue()
+        assertThat(runBlocking { f.notes.observeIsSharedByOther(id).first() }).isFalse()
 
         runBlocking { f.households.leave(HOME, OTHER) }
         assertThat(local(id)).isNotNull()
         assertThat(audioFile(id).exists()).isTrue()
+    }
+
+    /** It is changed on this phone only, until the account that recorded it is back. */
+    @Test
+    fun whatIsChangedInAnotherAccountsNoteStaysHere() {
+        f.householdRemote.snapshot = household(ownerId = ME)
+        val edited = record(1) { copy(isShared = true, householdId = HOME) }
+        val archived = record(2) { copy(isShared = true, householdId = HOME) }
+        val deleted = record(3) { copy(isShared = true, householdId = HOME) }
+        val theirs = listOf(edited, archived, deleted)
+        sync()
+        switchAccount(householdId = HOME)
+        val onServer = f.remote.rows.toMap()
+        val recordings = f.remote.audio.keys.toSet()
+
+        runBlocking {
+            f.notes.edit(edited, LocusCategory.FOOD, "changed by Ben", null)
+            f.notes.archive(archived)
+            f.notes.delete(deleted)
+        }
+        sync()
+        sync()
+        assertThat(f.remote.rows).isEqualTo(onServer)
+        assertThat(f.remote.audio.keys).isEqualTo(recordings)
+        assertThat(local(edited)!!.transcription).isEqualTo("changed by Ben")
+        assertThat(local(archived)!!.isArchived).isTrue()
+        assertThat(runBlocking { f.notes.getById(deleted) }).isNull()
+
+        runBlocking { f.households.leave(HOME, OTHER) }
+        for (id in theirs) assertThat(local(id)!!.ownerUserId).isEqualTo(ME)
+        assertThat(audioFile(edited).exists()).isTrue()
+        assertThat(audioFile(archived).exists()).isTrue()
     }
 
     @Test

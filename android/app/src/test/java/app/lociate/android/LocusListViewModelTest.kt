@@ -29,6 +29,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -269,5 +270,25 @@ class LocusListViewModelTest {
         assertThat(viewModel.syncProblem.value).isEqualTo(SyncProblem.SERVER)
         progress.value = SyncProgress(problem = SyncProblem.OFFLINE)
         assertThat(viewModel.syncProblem.value).isNull()
+    }
+
+    /** Only what the household sent is off limits, also when both authors are in it. */
+    @Test
+    fun aNoteAnotherAccountRecordedHereIsNotAFamilyNote() = test { viewModel ->
+        f.signInAs(ME)
+        f.joinHousehold()
+        val recordedHere = f.add(sharedBy = "Ben", isRecordedHere = true)
+        val received = f.add(sharedBy = "Ben")
+        assertThat(viewModel.shown.associate { it.id to it.isMine })
+            .containsExactly(recordedHere, true, received, false)
+
+        viewModel.startSelecting(recordedHere)
+        viewModel.toggleSelected(received)
+        assertThat(viewModel.state.value.selected).containsExactly(recordedHere)
+
+        viewModel.archive(listOf(recordedHere))
+        assertThat(viewModel.shownIds).containsExactly(received)
+        assertThat(f.repository.observeArchived().first().map { it.id.toString() })
+            .containsExactly(recordedHere)
     }
 }
