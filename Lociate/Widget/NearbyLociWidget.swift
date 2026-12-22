@@ -6,169 +6,140 @@ struct NearbyLociWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: NearbyLociTimelineProvider()) { entry in
-            NearbyLociWidgetEntryView(entry: entry)
-                .containerBackground(.fill.tertiary, for: .widget)
+            NearbyLociWidgetView(content: entry.content)
+                .containerBackground(Color(.widgetBackground), for: .widget)
         }
-        .configurationDisplayName(String(localized: "Nearby Loci"))
+        .configurationDisplayName(String(localized: "Nearby Notes"))
         .description(String(localized: "See your nearest voice notes at a glance."))
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
-// MARK: - Entry View
+struct NearbyLociWidgetView: View {
+    let content: WidgetContent
 
-struct NearbyLociWidgetEntryView: View {
-    let entry: NearbyLociEntry
-
-    @Environment(\.widgetFamily) var widgetFamily
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.isLocked {
-            lockedState
-        } else if entry.loci.isEmpty {
-            emptyState
-        } else {
-            switch widgetFamily {
-            case .systemSmall:
-                smallWidget
-            case .systemMedium:
-                mediumWidget
-            default:
-                smallWidget
+        switch content {
+        case .notes(let notes) where family == .systemMedium:
+            list(notes)
+        case .notes(let notes):
+            if let nearest = notes.first {
+                single(nearest)
             }
+        case .noNotes:
+            message(
+                title: String(localized: "No notes nearby"),
+                text: String(localized: "Leave one here to find it again.")
+            )
+        case .noPlace:
+            message(
+                title: String(localized: "Where are you?"),
+                text: String(localized: "Open Lociate and allow location to see notes near you.")
+            )
+        case .locked:
+            message(
+                title: String(localized: "Notes near you"),
+                text: String(localized: "The widget is part of Premium and Family.")
+            )
+            .widgetURL(URL(string: "lociate://paywall/widget"))
         }
     }
 
-    // MARK: - Small Widget
+    // MARK: - Notes
 
-    private var smallWidget: some View {
-        let locus = entry.loci[0]
-        return VStack(alignment: .leading, spacing: 6) {
+    private func single(_ note: NearbyNote) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
             HStack {
-                Image(systemName: locus.category.systemImageName)
-                    .font(.title3)
-                    .foregroundStyle(locus.category.color)
-                Spacer()
-                Text(locus.formattedDistance)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                CategoryBadge(category: note.category)
+                Spacer(minLength: Space.xxs)
+                Text(note.distance.formattedDistance)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.inkSecondary)
             }
 
-            if let locationName = locus.locationName {
-                Text(locationName)
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
-
-            Text(locus.transcription)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(title(of: note))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.ink)
                 .lineLimit(3)
-                .frame(maxHeight: .infinity, alignment: .top)
-        }
-        .widgetURL(Self.deepLink(for: locus))
-    }
-
-    // MARK: - Row
-
-    /// One locus row in the medium widget, shared by the linked and unlinked branches.
-    private func row(for locus: NearbyLocusData) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: locus.category.systemImageName)
-                .font(.caption)
-                .foregroundStyle(locus.category.color)
-                .frame(width: 20)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(locus.locationName ?? locus.category.displayName)
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Text(locus.transcription)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Text(locus.formattedDistance)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    /// The `lociate://locus/{id}` deep link `NavigationRouter` resolves.
-    private static func deepLink(for locus: NearbyLocusData) -> URL? {
-        URL(string: "lociate://locus/\(locus.id.uuidString)")
-    }
-
-    // MARK: - Medium Widget
-
-    private var mediumWidget: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.caption)
-                    .foregroundStyle(.blue)
-                Text(String(localized: "Nearby Loci"))
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                Spacer()
-            }
-            .padding(.bottom, 2)
-
-            ForEach(entry.loci.prefix(3)) { locus in
-                // The row renders either way; only the tap target depends on the URL
-                // parsing, so an unparseable one degrades to a non-tappable row rather
-                // than trapping.
-                if let destination = Self.deepLink(for: locus) {
-                    Link(destination: destination) { row(for: locus) }
-                } else {
-                    row(for: locus)
-                }
-            }
+                .privacySensitive()
 
             Spacer(minLength: 0)
+
+            if let place = note.locationName {
+                Text(place)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .privacySensitive()
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
+        .widgetURL(note.link)
     }
 
-    // MARK: - Locked State
-
-    private var lockedState: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "lock.fill")
-                .font(.title2)
-                .foregroundStyle(.orange)
-            Text(String(localized: "Upgrade to Premium"))
-                .font(.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(.primary)
-            Text(String(localized: "See nearby loci on your home screen"))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+    private func list(_ notes: [NearbyNote]) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            ForEach(notes) { note in
+                // Without a link the row still shows. It just opens the app.
+                if let link = note.link {
+                    Link(destination: link) { row(note) }
+                } else {
+                    row(note)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .widgetURL(URL(string: "lociate://paywall/widget"))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: notes.count == 3 ? .leading : .topLeading)
     }
 
-    // MARK: - Empty State
+    private func row(_ note: NearbyNote) -> some View {
+        HStack(spacing: Space.sm) {
+            CategoryBadge(category: note.category)
 
-    private var emptyState: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "mappin.slash")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            Text(String(localized: "No nearby loci"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title(of: note))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Text(note.locationName ?? note.category.displayName)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+            }
+            .privacySensitive()
+
+            Spacer(minLength: 0)
+
+            Text(note.distance.formattedDistance)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.inkSecondary)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func title(of note: NearbyNote) -> String {
+        note.transcription.isEmpty ? String(localized: "Voice Note") : note.transcription
+    }
+
+    // MARK: - Nothing to show
+
+    private func message(title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            BrandMark(size: 32)
+            Spacer(minLength: 0)
+            Text(title)
+                .font(.sectionTitle)
+                .foregroundStyle(Palette.ink)
+                .minimumScaleFactor(0.8)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Palette.inkSecondary)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -177,17 +148,15 @@ struct NearbyLociWidgetEntryView: View {
 #Preview("Small", as: .systemSmall) {
     NearbyLociWidget()
 } timeline: {
-    NearbyLociEntry(date: .now, loci: NearbyLociTimelineProvider.sampleData)
+    NearbyLociEntry(date: .now, content: .sample)
+    NearbyLociEntry(date: .now, content: .noNotes)
+    NearbyLociEntry(date: .now, content: .noPlace)
+    NearbyLociEntry(date: .now, content: .locked)
 }
 
 #Preview("Medium", as: .systemMedium) {
     NearbyLociWidget()
 } timeline: {
-    NearbyLociEntry(date: .now, loci: NearbyLociTimelineProvider.sampleData)
-}
-
-#Preview("Empty", as: .systemSmall) {
-    NearbyLociWidget()
-} timeline: {
-    NearbyLociEntry(date: .now, loci: [])
+    NearbyLociEntry(date: .now, content: .sample)
+    NearbyLociEntry(date: .now, content: .locked)
 }

@@ -18,7 +18,7 @@ struct LocalDataWiper {
         "loci_account_link_purpose",
     ]
     private static let defaultsPrefixes = ["loci_edited_transcription_", "loci_pending_profile_"]
-    private static let widgetKeys = ["widget_last_latitude", "widget_last_longitude", "widget_is_premium"]
+    private static let widgetKeys = WidgetSettings.Key.allCases.map(\.rawValue)
 
     let container: ModelContainer
     var documentsDirectory: URL = .documentsDirectory

@@ -1,4 +1,3 @@
-import CoreLocation
 import Foundation
 
 // MARK: - Haversine Distance
@@ -32,27 +31,4 @@ enum HaversineDistance {
 
 private extension Double {
     var degreesToRadians: Double { self * .pi / 180 }
-}
-
-// MARK: - CLLocationCoordinate2D Extension
-
-extension CLLocationCoordinate2D {
-    /// Returns the Haversine distance in meters to another coordinate.
-    func distance(to other: CLLocationCoordinate2D) -> CLLocationDistance {
-        HaversineDistance.distance(
-            lat1: latitude, lon1: longitude,
-            lat2: other.latitude, lon2: other.longitude
-        )
-    }
-}
-
-// MARK: - Array<Locus> Extensions
-
-extension Array where Element: Locus {
-    /// Returns the array sorted by ascending distance from the given coordinate.
-    func sortedByDistance(from coordinate: CLLocationCoordinate2D) -> [Locus] {
-        sorted { lhs, rhs in
-            lhs.coordinate.distance(to: coordinate) < rhs.coordinate.distance(to: coordinate)
-        }
-    }
 }
