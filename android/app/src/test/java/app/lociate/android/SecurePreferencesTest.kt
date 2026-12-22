@@ -138,6 +138,24 @@ class SecurePreferencesTest {
         assertThat(manager.loadSession()).isNull()
     }
 
+    @Test
+    fun `clearing keeps only the named values`() {
+        val inMemory = SecurePreferences(FakeFiles(failures = Int.MAX_VALUE))
+        for (prefs in listOf(SecurePreferences(FakeFiles()), inMemory)) {
+            prefs.putStringNow("kept", "a")
+            prefs.putBoolean("kept_too", true)
+            prefs.putString("gone", "b")
+            prefs.putLong("gone_too", 1)
+
+            prefs.clearExcept(setOf("kept", "kept_too", "never_set"))
+
+            assertThat(prefs.getString("kept")).isEqualTo("a")
+            assertThat(prefs.getBoolean("kept_too")).isTrue()
+            assertThat(prefs.getString("gone")).isNull()
+            assertThat(prefs.getLong("gone_too")).isEqualTo(0)
+        }
+    }
+
     /** Robolectric has no AndroidKeyStore, so this is the real failure path end to end. */
     @Test
     fun `nothing is written in the clear when the real Keystore is missing`() = runTest {

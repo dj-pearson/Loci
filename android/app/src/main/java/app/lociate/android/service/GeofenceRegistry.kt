@@ -37,6 +37,17 @@ class GeofenceRegistry @Inject constructor(private val securePreferences: Secure
         write(KEY_NOTIFIED, read<Long>(KEY_NOTIFIED) - ids.toSet())
     }
 
+    /**
+     * Forgets where the other notes were and when they rang. An id whose removal failed stays
+     * without its place, so that the next reconcile can still remove it.
+     */
+    @Synchronized
+    fun forgetAllBut(ids: Set<String>) {
+        write(KEY_REGISTERED, registered().mapValues { (id, place) -> if (id in ids) place else "" })
+        write(KEY_NOTIFIED, read<Long>(KEY_NOTIFIED).filterKeys { it in ids })
+        write(KEY_HELD, held().filterKeys { it in ids })
+    }
+
     /** Notes the user came back to during quiet hours, with the time of the visit. */
     @Synchronized
     fun held(): Map<String, Long> = read(KEY_HELD)
@@ -73,9 +84,12 @@ class GeofenceRegistry @Inject constructor(private val securePreferences: Secure
     private inline fun <reified V> write(key: String, value: Map<String, V>) =
         securePreferences.putString(key, Json.encodeToString(value))
 
-    private companion object {
-        const val KEY_REGISTERED = "geofences_registered"
-        const val KEY_NOTIFIED = "geofences_notified"
-        const val KEY_HELD = "geofences_held"
+    companion object {
+        private const val KEY_REGISTERED = "geofences_registered"
+        private const val KEY_NOTIFIED = "geofences_notified"
+        private const val KEY_HELD = "geofences_held"
+
+        /** Everything this stores. */
+        val KEYS = setOf(KEY_REGISTERED, KEY_NOTIFIED, KEY_HELD)
     }
 }

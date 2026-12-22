@@ -18,6 +18,7 @@ import app.lociate.android.data.repository.ExportedNotes
 import app.lociate.android.data.repository.LocalDataEraser
 import app.lociate.android.service.AlertSettings
 import app.lociate.android.service.AudioRecorderService
+import app.lociate.android.service.GeofenceRegistry
 import app.lociate.android.ui.screen.data.DataProgress
 import app.lociate.android.ui.screen.data.DataViewModel
 import app.lociate.android.util.SecurePreferences
@@ -73,6 +74,7 @@ class AccountDataTest {
         f.context,
         f.database,
         f.geofences,
+        GeofenceRegistry(f.preferences),
         f.sync,
         f.preferences,
         mockk(relaxed = true),
@@ -108,7 +110,15 @@ class AccountDataTest {
 
     private fun viewModel() = DataViewModel(
         exporter,
-        AccountRepository(edge, auth.repository, eraser),
+        AccountRepository(
+            edge,
+            auth.repository,
+            f.profiles,
+            f.loci,
+            f.remover,
+            eraser,
+            f.preferences
+        ),
         auth.repository,
         f.profiles,
         f.households,
@@ -159,6 +169,19 @@ class AccountDataTest {
         coVerify { f.geofences.removeGeofence("one") }
         // It protects the phone, and only somebody who can open it may turn it off.
         assertThat(f.preferences.getBoolean(SecurePreferences.KEY_BIOMETRIC_ENABLED)).isTrue()
+    }
+
+    @Test
+    fun theScreenSaysWhenAnotherAccountsNotesStay() {
+        assertThat(viewModel().uiState.value.keepsOtherNotes).isFalse()
+        runBlocking {
+            f.loci.insert(note("shared").copy(ownerUserId = OTHER, isFromHousehold = true))
+        }
+        assertThat(viewModel().uiState.value.keepsOtherNotes).isFalse()
+        runBlocking { f.loci.insert(note("theirs").copy(ownerUserId = OTHER)) }
+        val model = viewModel()
+        assertThat(runBlocking { withTimeout(5_000) { model.uiState.first { it.keepsOtherNotes } } })
+            .isNotNull()
     }
 
     @Test

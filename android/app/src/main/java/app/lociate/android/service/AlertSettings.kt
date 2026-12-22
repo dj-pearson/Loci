@@ -72,10 +72,13 @@ class AlertSettings @Inject constructor(private val securePreferences: SecurePre
         )
     }
 
-    private companion object {
-        const val KEY_ENABLED = "alerts_enabled"
-        const val KEY_QUIET = "alerts_quiet_enabled"
-        const val KEY_QUIET_START = "alerts_quiet_start"
-        const val KEY_QUIET_END = "alerts_quiet_end"
+    companion object {
+        private const val KEY_ENABLED = "alerts_enabled"
+        private const val KEY_QUIET = "alerts_quiet_enabled"
+        private const val KEY_QUIET_START = "alerts_quiet_start"
+        private const val KEY_QUIET_END = "alerts_quiet_end"
+
+        /** Everything this stores. */
+        val KEYS = setOf(KEY_ENABLED, KEY_QUIET, KEY_QUIET_START, KEY_QUIET_END)
     }
 }

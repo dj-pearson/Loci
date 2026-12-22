@@ -110,10 +110,15 @@ class SyncRepository @Inject constructor(
         }
     }
 
-    /** Runs [block] while no pass is running, and starts over afterwards. */
+    /** `public.users.id` of the account whose sync state is stored. */
+    fun stateOwner(): String? = storedState()?.userId
+
+    /**
+     * Runs [block] while no pass is running. The stored state is its to clear: it may belong
+     * to an account that stays.
+     */
     suspend fun resetWith(block: suspend () -> Unit) = passes.withLock {
         block()
-        securePreferences.remove(KEY_STATE)
         _progress.value = SyncProgress()
     }
 

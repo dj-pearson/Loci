@@ -393,6 +393,7 @@
         <item quantity="other">Exported %d notes.</item>
     </plurals>
     <string name="delete_account_body">Deletes your account, all your notes and their recordings, from our server and from this phone. This can\'t be undone.</string>
+    <string name="delete_account_other_notes">Notes that another account recorded on this phone stay here, with their recordings.</string>
     <string name="delete_account_household">You own the household \"%1$s\". It\'s deleted too, for everyone in it.</string>
     <string name="delete_account_subscription">A subscription keeps renewing until you cancel it in Google Play.</string>
     <string name="delete_account_word">DELETE</string>
@@ -400,6 +401,7 @@
     <string name="delete_account_action">Delete my account</string>
     <string name="delete_account_sign_in_body">To make sure it\'s you, enter the password for %1$s.</string>
     <string name="delete_account_failed">Your account wasn\'t deleted, and your notes are still here. Try again.</string>
+    <string name="delete_account_leftovers">Your account is deleted, but some of its data is still on this phone. It\'s removed the next time Lociate starts.</string>
     <string name="help_support">Help and support</string>
     <string name="app_version">Lociate %1$s</string>
     <string name="subscription_section">Subscription</string>

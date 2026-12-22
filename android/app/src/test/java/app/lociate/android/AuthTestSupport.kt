@@ -70,11 +70,13 @@ class FakeAuthGateway : AuthGateway {
     }
 }
 
-internal class AuthFixture(scope: CoroutineScope) {
+internal class AuthFixture(
+    scope: CoroutineScope,
+    val preferences: SecurePreferences = inMemoryPreferences(),
+    val profile: ProfileRepository = mockk(relaxed = true)
+) {
     val gateway = FakeAuthGateway()
-    val preferences = inMemoryPreferences()
     val tracker = LoginAttemptTracker(preferences)
-    val profile = mockk<ProfileRepository>(relaxed = true)
     val push = mockk<PushRegistrationService>(relaxed = true)
     val audit = mockk<SecurityAuditLogger>(relaxed = true)
     val repository = AuthRepository(gateway, profile, preferences, tracker, push, audit, scope)

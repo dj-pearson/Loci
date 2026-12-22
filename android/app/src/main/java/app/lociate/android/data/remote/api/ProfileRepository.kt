@@ -27,6 +27,15 @@ class ProfileRepository @Inject constructor(
 ) {
     val profile: Flow<UserProfileEntity?> = householdDao.observeUserProfile()
 
+    /**
+     * `public.users.id` of the account, or null when the server has no profile for it.
+     *
+     * @throws ApiException when it is not known here and could not be asked for.
+     */
+    suspend fun userIdOf(authId: String): String? =
+        householdDao.getUserProfile()?.takeIf { it.authId == authId }?.id
+            ?: remote.fetch(authId)?.id
+
     /** Best effort: on failure the cached profile stays and the next launch tries again. */
     suspend fun refresh(authId: String) {
         val cached = householdDao.getUserProfile()

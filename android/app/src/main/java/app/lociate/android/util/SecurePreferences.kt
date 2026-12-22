@@ -3,6 +3,7 @@ package app.lociate.android.util
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.WorkerThread
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import java.io.File
@@ -82,6 +83,12 @@ class SecurePreferences internal constructor(private val files: SecureStoreFiles
 
     fun putString(key: String, value: String) = put(key, value) { putString(key, value) }
 
+    /** On the disk when this returns, for what has to survive the app being closed right after. */
+    @WorkerThread
+    fun putStringNow(key: String, value: String) {
+        if (prefs != null) prefs.edit().putString(key, value).commit() else memory[key] = value
+    }
+
     fun getString(key: String, default: String? = null): String? =
         if (prefs != null) prefs.getString(key, default) else memory[key] as? String ?: default
 
@@ -106,6 +113,17 @@ class SecurePreferences internal constructor(private val files: SecureStoreFiles
 
     fun clear() {
         if (prefs != null) prefs.edit().clear().apply() else memory.clear()
+    }
+
+    /** Removes everything else in one step, so no crash can take a kept value along. */
+    fun clearExcept(kept: Set<String>) {
+        if (prefs == null) {
+            memory.keys.retainAll(kept)
+            return
+        }
+        val editor = prefs.edit()
+        (prefs.all.keys - kept).forEach { editor.remove(it) }
+        editor.apply()
     }
 
     private fun put(key: String, value: Any, write: SharedPreferences.Editor.() -> Unit) {

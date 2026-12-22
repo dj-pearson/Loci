@@ -68,6 +68,14 @@ fun DataScreen(
                 onDelete = viewModel::deleteAccount,
                 onPassword = viewModel::confirmWithPassword
             )
+        } else if (state.progress.hasLeftovers) {
+            HorizontalDivider()
+            Text(
+                text = stringResource(R.string.delete_account_leftovers),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
 }
@@ -121,6 +129,12 @@ private fun DeleteSection(
         text = stringResource(R.string.delete_account_body),
         style = MaterialTheme.typography.bodyLarge
     )
+    if (state.keepsOtherNotes) {
+        Text(
+            text = stringResource(R.string.delete_account_other_notes),
+            style = MaterialTheme.typography.bodyLarge
+        )
+    }
     state.ownedHousehold?.let {
         Text(
             text = stringResource(R.string.delete_account_household, it),

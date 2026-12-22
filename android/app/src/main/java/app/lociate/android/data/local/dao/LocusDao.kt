@@ -264,6 +264,37 @@ interface LocusDao {
     @Query("SELECT id FROM loci")
     suspend fun getAllIds(): List<String>
 
+    @Query("SELECT * FROM loci")
+    suspend fun getAllIncludingDeleted(): List<LocusEntity>
+
+    @Query("SELECT * FROM loci WHERE owner_user_id = :userId")
+    suspend fun getOwnedBy(userId: String): List<LocusEntity>
+
+    /**
+     * Removes a deleted account's notes, the ones nobody owned at that time and the ones a
+     * household brought here. What another account recorded on this phone stays.
+     */
+    @Query(
+        """
+        DELETE FROM loci
+        WHERE is_from_household = 1 OR owner_user_id = :userId
+        OR (owner_user_id IS NULL AND created_at <= :deletedAt)
+        """
+    )
+    suspend fun deleteForAccount(userId: String?, deletedAt: Long)
+
+    /** The visible notes that [deleteForAccount] would leave for the user who is signed in. */
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM loci
+            WHERE deleted_at IS NULL AND is_from_household = 0 AND owner_user_id IS NOT NULL
+            AND owner_user_id != COALESCE((SELECT id FROM user_profile LIMIT 1), '')
+        )
+        """
+    )
+    fun observeHasNotesOfOtherAccounts(): Flow<Boolean>
+
     /** Everything an export holds, archived notes included. */
     @Query("SELECT * FROM loci WHERE deleted_at IS NULL ORDER BY created_at")
     suspend fun getAllForExport(): List<LocusEntity>

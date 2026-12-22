@@ -7,6 +7,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.AuthState
+import app.lociate.android.data.repository.AccountRepository
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.di.ApplicationScope
 import app.lociate.android.service.GeofenceRegistrationWorker
@@ -38,6 +39,9 @@ class LociateApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var accountRepository: AccountRepository
 
     @Inject
     lateinit var syncScheduler: SyncScheduler
@@ -84,7 +88,11 @@ class LociateApplication : Application(), Configuration.Provider {
         createNotificationChannels()
 
         // US-312: off the main thread because it reads the encrypted session.
-        applicationScope.launch { authRepository.restoreAndObserveSession() }
+        applicationScope.launch {
+            // US-330: a deletion that was cut short comes first, or its session would return.
+            accountRepository.finishErasure()
+            authRepository.restoreAndObserveSession()
+        }
 
         // US-328: which plan the account has. It used to be read only by the paywall.
         applicationScope.launch { entitlements.follow(authRepository.authState) }

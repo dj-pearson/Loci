@@ -35,6 +35,8 @@ data class DataUiState(
     val email: String? = null,
     /** The household that would be deleted along with the account. */
     val ownedHousehold: String? = null,
+    /** Notes another account recorded on this phone. They outlast this one. */
+    val keepsOtherNotes: Boolean = false,
     val hasPlan: Boolean = false,
     val progress: DataProgress = DataProgress()
 )
@@ -47,7 +49,9 @@ data class DataProgress(
     /** The last sign-in is too long ago, so the server wants the password first. */
     val needsPassword: Boolean = false,
     val deleteError: AuthMessage? = null,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    /** The account is gone, but this phone could not be cleared of it yet. */
+    val hasLeftovers: Boolean = false
 )
 
 /** Export and account deletion (US-240, US-330). */
@@ -66,13 +70,14 @@ class DataViewModel @Inject constructor(
     val uiState: StateFlow<DataUiState> = combine(
         authRepository.authState,
         profileRepository.profile,
-        householdRepository.household,
+        combine(householdRepository.household, accounts.keepsOtherNotes, ::Pair),
         entitlements.tier,
         progress
-    ) { auth, profile, household, tier, progress ->
+    ) { auth, profile, (household, keepsOtherNotes), tier, progress ->
         DataUiState(
             email = (auth as? AuthState.Authenticated)?.email,
             ownedHousehold = household?.takeIf { it.ownerId == profile?.id }?.name,
+            keepsOtherNotes = keepsOtherNotes,
             hasPlan = tier != SubscriptionTier.FREE,
             progress = progress
         )
@@ -126,8 +131,10 @@ class DataViewModel @Inject constructor(
                 return@launch
             }
             try {
-                accounts.deleteAccount()
-                progress.update { it.copy(isDeleting = false, isDeleted = true) }
+                val isCleared = accounts.deleteAccount()
+                progress.update {
+                    it.copy(isDeleting = false, isDeleted = isCleared, hasLeftovers = !isCleared)
+                }
             } catch (e: ApiException) {
                 progress.update { it.after(e) }
             }
