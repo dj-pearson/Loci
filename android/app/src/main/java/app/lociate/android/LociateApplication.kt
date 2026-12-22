@@ -6,18 +6,23 @@ import android.app.NotificationManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import app.lociate.android.data.remote.api.AuthRepository
+import app.lociate.android.data.remote.api.AuthState
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.di.ApplicationScope
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.service.GeofenceRegistry
 import app.lociate.android.service.PushRegistrationService
 import app.lociate.android.service.RecordingDraftStore
+import app.lociate.android.service.SyncScheduler
 import app.lociate.android.service.SyncWorker
 import app.lociate.android.util.CrashReporting
 import app.lociate.android.util.SecurePreferences
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -32,6 +37,9 @@ class LociateApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
 
     @Inject
     lateinit var entitlements: EntitlementRepository
@@ -77,17 +85,9 @@ class LociateApplication : Application(), Configuration.Provider {
         // US-328: which plan the account has. It used to be read only by the paywall.
         applicationScope.launch { entitlements.follow(authRepository.authState) }
 
-        // US-197: request the FCM token and flush anything queued from a previous
-        // session that could not reach the server. Off the main thread — this does
-        // network I/O and must not delay first frame.
-        if (BuildConfig.FCM_ENABLED) {
-            applicationScope.launch {
-                pushRegistrationService.registerForPush()
-                pushRegistrationService.syncPendingToken()
-            }
-        } else {
-            Timber.i("FCM disabled in this build — no google-services.json")
-        }
+        // US-331: gives the signed-in account this phone's push token, or finishes a
+        // sign-out that was offline. Waits for a connection.
+        pushRegistrationService.requestReconcile()
 
         // US-219: Android drops geofences on a reboot, a force stop or a permission change
         // and does not say so, so every cold start registers them again.
@@ -96,6 +96,14 @@ class LociateApplication : Application(), Configuration.Provider {
 
         // US-318: a process that died while recording left a file nothing can play.
         applicationScope.launch { recordingDraftStore.deleteOrphans() }
+
+        // US-325: a sign-in or a new plan is the moment to bring the notes together.
+        applicationScope.launch {
+            combine(authRepository.authState, entitlements.tier, ::Pair)
+                .distinctUntilChanged()
+                .filter { (auth, _) -> auth is AuthState.Authenticated }
+                .collect { syncScheduler.requestSync() }
+        }
 
         // US-194: the sync worker was never scheduled either, so even a working
         // upload would only have run on an explicit pull-to-refresh.
@@ -111,42 +119,47 @@ class LociateApplication : Application(), Configuration.Provider {
         )
     }
 
+    /** Also renames them after a change of language, which is why it runs every time. */
     private fun createNotificationChannels() {
-        val manager = getSystemService(NotificationManager::class.java)
+        fun channel(id: String, name: Int, description: Int, importance: Int) =
+            NotificationChannel(id, getString(name), importance).also {
+                it.description = getString(description)
+            }
 
-        val geofenceChannel = NotificationChannel(
-            CHANNEL_GEOFENCE,
-            "Nearby Loci",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Notifications when you return to a saved location"
-            enableVibration(true)
-        }
-
-        val syncChannel = NotificationChannel(
-            CHANNEL_SYNC,
-            "Sync Status",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Background sync progress"
-        }
-
-        val recordingChannel = NotificationChannel(
-            CHANNEL_RECORDING,
-            "Recording",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Active voice recording indicator"
-        }
-
-        manager.createNotificationChannels(
-            listOf(geofenceChannel, syncChannel, recordingChannel)
+        getSystemService(NotificationManager::class.java).createNotificationChannels(
+            listOf(
+                channel(
+                    CHANNEL_GEOFENCE,
+                    R.string.channel_nearby,
+                    R.string.channel_nearby_description,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply { enableVibration(true) },
+                channel(
+                    CHANNEL_SHARED,
+                    R.string.channel_shared,
+                    R.string.channel_shared_description,
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ),
+                channel(
+                    CHANNEL_DIGEST,
+                    R.string.digest_title,
+                    R.string.digest_subtitle,
+                    NotificationManager.IMPORTANCE_LOW
+                ),
+                channel(
+                    CHANNEL_RECORDING,
+                    R.string.channel_recording,
+                    R.string.channel_recording_description,
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
         )
     }
 
     companion object {
         const val CHANNEL_GEOFENCE = "geofence_notifications"
-        const val CHANNEL_SYNC = "sync_notifications"
+        const val CHANNEL_SHARED = "shared_note_notifications"
+        const val CHANNEL_DIGEST = "weekly_summary_notifications"
         const val CHANNEL_RECORDING = "recording_notifications"
     }
 }

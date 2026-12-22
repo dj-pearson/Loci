@@ -36,6 +36,7 @@ import app.lociate.android.ui.screen.auth.ForgotPasswordScreen
 import app.lociate.android.ui.screen.auth.NewPasswordScreen
 import app.lociate.android.ui.screen.auth.SignInScreen
 import app.lociate.android.ui.screen.auth.SignUpScreen
+import app.lociate.android.ui.screen.data.DataScreen
 import app.lociate.android.ui.screen.detail.LocusDetailScreen
 import app.lociate.android.ui.screen.household.CreateHouseholdScreen
 import app.lociate.android.ui.screen.household.HouseholdMembersScreen
@@ -72,6 +73,9 @@ sealed class Screen(val route: String) {
     data object JoinHousehold : Screen("household/join")
     data object HouseholdMembers : Screen("household/members")
     data object Paywall : Screen("paywall")
+
+    /** US-330: export, and account deletion. */
+    data object Data : Screen("data")
 
     /** US-216: read-only security audit log, matching the iOS view. */
     data object SecurityAuditLog : Screen("security/audit-log")
@@ -229,7 +233,15 @@ fun LociateNavHost(
                     onUpgradeClick = { navController.navigate(Screen.Paywall.route) },
                     onSecurityActivityClick = {
                         navController.navigate(Screen.SecurityAuditLog.route)
-                    }
+                    },
+                    onDataClick = { navController.navigate(Screen.Data.route) }
+                )
+            }
+
+            composable(Screen.Data.route) {
+                DataScreen(
+                    onBack = { navController.popBackStack() },
+                    onDeleted = { navController.popBackStack() }
                 )
             }
 
@@ -272,20 +284,26 @@ fun LociateNavHost(
             composable(Screen.CreateHousehold.route) {
                 CreateHouseholdScreen(
                     onBack = { navController.popBackStack() },
-                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) }
+                    onCreated = navController::openNewHousehold,
+                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) },
+                    onSignInClick = { navController.navigate(Screen.SignIn.route) }
                 )
             }
 
             composable(Screen.JoinHousehold.route) {
                 JoinHouseholdScreen(
                     onBack = { navController.popBackStack() },
-                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) }
+                    onJoined = navController::openNewHousehold,
+                    onSignInClick = { navController.navigate(Screen.SignIn.route) }
                 )
             }
 
             composable(Screen.HouseholdMembers.route) {
                 HouseholdMembersScreen(
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onCreateClick = { navController.navigate(Screen.CreateHousehold.route) },
+                    onJoinClick = { navController.navigate(Screen.JoinHousehold.route) },
+                    onSignInClick = { navController.navigate(Screen.SignIn.route) }
                 )
             }
 
@@ -296,6 +314,11 @@ fun LociateNavHost(
             }
         }
     }
+}
+
+/** Back from a new household leads to settings, not to the form that is done. */
+private fun NavHostController.openNewHousehold() {
+    navigate(Screen.HouseholdMembers.route) { popUpTo(Screen.Settings.route) }
 }
 
 /**

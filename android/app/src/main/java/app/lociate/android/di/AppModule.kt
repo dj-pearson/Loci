@@ -3,7 +3,6 @@ package app.lociate.android.di
 import android.content.Context
 import app.lociate.android.data.remote.SecureCodeVerifierCache
 import app.lociate.android.data.remote.SecureSessionManager
-import app.lociate.android.service.AudioCacheManager
 import app.lociate.android.service.AudioPlayerService
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.LocationService
@@ -97,10 +96,4 @@ object AppModule {
     fun provideHapticManager(
         @ApplicationContext context: Context
     ): HapticManager = HapticManager(context)
-
-    @Provides
-    @Singleton
-    fun provideAudioCacheManager(
-        @ApplicationContext context: Context
-    ): AudioCacheManager = AudioCacheManager(context)
 }

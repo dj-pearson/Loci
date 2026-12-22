@@ -12,6 +12,7 @@ import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.seconds
 import okhttp3.OkHttpClient
 
 /**
@@ -32,6 +33,8 @@ class SupabaseClientProvider @Inject constructor(
             supabaseUrl = BuildConfig.SUPABASE_URL,
             supabaseKey = BuildConfig.SUPABASE_ANON_KEY,
         ) {
+            // The default of ten seconds is too short for a recording on a slow connection.
+            requestTimeout = AppConstants.READ_TIMEOUT_SECONDS.seconds
             httpEngine = OkHttp.create {
                 preconfigured = OkHttpClient.Builder()
                     .certificatePinner(CertificatePinning.createCertificatePinner())

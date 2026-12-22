@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,17 +30,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
+import app.lociate.android.data.local.entity.HouseholdEntity
+import app.lociate.android.domain.model.Locus
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -51,6 +58,12 @@ fun LocusDetailScreen(
 ) {
     val locus by viewModel.locus.collectAsState()
     val isMissing by viewModel.isMissing.collectAsState()
+    val canEdit by viewModel.canEdit.collectAsState()
+    val household by viewModel.household.collectAsState()
+    val isFinished by viewModel.isFinished.collectAsState()
+    LaunchedEffect(isFinished) {
+        if (isFinished) onBack()
+    }
     val isPlaying by viewModel.isPlaying.collectAsState()
     val progress by viewModel.playbackProgress.collectAsState()
 
@@ -64,20 +77,14 @@ fun LocusDetailScreen(
                     }
                 },
                 actions = {
-                    if (locus != null) {
+                    if (locus != null && canEdit) {
                         IconButton(onClick = { viewModel.showEdit() }) {
                             Icon(Icons.Default.Edit, contentDescription = "Edit")
                         }
-                        IconButton(onClick = {
-                            viewModel.archive()
-                            onBack()
-                        }) {
+                        IconButton(onClick = viewModel::archive) {
                             Icon(Icons.Default.Archive, contentDescription = "Archive")
                         }
-                        IconButton(onClick = {
-                            viewModel.delete()
-                            onBack()
-                        }) {
+                        IconButton(onClick = viewModel::delete) {
                             Icon(
                                 Icons.Default.Delete,
                                 contentDescription = "Delete",
@@ -202,15 +209,53 @@ fun LocusDetailScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (l.isShared) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Shared with family",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
-                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Sharing(
+                    note = l,
+                    canEdit = canEdit,
+                    household = household,
+                    onSharedChange = viewModel::setShared
+                )
             }
         }
+    }
+}
+
+/** Who else sees the note: a switch for its author, a line of text for everyone else. */
+@Composable
+private fun Sharing(
+    note: Locus,
+    canEdit: Boolean,
+    household: HouseholdEntity?,
+    onSharedChange: (Boolean) -> Unit
+) {
+    if (!canEdit) {
+        note.createdByName?.let {
+            Text(
+                text = stringResource(R.string.note_shared_by, it),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        return
+    }
+    if (household == null) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = note.isShared,
+                role = Role.Switch,
+                onValueChange = onSharedChange
+            )
+            .heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.note_share_with, household.name),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(checked = note.isShared, onCheckedChange = null)
     }
 }

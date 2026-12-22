@@ -4,13 +4,21 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
+import app.lociate.android.data.local.entity.HouseholdEntity
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.ApiFailure
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.AuthState
+import app.lociate.android.data.remote.api.HouseholdRepository
 import app.lociate.android.data.remote.api.ProfileRepository
+import app.lociate.android.data.remote.api.SyncProgress
+import app.lociate.android.data.remote.api.SyncRepository
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.BiometricLockService
+import app.lociate.android.service.SyncScheduler
 import app.lociate.android.util.AppPermissions
+import app.lociate.android.util.InputSanitizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +40,10 @@ import kotlinx.coroutines.launch
 class SettingsViewModel @Inject constructor(
     private val biometricLockService: BiometricLockService,
     private val authRepository: AuthRepository,
-    profileRepository: ProfileRepository,
+    private val profileRepository: ProfileRepository,
+    householdRepository: HouseholdRepository,
+    syncRepository: SyncRepository,
+    private val syncScheduler: SyncScheduler,
     entitlements: EntitlementRepository,
     private val appPermissions: AppPermissions
 ) : ViewModel() {
@@ -45,7 +56,12 @@ class SettingsViewModel @Inject constructor(
             /** Falls back to the e-mail until the profile has been fetched once. */
             val name: String,
             val email: String,
-            val tier: SubscriptionTier
+            val tier: SubscriptionTier,
+            /** Empty until there is one; the server is where it is kept. */
+            val displayName: String,
+            /** False while the profile has never been read, so there is nothing to change. */
+            val hasProfile: Boolean,
+            val isDigestEnabled: Boolean
         ) : AccountState
     }
 
@@ -63,7 +79,10 @@ class SettingsViewModel @Inject constructor(
                     AccountState.SignedIn(
                         name = own?.displayName?.takeIf { it.isNotBlank() } ?: auth.email,
                         email = auth.email,
-                        tier = tier
+                        tier = tier,
+                        displayName = own?.displayName.orEmpty(),
+                        hasProfile = own != null,
+                        isDigestEnabled = own?.digestEnabled ?: true
                     )
                 }
             }
@@ -71,6 +90,43 @@ class SettingsViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch { authRepository.signOut() }
+    }
+
+    /** Null when the user is in no household. */
+    val household: StateFlow<HouseholdEntity?> = householdRepository.household
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val syncProgress: StateFlow<SyncProgress> = syncRepository.progress
+
+    fun syncNow() = syncScheduler.syncNow()
+
+    private val _profileError = MutableStateFlow<ApiFailure?>(null)
+
+    /** Why the last change to the profile was not kept. */
+    val profileError: StateFlow<ApiFailure?> = _profileError.asStateFlow()
+
+    fun onProfileErrorShown() {
+        _profileError.value = null
+    }
+
+    /** US-239 */
+    fun setDisplayName(name: String) {
+        val cleaned = InputSanitizer.sanitizeDisplayName(name).trim()
+        if (cleaned.isNotEmpty()) changeProfile { profileRepository.updateDisplayName(cleaned) }
+    }
+
+    /** US-245 */
+    fun setDigestEnabled(isEnabled: Boolean) =
+        changeProfile { profileRepository.setDigestEnabled(isEnabled) }
+
+    private fun changeProfile(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (e: ApiException) {
+                _profileError.value = e.failure
+            }
+        }
     }
 
     private val _remindersOn = MutableStateFlow(appPermissions.canDeliverReminders)

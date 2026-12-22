@@ -2,250 +2,183 @@ package app.lociate.android.ui.screen.household
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.lociate.android.data.remote.SupabaseClientProvider
-import app.lociate.android.domain.model.Household
-import app.lociate.android.domain.model.HouseholdMember
-import app.lociate.android.domain.model.MemberRole
+import app.lociate.android.data.local.entity.HouseholdEntity
+import app.lociate.android.data.local.entity.HouseholdMemberEntity
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.AuthRepository
+import app.lociate.android.data.remote.api.AuthState
+import app.lociate.android.data.remote.api.HouseholdError
+import app.lociate.android.data.remote.api.HouseholdRepository
+import app.lociate.android.data.remote.api.InvitePreview
+import app.lociate.android.data.remote.api.ProfileRepository
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.util.AppConstants
+import app.lociate.android.util.InputSanitizer
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.from
-import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Who the screens are talking to. */
+enum class HouseholdAccount { LOADING, SIGNED_OUT, SIGNED_IN }
+
 data class HouseholdUiState(
-    val household: Household? = null,
-    val members: List<HouseholdMember> = emptyList(),
-    val isLoading: Boolean = false,
-    val error: String? = null,
-    val inviteCode: String? = null,
-    val currentTier: SubscriptionTier = SubscriptionTier.FREE,
-    val joinSuccess: Boolean = false,
-    val createSuccess: Boolean = false
+    val account: HouseholdAccount = HouseholdAccount.LOADING,
+    val tier: SubscriptionTier = SubscriptionTier.FREE,
+    /** `public.users.id`, which `ownerId` and `userId` are compared with. */
+    val currentUserId: String? = null,
+    val household: HouseholdEntity? = null,
+    val members: List<HouseholdMemberEntity> = emptyList(),
+    val action: HouseholdAction = HouseholdAction()
+) {
+    /** US-327: only the household itself says who owns it. */
+    val isOwner: Boolean
+        get() = household != null && household.ownerId.equals(currentUserId, ignoreCase = true)
+
+    fun isMe(member: HouseholdMemberEntity) = member.userId.equals(currentUserId, ignoreCase = true)
+
+    val canInvite: Boolean get() = isOwner && members.size < SubscriptionTier.FAMILY.maxHouseholdMembers
+}
+
+/** The request the user is waiting for, and what came of the last one. */
+data class HouseholdAction(
+    val isBusy: Boolean = false,
+    val error: HouseholdError? = null,
+    /** What the entered code leads to, for the user to confirm. */
+    val invite: InvitePreview? = null,
+    /** The screen has done what it was opened for. */
+    val isDone: Boolean = false
 )
 
 @HiltViewModel
 class HouseholdViewModel @Inject constructor(
-    // SupabaseClientProvider is an injected @Singleton class, not an object, so
-    // static access to its `client` property never resolved. AuthRepository,
-    // SyncRepository and PushRegistrationService all inject it the same way.
-    private val supabaseProvider: SupabaseClientProvider
+    private val households: HouseholdRepository,
+    private val profiles: ProfileRepository,
+    private val entitlements: EntitlementRepository,
+    authRepository: AuthRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(HouseholdUiState())
-    val uiState: StateFlow<HouseholdUiState> = _uiState.asStateFlow()
+    private val action = MutableStateFlow(HouseholdAction())
 
-    init {
-        loadHousehold()
-    }
+    private val membership = combine(households.household, households.members, ::Pair)
 
-    fun loadHousehold() {
+    val uiState: StateFlow<HouseholdUiState> = combine(
+        authRepository.authState,
+        profiles.profile,
+        entitlements.tier,
+        membership,
+        action
+    ) { auth, profile, tier, (household, members), action ->
+        HouseholdUiState(
+            account = when (auth) {
+                AuthState.Loading -> HouseholdAccount.LOADING
+                AuthState.Unauthenticated -> HouseholdAccount.SIGNED_OUT
+                is AuthState.Authenticated -> HouseholdAccount.SIGNED_IN
+            },
+            tier = tier,
+            currentUserId = profile?.id,
+            household = household,
+            members = members,
+            action = action
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HouseholdUiState())
+
+    /** Someone may have joined or left since. Offline the cached list stays, silently. */
+    fun refresh() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            val userId = profiles.profile.first()?.id ?: return@launch
             try {
-                val supabase = supabaseProvider.client
-                val user = supabase.auth.currentUserOrNull()
-                if (user == null) {
-                    _uiState.update { it.copy(isLoading = false) }
-                    return@launch
-                }
-
-                // Load household membership
-                val memberResult = supabase.from("household_members")
-                    .select { filter { eq("user_id", user.id) } }
-                    .decodeList<HouseholdMemberDto>()
-
-                if (memberResult.isNotEmpty()) {
-                    val householdId = memberResult.first().householdId
-                    val householdResult = supabase.from("households")
-                        .select { filter { eq("id", householdId) } }
-                        .decodeSingleOrNull<HouseholdDto>()
-
-                    val allMembers = supabase.from("household_members")
-                        .select { filter { eq("household_id", householdId) } }
-                        .decodeList<HouseholdMemberDto>()
-
-                    _uiState.update {
-                        it.copy(
-                            household = householdResult?.toDomain(),
-                            members = allMembers.map { m -> m.toDomain() },
-                            inviteCode = householdResult?.inviteCode,
-                            isLoading = false
-                        )
-                    }
-                } else {
-                    _uiState.update { it.copy(isLoading = false) }
-                }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
+                households.refresh(userId)
+            } catch (e: ApiException) {
+                if (HouseholdError.from(e) != HouseholdError.OFFLINE) showError(e)
             }
         }
     }
 
-    fun createHousehold(name: String) {
-        if (_uiState.value.currentTier != SubscriptionTier.FAMILY) {
-            _uiState.update { it.copy(error = "Family plan required to create a household.") }
-            return
-        }
+    fun createHousehold(name: String) = act {
+        households.create(InputSanitizer.sanitize(name, MAX_NAME_LENGTH).trim())
+        done()
+    }
 
+    /** Looks the code up first, so nobody joins the wrong family over a typo. */
+    fun checkInvite(code: String) = act {
+        val invite = households.previewInvite(code)
+        action.update { it.copy(invite = invite) }
+    }
+
+    fun forgetInvite() = action.update { it.copy(invite = null, error = null) }
+
+    fun joinHousehold(code: String) = act {
+        households.join(code)
+        done()
+    }
+
+    fun createInvite() = act {
+        uiState.value.household?.let { households.createInvite(it.id) }
+    }
+
+    fun removeMember(member: HouseholdMemberEntity) = act { households.removeMember(member) }
+
+    fun leaveHousehold() = withHousehold { household, userId ->
+        households.leave(household.id, userId)
+        done()
+    }
+
+    fun deleteHousehold() = withHousehold { household, userId ->
+        households.delete(household.id, userId)
+        done()
+    }
+
+    fun onErrorShown() = action.update { it.copy(error = null) }
+
+    private fun done() = action.update { it.copy(isDone = true) }
+
+    private fun withHousehold(block: suspend (HouseholdEntity, String) -> Unit) = act {
+        val state = uiState.value
+        block(state.household ?: return@act, state.currentUserId ?: return@act)
+    }
+
+    private fun act(block: suspend () -> Unit) {
+        if (action.value.isBusy) return
+        action.update { it.copy(isBusy = true, error = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                val supabase = supabaseProvider.client
-                val user = supabase.auth.currentUserOrNull() ?: return@launch
-                val inviteCode = UUID.randomUUID().toString().take(8).uppercase()
-
-                val dto = CreateHouseholdDto(
-                    name = name,
-                    ownerId = user.id,
-                    inviteCode = inviteCode
-                )
-
-                supabase.from("households").insert(dto)
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        inviteCode = inviteCode,
-                        createSuccess = true
-                    )
-                }
-                loadHousehold()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
+                block()
+            } catch (e: ApiException) {
+                showError(e)
+            } finally {
+                action.update { it.copy(isBusy = false) }
             }
         }
     }
 
-    fun joinHousehold(code: String) {
-        if (_uiState.value.currentTier == SubscriptionTier.FREE) {
-            _uiState.update { it.copy(error = "Premium or Family plan required.") }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-            try {
-                val supabase = supabaseProvider.client
-                val user = supabase.auth.currentUserOrNull() ?: return@launch
-
-                val household = supabase.from("households")
-                    .select { filter { eq("invite_code", code.uppercase()) } }
-                    .decodeSingleOrNull<HouseholdDto>()
-
-                if (household == null) {
-                    _uiState.update { it.copy(isLoading = false, error = "Invalid invite code.") }
-                    return@launch
-                }
-
-                val memberDto = JoinHouseholdDto(
-                    householdId = household.id,
-                    userId = user.id,
-                    displayName = user.email ?: "Member",
-                    role = "member"
-                )
-
-                supabase.from("household_members").insert(memberDto)
-
-                _uiState.update { it.copy(isLoading = false, joinSuccess = true) }
-                loadHousehold()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
+    private fun showError(e: ApiException) {
+        val error = HouseholdError.from(e).let {
+            // The purchase is real; the server just has not been told about it.
+            if (it == HouseholdError.FAMILY_PLAN_NEEDED && entitlements.tier.value.hasFamilySharing) {
+                HouseholdError.PLAN_PENDING
+            } else {
+                it
             }
         }
+        action.update { it.copy(error = error) }
     }
 
-    fun removeMember(memberId: UUID) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-            try {
-                val supabase = supabaseProvider.client
-                supabase.from("household_members")
-                    .delete { filter { eq("id", memberId.toString()) } }
-                loadHousehold()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
-            }
-        }
-    }
+    companion object {
+        const val MAX_NAME_LENGTH = 50
 
-    fun leaveHousehold() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-            try {
-                val supabase = supabaseProvider.client
-                val user = supabase.auth.currentUserOrNull() ?: return@launch
-                supabase.from("household_members")
-                    .delete { filter { eq("user_id", user.id) } }
-                _uiState.update {
-                    it.copy(household = null, members = emptyList(), inviteCode = null, isLoading = false)
-                }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
-            }
-        }
-    }
+        /** Without the letters and digits that look alike, which is what the server uses. */
+        private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-    fun clearError() {
-        _uiState.update { it.copy(error = null) }
+        fun cleanCode(input: String): String = input.uppercase()
+            .filter { it in CODE_ALPHABET }
+            .take(AppConstants.INVITE_CODE_LENGTH)
     }
 }
-
-// DTOs for Supabase serialization
-@kotlinx.serialization.Serializable
-private data class HouseholdDto(
-    val id: String,
-    val name: String,
-    @kotlinx.serialization.SerialName("owner_id") val ownerId: String,
-    @kotlinx.serialization.SerialName("invite_code") val inviteCode: String,
-    @kotlinx.serialization.SerialName("invite_expires_at") val inviteExpiresAt: String? = null,
-    @kotlinx.serialization.SerialName("created_at") val createdAt: String? = null
-) {
-    fun toDomain() = Household(
-        id = UUID.fromString(id),
-        name = name,
-        ownerId = UUID.fromString(ownerId),
-        inviteCode = inviteCode,
-        inviteExpiresAt = java.time.Instant.parse(
-            inviteExpiresAt ?: java.time.Instant.now().plusSeconds(86400 * 7).toString()
-        ),
-        createdAt = java.time.Instant.parse(createdAt ?: java.time.Instant.now().toString())
-    )
-}
-
-@kotlinx.serialization.Serializable
-private data class HouseholdMemberDto(
-    val id: String = "",
-    @kotlinx.serialization.SerialName("household_id") val householdId: String,
-    @kotlinx.serialization.SerialName("user_id") val userId: String,
-    @kotlinx.serialization.SerialName("display_name") val displayName: String = "",
-    val role: String = "member"
-) {
-    fun toDomain() = HouseholdMember(
-        id = if (id.isNotEmpty()) UUID.fromString(id) else UUID.randomUUID(),
-        householdId = UUID.fromString(householdId),
-        userId = UUID.fromString(userId),
-        displayName = displayName,
-        role = if (role == "owner") MemberRole.OWNER else MemberRole.MEMBER
-    )
-}
-
-@kotlinx.serialization.Serializable
-private data class CreateHouseholdDto(
-    val name: String,
-    @kotlinx.serialization.SerialName("owner_id") val ownerId: String,
-    @kotlinx.serialization.SerialName("invite_code") val inviteCode: String
-)
-
-@kotlinx.serialization.Serializable
-private data class JoinHouseholdDto(
-    @kotlinx.serialization.SerialName("household_id") val householdId: String,
-    @kotlinx.serialization.SerialName("user_id") val userId: String,
-    @kotlinx.serialization.SerialName("display_name") val displayName: String,
-    val role: String
-)

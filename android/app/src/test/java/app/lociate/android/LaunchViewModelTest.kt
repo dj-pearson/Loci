@@ -49,7 +49,8 @@ class LaunchViewModelTest {
     fun setUp() = WorkManagerTestInitHelper.initializeTestWorkManager(context)
 
     private fun launch() = LaunchViewModel(
-        fixture.preferences, fixture.repository, AppPermissions(context), mockk(relaxed = true), context
+        fixture.preferences, fixture.repository, AppPermissions(context),
+        mockk(relaxed = true), mockk(relaxed = true), context
     )
 
     private fun LaunchViewModel.open(uri: Uri) = handleIntent(Intent(Intent.ACTION_VIEW, uri))

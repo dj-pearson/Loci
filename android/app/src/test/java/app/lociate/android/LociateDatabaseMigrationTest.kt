@@ -12,13 +12,13 @@ import app.lociate.android.data.local.LociateDatabase
 import app.lociate.android.data.local.LociateDatabaseMigrations
 import app.lociate.android.data.local.entity.LocusEntity
 import com.google.common.truth.Truth.assertThat
+import java.io.IOException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import java.io.IOException
 
 /**
  * US-208/US-216/US-316: proves every migration keeps existing rows and ends at exactly
@@ -128,7 +128,23 @@ class LociateDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate1To3_isReadableThroughTheCurrentDao() = runBlocking {
+    fun migrate3To4_keepsTheProfileAndTheSummaryOn() {
+        helper.createDatabase(databaseName, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO user_profile (id, display_name, subscription_tier) " +
+                    "VALUES ('me', 'Ann', 'FAMILY')"
+            )
+        }
+        helper.runMigrationsAndValidate(databaseName, 4, true, *LociateDatabaseMigrations.ALL)
+            .query("SELECT display_name, digest_enabled FROM user_profile").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Ann")
+                assertThat(cursor.getInt(1)).isEqualTo(1)
+            }
+    }
+
+    @Test
+    fun migrate1ToLatest_isReadableThroughTheCurrentDao() = runBlocking {
         helper.createDatabase(databaseName, 1).use { db ->
             insertLocus(db, id = "8d1f7c1e-3f0b-4a52-9d55-0c6d2a9f1b11", syncStatus = "PENDING")
         }

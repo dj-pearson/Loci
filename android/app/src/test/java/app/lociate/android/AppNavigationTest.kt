@@ -27,6 +27,7 @@ import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.data.local.converter.toEntity
 import app.lociate.android.data.local.dao.LocusDao
+import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.SubscriptionTier
@@ -91,6 +92,9 @@ class AppNavigationTest {
     /** Reads the setting when created, so not before the test has written it. */
     @Inject
     lateinit var lock: Lazy<BiometricLockService>
+
+    @Inject
+    lateinit var authRepository: Lazy<AuthRepository>
 
     @Inject
     lateinit var drafts: RecordingDraftStore
@@ -224,6 +228,25 @@ class AppNavigationTest {
 
         deliver(intent().putExtra(DeepLinkValidator.EXTRA_LOCUS_ID, "../../etc"))
         awaitText(text(R.string.note_not_found_title))
+    }
+
+    /** US-330, US-327: rows that used to do nothing, or to show whatever the membership. */
+    @Test
+    fun settingsLeadToTheUsersDataAndToHouseholds() {
+        runBlocking { authRepository.get().restoreSession() }
+        launch()
+        fun open(row: Int) =
+            compose.onNodeWithText(context.getString(row)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.nav_settings)).performClick()
+        open(R.string.data_title)
+        compose.onNodeWithText(context.getString(R.string.export_action)).assertExists()
+        // Signed out there is no account to delete.
+        compose.onNodeWithText(context.getString(R.string.delete_account_action))
+            .assertDoesNotExist()
+        compose.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
+
+        open(R.string.household_join)
+        compose.onNodeWithText(context.getString(R.string.household_sign_in_body)).assertExists()
     }
 
     @Test

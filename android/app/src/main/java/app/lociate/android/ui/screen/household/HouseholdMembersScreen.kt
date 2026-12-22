@@ -1,234 +1,288 @@
 package app.lociate.android.ui.screen.household
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.RemoveCircleOutline
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import app.lociate.android.domain.model.HouseholdMember
-import app.lociate.android.domain.model.MemberRole
+import app.lociate.android.R
+import app.lociate.android.data.local.entity.HouseholdEntity
+import app.lociate.android.data.local.entity.HouseholdMemberEntity
+import app.lociate.android.ui.component.PermissionDialog
+import app.lociate.android.ui.screen.auth.AuthScaffold
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Something that cannot be undone, waiting for a yes. */
+private sealed interface Confirmation {
+    data object Leave : Confirmation
+    data object Delete : Confirmation
+    data class Remove(val member: HouseholdMemberEntity) : Confirmation
+}
+
 @Composable
 fun HouseholdMembersScreen(
     onBack: () -> Unit,
+    onCreateClick: () -> Unit,
+    onJoinClick: () -> Unit,
+    onSignInClick: () -> Unit,
     viewModel: HouseholdViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    var showLeaveDialog by rememberSaveable { mutableStateOf(false) }
-    var memberToRemove by remember { mutableStateOf<HouseholdMember?>(null) }
-    val context = LocalContext.current
+    var confirmation by remember { mutableStateOf<Confirmation?>(null) }
 
-    LaunchedEffect(state.error) {
-        state.error?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearError()
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(state.action.isDone) {
+        if (state.action.isDone) onBack()
+    }
+
+    confirmation?.let {
+        ConfirmationDialog(
+            confirmation = it,
+            onConfirm = {
+                confirmation = null
+                when (it) {
+                    Confirmation.Leave -> viewModel.leaveHousehold()
+                    Confirmation.Delete -> viewModel.deleteHousehold()
+                    is Confirmation.Remove -> viewModel.removeMember(it.member)
+                }
+            },
+            onDismiss = { confirmation = null }
+        )
+    }
+
+    val household = state.household
+    AuthScaffold(
+        title = household?.name ?: stringResource(R.string.household_title),
+        onBack = onBack
+    ) {
+        when {
+            state.account == HouseholdAccount.LOADING -> Unit
+            state.account == HouseholdAccount.SIGNED_OUT -> HouseholdSignIn(onSignInClick)
+            household == null -> {
+                Text(
+                    text = stringResource(R.string.household_none_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = stringResource(R.string.household_none_body),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Button(onClick = onCreateClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.household_create))
+                }
+                OutlinedButton(onClick = onJoinClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.household_join))
+                }
+            }
+            else -> {
+                HouseholdErrorText(state.action.error)
+                MemberList(state, onRemove = { confirmation = Confirmation.Remove(it) })
+                if (state.isOwner) {
+                    InviteSection(state, household, onCreateInvite = viewModel::createInvite)
+                }
+                TextButton(
+                    onClick = {
+                        confirmation =
+                            if (state.isOwner) Confirmation.Delete else Confirmation.Leave
+                    },
+                    enabled = !state.action.isBusy,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text(
+                        stringResource(
+                            if (state.isOwner) {
+                                R.string.household_delete
+                            } else {
+                                R.string.household_leave
+                            }
+                        )
+                    )
+                }
+            }
         }
     }
+}
 
-    if (showLeaveDialog) {
-        AlertDialog(
-            onDismissRequest = { showLeaveDialog = false },
-            title = { Text("Leave Household?") },
-            text = { Text("You will no longer see shared loci from this household.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showLeaveDialog = false
-                    viewModel.leaveHousehold()
-                    onBack()
-                }) { Text("Leave") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLeaveDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    memberToRemove?.let { member ->
-        AlertDialog(
-            onDismissRequest = { memberToRemove = null },
-            title = { Text("Remove Member?") },
-            text = { Text("Remove ${member.displayName} from the household?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.removeMember(member.id)
-                    memberToRemove = null
-                }) { Text("Remove") }
-            },
-            dismissButton = {
-                TextButton(onClick = { memberToRemove = null }) { Text("Cancel") }
-            }
-        )
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(state.household?.name ?: "Household") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+@Composable
+private fun MemberList(state: HouseholdUiState, onRemove: (HouseholdMemberEntity) -> Unit) {
+    Column {
+        state.members.forEachIndexed { index, member ->
+            if (index > 0) HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.isMe(member)) {
+                            stringResource(R.string.household_member_you, member.displayName)
+                        } else {
+                            member.displayName
+                        },
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    if (member.userId == state.household?.ownerId) {
+                        Text(
+                            text = stringResource(R.string.household_owner),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Invite code card
-            item {
-                state.inviteCode?.let { code ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                if (state.isOwner && !state.isMe(member)) {
+                    val label = stringResource(R.string.household_remove_member, member.displayName)
+                    TextButton(
+                        onClick = { onRemove(member) },
+                        enabled = !state.action.isBusy,
+                        modifier = Modifier.semantics { contentDescription = label }
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Invite Code", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    code,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            IconButton(onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Invite Code", code))
-                            }) {
-                                Icon(Icons.Default.ContentCopy, "Copy")
-                            }
-                        }
+                        Text(stringResource(R.string.household_remove))
                     }
                 }
             }
+        }
+    }
+}
 
-            // Members section header
-            item {
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InviteSection(
+    state: HouseholdUiState,
+    household: HouseholdEntity,
+    onCreateInvite: () -> Unit
+) {
+    val context = LocalContext.current
+    val hasInvite = household.inviteCode.isNotEmpty() &&
+        household.inviteExpiresAt > System.currentTimeMillis()
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.household_invite_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() }
+        )
+        if (!state.canInvite) {
+            Text(
+                text = stringResource(R.string.household_error_full),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            return@Column
+        }
+        if (hasInvite) {
+            Text(text = household.inviteCode, style = MaterialTheme.typography.headlineMedium)
+            Text(
+                text = stringResource(
+                    R.string.household_invite_expires,
+                    DateUtils.formatDateTime(
+                        context,
+                        household.inviteExpiresAt,
+                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or
+                            DateUtils.FORMAT_SHOW_WEEKDAY
+                    )
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.household_invite_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasInvite) {
+                Button(onClick = { context.shareInvite(household) }) {
+                    Text(stringResource(R.string.household_invite_share))
+                }
+            }
+            OutlinedButton(onClick = onCreateInvite, enabled = !state.action.isBusy) {
                 Text(
-                    "Members (${state.members.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 8.dp)
+                    stringResource(
+                        if (hasInvite) {
+                            R.string.household_invite_replace
+                        } else {
+                            R.string.household_invite_create
+                        }
+                    )
                 )
             }
-
-            // Member list
-            items(state.members, key = { it.id }) { member ->
-                val isOwner = member.role == MemberRole.OWNER
-                val currentUserIsOwner = state.members.any {
-                    it.role == MemberRole.OWNER
-                }
-
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (isOwner) Icons.Default.Star else Icons.Default.Person,
-                            contentDescription = if (isOwner) "Owner" else "Member",
-                            tint = if (isOwner) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(member.displayName, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                if (isOwner) "Owner" else "Member",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (currentUserIsOwner && !isOwner) {
-                            IconButton(onClick = { memberToRemove = member }) {
-                                Icon(
-                                    Icons.Default.RemoveCircleOutline,
-                                    "Remove member",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Leave button (non-owners only)
-            item {
-                Spacer(Modifier.height(16.dp))
-                val currentUserIsOwner = state.members.any {
-                    it.role == MemberRole.OWNER
-                }
-                if (!currentUserIsOwner) {
-                    FilledTonalButton(
-                        onClick = { showLeaveDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Leave Household")
-                    }
-                }
-                Spacer(Modifier.height(32.dp))
-            }
         }
     }
+}
+
+internal fun Context.shareInvite(household: HouseholdEntity) {
+    val message = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(
+            Intent.EXTRA_TEXT,
+            getString(R.string.household_invite_message, household.name, household.inviteCode)
+        )
+    }
+    startActivity(Intent.createChooser(message, getString(R.string.household_invite_share)))
+}
+
+@Composable
+private fun ConfirmationDialog(
+    confirmation: Confirmation,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val (title, body, confirm) = when (confirmation) {
+        Confirmation.Leave -> Triple(
+            stringResource(R.string.household_leave_title),
+            stringResource(R.string.household_leave_body),
+            stringResource(R.string.household_leave)
+        )
+        Confirmation.Delete -> Triple(
+            stringResource(R.string.household_delete_title),
+            stringResource(R.string.household_delete_body),
+            stringResource(R.string.household_delete)
+        )
+        is Confirmation.Remove -> Triple(
+            stringResource(R.string.household_remove_title, confirmation.member.displayName),
+            stringResource(R.string.household_remove_body),
+            stringResource(R.string.household_remove)
+        )
+    }
+    PermissionDialog(
+        title = title,
+        body = body,
+        confirmLabel = confirm,
+        dismissLabel = stringResource(R.string.cancel),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
 }

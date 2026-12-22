@@ -9,6 +9,7 @@ import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.EmailLinkResult
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.service.GeofenceRegistrationWorker
+import app.lociate.android.service.SyncScheduler
 import app.lociate.android.ui.navigation.Screen
 import app.lociate.android.util.AppPermissions
 import app.lociate.android.util.DeepLinkValidator
@@ -28,6 +29,7 @@ class LaunchViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val appPermissions: AppPermissions,
     private val entitlements: EntitlementRepository,
+    private val syncScheduler: SyncScheduler,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -99,6 +101,7 @@ class LaunchViewModel @Inject constructor(
         viewModelScope.launch { authRepository.onForeground() }
         // A plan can end or start while the app is away, and a failed lookup needs a retry.
         viewModelScope.launch { entitlements.refresh() }
+        syncScheduler.requestSync()
     }
 
     companion object {

@@ -260,10 +260,9 @@ class AuthRepository @Inject constructor(
 
             applicationScope.launch {
                 profileRepository.refresh(user.id)
-                // US-197: a token obtained before the user had a session is queued
-                // rather than dropped; bind it to this account now.
-                pushRegistrationService.onSignIn()
             }
+            // US-331: this phone's push messages belong to this account from now on.
+            pushRegistrationService.requestReconcile()
         }
 
     private suspend fun expireSession() = withContext(NonCancellable) {
@@ -283,12 +282,23 @@ class AuthRepository @Inject constructor(
         // there is no authenticated row to update, and a stale token keeps
         // delivering the previous account's notifications to this device.
         pushRegistrationService.onSignOut()
+        forgetSession()
+    }
+
+    private suspend fun forgetSession() {
         gateway.signOut()
 
         securePreferences.remove(SecurePreferences.KEY_USER_ID)
         securePreferences.remove(SecurePreferences.KEY_LAST_ACTIVITY)
         securePreferences.remove(SecurePreferences.KEY_PENDING_EMAIL_LINK)
         profileRepository.clear()
+    }
+
+    /** The server has deleted the account, so there is no push token left to clear there. */
+    internal suspend fun onAccountDeleted() = withContext(NonCancellable) {
+        // First, so the sessionCleared that follows is recognised as our own.
+        _authState.value = AuthState.Unauthenticated
+        forgetSession()
     }
 
     private fun AuthState.email(): String? =

@@ -36,7 +36,7 @@ class AuthRepositoryTest {
         assertThat(f.repository.authState.value)
             .isEqualTo(AuthState.Authenticated("auth-1", email))
         coVerify { f.profile.refresh("auth-1") }
-        coVerify { f.push.onSignIn() }
+        coVerify { f.push.requestReconcile() }
         coVerify { f.audit.log(SecurityAuditEvent.SIGN_IN_SUCCESS, email) }
     }
 

@@ -31,12 +31,10 @@ object AppConstants {
 
     // Household
     const val INVITE_CODE_LENGTH = 6
-    const val INVITE_EXPIRY_HOURS = 48
 
     // Session
     const val SESSION_EXPIRY_DAYS = 30
     const val SESSION_ACTIVITY_THROTTLE_MINUTES = 5
-    const val TOKEN_REFRESH_MAX_RETRIES = 3
 
     // Auth
     const val MAX_LOGIN_ATTEMPTS_BEFORE_LOCKOUT = 10
@@ -50,10 +48,4 @@ object AppConstants {
     // Network
     const val CONNECT_TIMEOUT_SECONDS = 30L
     const val READ_TIMEOUT_SECONDS = 60L
-    const val MAX_RETRY_ATTEMPTS = 3
-
-    // Notification channels
-    const val CHANNEL_GEOFENCE = "geofence_notifications"
-    const val CHANNEL_SYNC = "sync_notifications"
-    const val CHANNEL_RECORDING = "recording_notifications"
 }

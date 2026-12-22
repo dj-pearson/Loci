@@ -1,10 +1,10 @@
 package app.lociate.android.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import app.lociate.android.data.local.entity.LocusEntity
 import kotlinx.coroutines.flow.Flow
@@ -80,7 +80,7 @@ interface LocusDao {
     @Query(
         """
         UPDATE loci
-        SET location_name = :name, updated_at = :now, needs_sync = 1,
+        SET location_name = :name, updated_at = MAX(:now, updated_at + 1), needs_sync = 1,
             sync_status = CASE sync_status WHEN 'SYNCED' THEN 'MODIFIED' ELSE sync_status END
         WHERE id = :id AND location_name IS NULL AND deleted_at IS NULL
         """
@@ -117,7 +117,8 @@ interface LocusDao {
     @Query(
         """
         UPDATE loci
-        SET is_archived = 1, updated_at = :now, sync_status = 'MODIFIED', needs_sync = 1
+        SET is_archived = 1, updated_at = MAX(:now, updated_at + 1),
+            sync_status = 'MODIFIED', needs_sync = 1
         WHERE id = :id
         """
     )
@@ -126,14 +127,113 @@ interface LocusDao {
     @Query(
         """
         UPDATE loci
-        SET is_archived = 0, updated_at = :now, sync_status = 'MODIFIED', needs_sync = 1
+        SET is_archived = 0, updated_at = MAX(:now, updated_at + 1),
+            sync_status = 'MODIFIED', needs_sync = 1
         WHERE id = :id
         """
     )
     suspend fun unarchive(id: String, now: Long = System.currentTimeMillis())
 
-    @Delete
-    suspend fun delete(locus: LocusEntity)
+    /**
+     * Hides the note and queues its deletion on the server. What it said is gone at once;
+     * the rest of the row is needed for that request.
+     */
+    @Query(
+        """
+        UPDATE loci
+        SET deleted_at = :now, transcription = '', location_name = NULL,
+            updated_at = MAX(:now, updated_at + 1), sync_status = 'MODIFIED', needs_sync = 1
+        WHERE id = :id
+        """
+    )
+    suspend fun markDeleted(id: String, now: Long = System.currentTimeMillis())
+
+    // Sync (US-324, US-325)
+
+    /** Notes recorded before signing in belong to whoever signs in on this phone. */
+    @Query("UPDATE loci SET owner_user_id = :userId WHERE owner_user_id IS NULL")
+    suspend fun claimUnowned(userId: String)
+
+    /**
+     * Stores the server's answer, unless the note was changed here while it was on its way.
+     * Then only what the server has is recorded and the change stays queued.
+     *
+     * @return false when the note no longer exists here.
+     */
+    @Transaction
+    suspend fun applyPushed(sent: LocusEntity, saved: LocusEntity): Boolean {
+        val current = getByIdIncludingDeleted(sent.id) ?: return false
+        if (current.updatedAt == sent.updatedAt) {
+            update(saved)
+        } else {
+            update(
+                current.copy(
+                    syncStatus = "MODIFIED",
+                    needsSync = true,
+                    serverUpdatedAt = saved.serverUpdatedAt,
+                    remoteAudioPath = saved.remoteAudioPath
+                )
+            )
+        }
+        return true
+    }
+
+    /** Stores a downloaded row unless there is a local change, which goes first. */
+    @Transaction
+    suspend fun applyPulled(row: LocusEntity): Boolean {
+        val current = getByIdIncludingDeleted(row.id)
+        if (current?.needsSync == true) return false
+        if (current?.serverUpdatedAt == row.serverUpdatedAt) return false
+        insert(row.copy(audioFilePath = current?.audioFilePath ?: row.audioFilePath))
+        return true
+    }
+
+    /** Another member's note: the server refuses changes to it from anyone but its author. */
+    @Query(IS_SHARED_BY_OTHER)
+    suspend fun isSharedByOther(id: String): Boolean
+
+    @Query(IS_SHARED_BY_OTHER)
+    fun observeIsSharedByOther(id: String): Flow<Boolean>
+
+    @Query("SELECT id FROM loci")
+    suspend fun getAllIds(): List<String>
+
+    /** Everything an export holds, archived notes included. */
+    @Query("SELECT * FROM loci WHERE deleted_at IS NULL ORDER BY created_at")
+    suspend fun getAllForExport(): List<LocusEntity>
+
+    @Query("SELECT * FROM loci WHERE remote_audio_path IS NOT NULL AND deleted_at IS NULL")
+    suspend fun getWithRemoteAudio(): List<LocusEntity>
+
+    @Query("UPDATE loci SET audio_file_path = :path WHERE id = :id")
+    suspend fun setAudioFilePath(id: String, path: String)
+
+    /**
+     * Notes someone else shared. A private note with another owner is left alone: it was
+     * recorded here by an account that has since signed out.
+     */
+    @Query(
+        """
+        SELECT * FROM loci
+        WHERE is_shared = 1 AND server_updated_at IS NOT NULL
+        AND owner_user_id IS NOT NULL AND owner_user_id != :userId
+        """
+    )
+    suspend fun getSharedByOthers(userId: String): List<LocusEntity>
+
+    /** The server has already done the same, so this is nothing to send. */
+    @Query(
+        """
+        UPDATE loci SET household_id = NULL, is_shared = 0
+        WHERE household_id IS NOT NULL
+        AND (:householdId IS NULL OR household_id != :householdId)
+        AND (owner_user_id IS NULL OR owner_user_id = :userId)
+        """
+    )
+    suspend fun stopSharingOutside(userId: String, householdId: String?)
+
+    @Query("UPDATE loci SET household_id = NULL, is_shared = 0 WHERE id = :id")
+    suspend fun stopSharing(id: String)
 
     @Query("DELETE FROM loci WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -148,3 +248,11 @@ interface LocusDao {
     )
     suspend fun updateSyncStatus(id: String, status: String)
 }
+
+private const val IS_SHARED_BY_OTHER = """
+    SELECT EXISTS(
+        SELECT 1 FROM loci
+        WHERE id = :id AND is_shared = 1 AND server_updated_at IS NOT NULL
+        AND owner_user_id != (SELECT id FROM user_profile LIMIT 1)
+    )
+"""

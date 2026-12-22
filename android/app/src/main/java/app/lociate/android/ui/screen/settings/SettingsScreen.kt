@@ -1,5 +1,6 @@
 package app.lociate.android.ui.screen.settings
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,9 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
@@ -31,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -46,16 +52,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.lociate.android.BuildConfig
 import app.lociate.android.R
+import app.lociate.android.data.remote.api.ApiFailure
+import app.lociate.android.data.remote.api.SyncProgress
 import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.service.SyncProblem
 import app.lociate.android.ui.component.findActivity
+import app.lociate.android.ui.component.openLink
 import app.lociate.android.ui.component.openScreenLockSettings
 import app.lociate.android.ui.screen.settings.SettingsViewModel.AccountState
+import app.lociate.android.util.AppConstants
+import app.lociate.android.util.InputSanitizer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,11 +82,17 @@ fun SettingsScreen(
     onUpgradeClick: () -> Unit = {},
     onSecurityActivityClick: () -> Unit = {},
     onRemindersClick: () -> Unit = {},
+    onDataClick: () -> Unit = {},
     // US-212: injected so the biometric toggle reflects and persists real state.
     // It was previously local `remember` state that did nothing at all.
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val account by viewModel.accountState.collectAsState()
+    val household by viewModel.household.collectAsState()
+    val syncProgress by viewModel.syncProgress.collectAsState()
+    val profileError by viewModel.profileError.collectAsState()
+    val signedIn = account as? AccountState.SignedIn
+    var isEditingName by rememberSaveable { mutableStateOf(false) }
     var isConfirmingSignOut by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
@@ -102,12 +123,44 @@ fun SettingsScreen(
         )
     }
 
+    if (isEditingName && signedIn != null) {
+        NameDialog(
+            current = signedIn.displayName,
+            onSave = {
+                isEditingName = false
+                viewModel.setDisplayName(it)
+            },
+            onDismiss = { isEditingName = false }
+        )
+    }
+    profileError?.let { failure ->
+        AlertDialog(
+            onDismissRequest = viewModel::onProfileErrorShown,
+            text = {
+                Text(
+                    stringResource(
+                        when (failure) {
+                            ApiFailure.OFFLINE -> R.string.error_offline
+                            ApiFailure.SESSION_ENDED -> R.string.auth_error_session_invalid
+                            else -> R.string.error_try_later
+                        }
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::onProfileErrorShown) {
+                    Text(stringResource(R.string.ok))
+                }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
     ) {
-        TopAppBar(title = { Text("Settings") })
+        TopAppBar(title = { Text(stringResource(R.string.settings_title)) })
 
         AccountHeader(
             account = account,
@@ -117,7 +170,24 @@ fun SettingsScreen(
         )
 
         // Account Section
-        SettingsSection(title = "Account") {
+        SettingsSection(title = stringResource(R.string.account_section)) {
+            if (signedIn?.hasProfile == true) {
+                SettingsItem(
+                    icon = Icons.Default.Edit,
+                    title = stringResource(R.string.name_title),
+                    subtitle = signedIn.displayName.ifEmpty { stringResource(R.string.name_missing) },
+                    onClick = { isEditingName = true }
+                )
+            }
+            if (signedIn != null) {
+                SyncItem(
+                    isIncluded = signedIn.tier.hasCloudSync,
+                    progress = syncProgress,
+                    onSyncClick = viewModel::syncNow,
+                    onUpgradeClick = onUpgradeClick,
+                    onSignInClick = onSignInClick
+                )
+            }
             when (val state = account) {
                 AccountState.Loading, AccountState.SignedOut -> SettingsItem(
                     icon = Icons.Default.Person,
@@ -135,41 +205,50 @@ fun SettingsScreen(
         }
 
         // Subscription Section
-        SettingsSection(title = "Subscription") {
+        SettingsSection(title = stringResource(R.string.subscription_section)) {
+            val tier = signedIn?.tier ?: SubscriptionTier.FREE
+            val isFree = tier == SubscriptionTier.FREE
             SettingsItem(
                 icon = Icons.Default.Star,
-                title = "Upgrade",
-                subtitle = "Unlock Premium or Family features",
+                title = stringResource(if (isFree) R.string.plan_upgrade else R.string.plan_manage),
+                subtitle = if (isFree) {
+                    stringResource(R.string.plan_upgrade_subtitle)
+                } else {
+                    stringResource(tier.label)
+                },
                 onClick = onUpgradeClick
             )
         }
 
-        // Family Section
-        SettingsSection(title = "Family") {
-            SettingsItem(
-                icon = Icons.Default.Group,
-                title = "Create Household",
-                subtitle = "Start a family sharing group",
-                onClick = onCreateHouseholdClick
-            )
-            HorizontalDivider()
-            SettingsItem(
-                icon = Icons.Default.GroupAdd,
-                title = "Join Household",
-                subtitle = "Enter an invite code",
-                onClick = onJoinHouseholdClick
-            )
-            HorizontalDivider()
-            SettingsItem(
-                icon = Icons.Default.Person,
-                title = "Household Members",
-                subtitle = "Manage your family group",
-                onClick = onHouseholdMembersClick
-            )
+        // US-327: what the user can do depends on whether they are in a household.
+        SettingsSection(title = stringResource(R.string.household_title)) {
+            val current = household
+            if (current != null) {
+                SettingsItem(
+                    icon = Icons.Default.Group,
+                    title = current.name,
+                    subtitle = stringResource(R.string.household_manage),
+                    onClick = onHouseholdMembersClick
+                )
+            } else {
+                SettingsItem(
+                    icon = Icons.Default.Group,
+                    title = stringResource(R.string.household_create),
+                    subtitle = stringResource(R.string.household_create_subtitle),
+                    onClick = onCreateHouseholdClick
+                )
+                HorizontalDivider()
+                SettingsItem(
+                    icon = Icons.Default.GroupAdd,
+                    title = stringResource(R.string.household_join),
+                    subtitle = stringResource(R.string.household_join_subtitle),
+                    onClick = onJoinHouseholdClick
+                )
+            }
         }
 
         // Notifications Section
-        SettingsSection(title = "Notifications") {
+        SettingsSection(title = stringResource(R.string.notifications_section)) {
             val remindersOn by viewModel.remindersOn.collectAsState()
             SettingsItem(
                 icon = Icons.Default.Notifications,
@@ -183,10 +262,20 @@ fun SettingsScreen(
                 ),
                 onClick = onRemindersClick
             )
+            if (signedIn?.hasProfile == true) {
+                SettingsToggle(
+                    icon = Icons.Default.DateRange,
+                    title = stringResource(R.string.digest_title),
+                    subtitle = stringResource(R.string.digest_subtitle),
+                    checked = signedIn.isDigestEnabled,
+                    enabled = true,
+                    onCheckedChange = viewModel::setDigestEnabled
+                )
+            }
         }
 
         // Security Section
-        SettingsSection(title = "Security") {
+        SettingsSection(title = stringResource(R.string.security_section)) {
             val context = LocalContext.current
             val security by viewModel.securityState.collectAsState()
 
@@ -228,24 +317,39 @@ fun SettingsScreen(
         }
 
         // Data & Privacy Section
-        SettingsSection(title = "Data & Privacy") {
+        SettingsSection(title = stringResource(R.string.data_section)) {
             SettingsItem(
                 icon = Icons.Default.Storage,
-                title = "Data Management",
-                subtitle = "Export or delete your data",
-                onClick = { }
+                title = stringResource(R.string.data_title),
+                subtitle = stringResource(
+                    if (signedIn != null) R.string.data_subtitle else R.string.data_subtitle_signed_out
+                ),
+                onClick = onDataClick
             )
         }
 
         // About Section
-        SettingsSection(title = "About") {
-            SettingsItem(
-                icon = Icons.Default.Info,
-                title = "About Lociate",
-                subtitle = "Version 1.0.0",
-                onClick = { }
-            )
+        SettingsSection(title = stringResource(R.string.about_section)) {
+            val links = LocalUriHandler.current
+            listOf(
+                R.string.help_support to AppConstants.SUPPORT_URL,
+                R.string.privacy_policy to AppConstants.PRIVACY_URL,
+                R.string.terms_of_service to AppConstants.TERMS_URL
+            ).forEach { (title, url) ->
+                SettingsItem(
+                    icon = Icons.Default.Info,
+                    title = stringResource(title),
+                    subtitle = url.removePrefix("https://"),
+                    onClick = { links.openLink(url) }
+                )
+            }
         }
+        Text(
+            text = stringResource(R.string.app_version, BuildConfig.VERSION_NAME),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
 
         Spacer(modifier = Modifier.height(32.dp))
     }
@@ -374,17 +478,90 @@ private fun AccountHeader(account: AccountState, onClick: () -> Unit) {
             if (signedIn != null) {
                 Spacer(modifier = Modifier.width(16.dp))
                 Text(
-                    text = stringResource(
-                        when (signedIn.tier) {
-                            SubscriptionTier.FREE -> R.string.free_tier
-                            SubscriptionTier.PREMIUM -> R.string.premium_tier
-                            SubscriptionTier.FAMILY -> R.string.family_tier
-                        }
-                    ),
+                    text = stringResource(signedIn.tier.label),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
     }
+}
+
+private val SubscriptionTier.label: Int
+    get() = when (this) {
+        SubscriptionTier.FREE -> R.string.free_tier
+        SubscriptionTier.PREMIUM -> R.string.premium_tier
+        SubscriptionTier.FAMILY -> R.string.family_tier
+    }
+
+/** US-325: whether the notes are backed up, and if not, what to do about it. */
+@Composable
+private fun SyncItem(
+    isIncluded: Boolean,
+    progress: SyncProgress,
+    onSyncClick: () -> Unit,
+    onUpgradeClick: () -> Unit,
+    onSignInClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val lastSyncedAt = progress.lastSyncedAt
+    val subtitle = when {
+        progress.isRunning && isIncluded -> stringResource(R.string.sync_running)
+        progress.problem == SyncProblem.OFFLINE -> stringResource(R.string.sync_problem_offline)
+        progress.problem == SyncProblem.SESSION_ENDED ->
+            stringResource(R.string.sync_problem_session)
+        progress.problem == SyncProblem.TIER_LIMIT -> stringResource(R.string.sync_problem_limit)
+        progress.problem == SyncProblem.PLAN_PENDING -> stringResource(R.string.sync_problem_plan)
+        progress.problem == SyncProblem.SERVER -> stringResource(R.string.sync_problem_server)
+        !isIncluded -> stringResource(R.string.sync_locked)
+        lastSyncedAt == null -> stringResource(R.string.sync_never)
+        else -> stringResource(
+            R.string.sync_last,
+            DateUtils.getRelativeDateTimeString(
+                context,
+                lastSyncedAt,
+                DateUtils.MINUTE_IN_MILLIS,
+                DateUtils.WEEK_IN_MILLIS,
+                0
+            ).toString()
+        )
+    }
+    SettingsItem(
+        icon = Icons.Default.CloudUpload,
+        title = stringResource(R.string.sync_title),
+        subtitle = subtitle,
+        onClick = when {
+            progress.problem == SyncProblem.SESSION_ENDED -> onSignInClick
+            progress.problem == SyncProblem.TIER_LIMIT -> onUpgradeClick
+            isIncluded || progress.problem != null -> onSyncClick
+            else -> onUpgradeClick
+        }
+    )
+}
+
+/** US-239 */
+@Composable
+private fun NameDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.name_title)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(InputSanitizer.MAX_DISPLAY_NAME_LENGTH) },
+                label = { Text(stringResource(R.string.display_name_label)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
 }

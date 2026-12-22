@@ -1,78 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <baseline version="1.0">
-    <file name="src/androidTest/java/app/lociate/android/RecordToListSmokeTest.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/LociateApplication.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
     <file name="src/main/java/app/lociate/android/data/remote/SupabaseClient.kt">
         <error line="1" column="1" source="standard:filename" />
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/data/remote/api/SyncRepository.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/di/AppModule.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/main/java/app/lociate/android/di/DatabaseModule.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
-    <file name="src/main/java/app/lociate/android/service/AudioCacheManager.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="76" column="59" source="standard:string-template" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/AudioRecorderService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/BillingService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="19" column="1" source="standard:no-unused-imports" />
-        <error line="22" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/BiometricLockService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/GeofenceRegistrationWorker.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/GeofenceService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/LocationService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="25" column="1" source="standard:no-unused-imports" />
-        <error line="99" column="1" source="standard:spacing-between-declarations-with-annotations" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/LociateMessagingService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/PushRegistrationService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
     <file name="src/main/java/app/lociate/android/service/SecurityAuditLogger.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/SpeechRecognitionService.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/service/SyncWorker.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/MainActivity.kt">
-        <error line="20" column="19" source="standard:annotation-spacing" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/component/BiometricLockGate.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/main/java/app/lociate/android/ui/component/HeroRecordButton.kt">
@@ -86,24 +20,6 @@
         <error line="18" column="1" source="standard:no-unused-imports" />
         <error line="20" column="1" source="standard:no-unused-imports" />
     </file>
-    <file name="src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="55" column="5" source="standard:spacing-between-declarations-with-comments" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/detail/LocusDetailScreen.kt">
-        <error line="75" column="30" source="standard:wrapping" />
-        <error line="76" column="66" source="standard:wrapping" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/household/HouseholdMembersScreen.kt">
-        <error line="189" column="1" source="standard:indent" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="217" column="121" source="standard:max-line-length" />
-    </file>
     <file name="src/main/java/app/lociate/android/ui/screen/map/ListScreen.kt">
         <error line="3" column="1" source="standard:import-ordering" />
         <error line="21" column="1" source="standard:no-unused-imports" />
@@ -115,39 +31,14 @@
     <file name="src/main/java/app/lociate/android/ui/screen/map/MapViewModel.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/onboarding/OnboardingScreen.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="21" column="1" source="standard:no-unused-imports" />
-        <error line="283" column="1" source="standard:indent" />
-        <error line="290" column="1" source="standard:indent" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/paywall/PaywallViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
     <file name="src/main/java/app/lociate/android/ui/screen/search/SearchScreen.kt">
         <error line="18" column="1" source="standard:no-unused-imports" />
     </file>
     <file name="src/main/java/app/lociate/android/ui/screen/search/SearchViewModel.kt">
         <error line="3" column="1" source="standard:import-ordering" />
-        <error line="24" column="17" source="standard:backing-property-naming" />
+        <error line="28" column="17" source="standard:backing-property-naming" />
     </file>
     <file name="src/main/java/app/lociate/android/ui/screen/settings/SecurityAuditLogViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-        <error line="20" column="1" source="standard:no-unused-imports" />
-        <error line="21" column="1" source="standard:no-unused-imports" />
-        <error line="29" column="1" source="standard:no-unused-imports" />
-        <error line="54" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/settings/SettingsViewModel.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/main/java/app/lociate/android/ui/theme/DesignTokens.kt">
@@ -156,9 +47,6 @@
     <file name="src/main/java/app/lociate/android/util/HaversineDistance.kt">
         <error line="21" column="1" source="standard:indent" />
         <error line="22" column="1" source="standard:indent" />
-    </file>
-    <file name="src/main/java/app/lociate/android/util/LoginAttemptTracker.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/main/java/app/lociate/android/util/NetworkMonitor.kt">
         <error line="8" column="1" source="standard:no-unused-imports" />
@@ -193,12 +81,6 @@
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/test/java/app/lociate/android/HaversineDistanceTest.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/test/java/app/lociate/android/InputSanitizerTest.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/test/java/app/lociate/android/LociateDatabaseMigrationTest.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/test/java/app/lociate/android/LocusCategoryTest.kt">

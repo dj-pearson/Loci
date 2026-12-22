@@ -130,7 +130,9 @@ class RecordingViewModelTest {
         drafts = drafts,
         widgetUpdater = WidgetUpdater(context, preferences),
         profileRepository = mockk<ProfileRepository> { every { profile } returns this@RecordingViewModelTest.profile },
-        householdRepository = HouseholdRepository(mockk(), database.householdDao()),
+        householdRepository = HouseholdRepository(
+            mockk(), database.householdDao(), mockk(), mockk()
+        ),
         appContext = context,
         applicationScope = TestScope(dispatcher),
         appPermissions = AppPermissions(context),

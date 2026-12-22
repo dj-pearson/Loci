@@ -24,5 +24,14 @@ interface LocusRepository {
     suspend fun archive(id: String)
     suspend fun unarchive(id: String)
     suspend fun delete(id: String)
+
+    /**
+     * True for a note another member shared. Only its author can change one, so every
+     * change to it here is ignored.
+     */
+    fun observeIsSharedByOther(id: String): Flow<Boolean>
+
+    /** Shares the note with a household, or with nobody when [householdId] is null. */
+    suspend fun setShared(id: String, householdId: String?)
     suspend fun updateSyncStatus(id: String, status: String)
 }

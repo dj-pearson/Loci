@@ -62,7 +62,6 @@
     <string name="biometric_locked_message">Lociate is locked</string>
     <string name="biometric_not_enrolled">Set up Face Unlock, a fingerprint, or a screen lock in system settings to use this.</string>
     <string name="quiet_hours">Quiet Hours</string>
-    <string name="export_data">Export Data</string>
     <string name="delete_account">Delete Account</string>
 
     <!-- Subscription -->
@@ -325,4 +324,114 @@
     <string name="search_locked_title">Search is part of Premium</string>
     <string name="search_locked_body">Find a note by what you said or where you left it.</string>
     <string name="recording_limit_reached">You have %1$d active notes, the most the free plan keeps. Archive or delete one, or upgrade to keep adding.</string>
+
+    <!-- Households (US-326, US-327) -->
+    <string name="household_title">Household</string>
+    <string name="household_create">Create a household</string>
+    <string name="household_create_body">Everyone in it can read and hear the notes that are shared with it. You can invite people afterwards.</string>
+    <string name="household_name_label">Household name</string>
+    <string name="household_join">Join a household</string>
+    <string name="household_join_body">Enter the 6-character code from the person who set it up.</string>
+    <string name="household_code_label">Invite code</string>
+    <string name="household_join_confirm">Join %1$s?</string>
+    <string name="household_join_what_is_shared">You\'ll see the notes its members share. Yours stay private until you share one.</string>
+    <string name="household_other_code">Use another code</string>
+    <plurals name="household_member_count">
+        <item quantity="one">%d person is in it</item>
+        <item quantity="other">%d people are in it</item>
+    </plurals>
+    <string name="household_sign_in_body">Sign in first, so your household knows who you are.</string>
+    <string name="household_locked_title">Sharing is part of Family</string>
+    <string name="household_locked_body">Set up a household of up to %1$d people and share notes with it. The people you invite don\'t need a plan of their own.</string>
+    <string name="household_none_title">You\'re not in a household yet</string>
+    <string name="household_none_body">Create one to share notes with your family, or join one with an invite code.</string>
+    <string name="household_owner">Owner</string>
+    <string name="household_member_you">%1$s (you)</string>
+    <string name="household_remove">Remove</string>
+    <string name="household_remove_member">Remove %1$s</string>
+    <string name="household_remove_title">Remove %1$s?</string>
+    <string name="household_remove_body">They stop seeing shared notes, and the notes they shared become private again.</string>
+    <string name="household_leave">Leave household</string>
+    <string name="household_leave_title">Leave this household?</string>
+    <string name="household_leave_body">Notes others shared are removed from this phone. Notes you shared become private again. You need a new invite to come back.</string>
+    <string name="household_delete">Delete household</string>
+    <string name="household_delete_title">Delete this household?</string>
+    <string name="household_delete_body">It ends for everyone in it. Shared notes go back to being private to the person who recorded them.</string>
+    <string name="household_invite_title">Invite someone</string>
+    <string name="household_invite_none">There is no invite code right now.</string>
+    <string name="household_invite_expires">Works until %1$s</string>
+    <string name="household_invite_create">Create a code</string>
+    <string name="household_invite_replace">New code</string>
+    <string name="household_invite_share">Share</string>
+    <string name="household_invite_message">Join \"%1$s\" on Lociate with this code: %2$s\nIn the app, open Settings and tap Join a household. Get Lociate at https://lociate.app</string>
+    <string name="household_error_invalid_code">That code doesn\'t belong to any household. Check it and try again.</string>
+    <string name="household_error_expired_code">That code has expired. Ask for a new one.</string>
+    <string name="household_error_full">This household is full. Someone has to leave before another person can join.</string>
+    <string name="household_error_already_in">You\'re already in a household. Leave it before you create or join another one.</string>
+    <string name="household_error_owner_plan">The owner\'s Family plan has ended, so nobody can join right now.</string>
+    <string name="household_error_family_needed">Creating a household needs the Family plan.</string>
+    <string name="household_error_plan_pending">Your new plan hasn\'t reached our server yet. Try again in a few minutes.</string>
+    <string name="household_error_name">Enter a name of up to 50 characters.</string>
+    <string name="household_error_not_owner">Only the owner can do that.</string>
+    <string name="household_error_offline">Couldn\'t reach Lociate. Check your connection and try again.</string>
+    <string name="household_error_failed">That didn\'t work, and nothing was changed. Try again in a moment.</string>
+
+    <!-- Notification channels (US-331) -->
+    <string name="channel_nearby">Notes nearby</string>
+    <string name="channel_nearby_description">When you come back to a place where you left a note</string>
+    <string name="channel_shared">Shared notes</string>
+    <string name="channel_shared_description">When someone in your household shares a note</string>
+    <string name="channel_recording">Recording</string>
+    <string name="channel_recording_description">Shown while a note is being recorded</string>
+    <string name="digest_title">Weekly summary</string>
+    <string name="digest_subtitle">Sunday mornings, what you noted that week</string>
+
+    <!-- Backup, account and data (US-330) -->
+    <string name="sync_title">Backup and sync</string>
+    <string name="sync_locked">Part of Premium and Family</string>
+    <string name="sync_running">Syncing now</string>
+    <string name="sync_never">Not synced yet. Tap to start.</string>
+    <string name="sync_last">Last synced %1$s</string>
+    <string name="sync_problem_offline">Waiting for a connection. Your notes are safe on this phone.</string>
+    <string name="sync_problem_session">Sign in again to go on syncing.</string>
+    <string name="sync_problem_limit">The Free plan keeps 10 notes online. The others stay on this phone.</string>
+    <string name="sync_problem_plan">Your new plan hasn\'t reached our server yet. Syncing resumes by itself.</string>
+    <string name="sync_problem_server">Some notes couldn\'t be synced. Tap to try again.</string>
+    <string name="name_title">Your name</string>
+    <string name="name_missing">Not set</string>
+    <string name="save">Save</string>
+    <string name="error_offline">Couldn\'t reach Lociate. Check your connection and try again.</string>
+    <string name="error_try_later">That didn\'t work, and nothing was changed. Try again in a moment.</string>
+    <string name="data_title">Your data</string>
+    <string name="data_subtitle">Export your notes or delete your account</string>
+    <string name="data_subtitle_signed_out">Export your notes</string>
+    <string name="export_title">Export your notes</string>
+    <string name="export_body">Saves a zip file with every note as text and every recording as an M4A file, archived notes included.</string>
+    <string name="export_action">Choose where to save</string>
+    <string name="export_failed">The export didn\'t finish, so don\'t rely on that file. Check the free space and try again.</string>
+    <plurals name="export_done">
+        <item quantity="one">Exported %d note.</item>
+        <item quantity="other">Exported %d notes.</item>
+    </plurals>
+    <string name="delete_account_body">Deletes your account, all your notes and their recordings, from our server and from this phone. This can\'t be undone.</string>
+    <string name="delete_account_household">You own the household \"%1$s\". It\'s deleted too, for everyone in it.</string>
+    <string name="delete_account_subscription">A subscription keeps renewing until you cancel it in Google Play.</string>
+    <string name="delete_account_word">DELETE</string>
+    <string name="delete_account_confirm_label">Type %1$s to confirm</string>
+    <string name="delete_account_action">Delete my account</string>
+    <string name="delete_account_sign_in_body">To make sure it\'s you, enter the password for %1$s.</string>
+    <string name="delete_account_failed">Your account wasn\'t deleted, and your notes are still here. Try again.</string>
+    <string name="help_support">Help and support</string>
+    <string name="app_version">Lociate %1$s</string>
+    <string name="subscription_section">Subscription</string>
+    <string name="household_manage">Members and invites</string>
+    <string name="plan_upgrade">See plans</string>
+    <string name="plan_upgrade_subtitle">Unlimited notes, backup, search and sharing</string>
+    <string name="plan_manage">Your plan</string>
+
+    <string name="note_shared_by">Shared by %1$s</string>
+    <string name="note_share_with">Share with %1$s</string>
+
+    <string name="household_create_subtitle">Share notes with your family</string>
+    <string name="household_join_subtitle">Enter an invite code</string>
 </resources>

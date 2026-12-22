@@ -11,12 +11,8 @@ import app.lociate.android.util.DeepLinkValidator
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import timber.log.Timber
 import javax.inject.Inject
+import timber.log.Timber
 
 /**
  * Receives Firebase Cloud Messaging payloads (US-197).
@@ -30,15 +26,11 @@ class LociateMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var pushRegistrationService: PushRegistrationService
 
-    // The service can be torn down mid-flight, so the token upsert runs on its own
-    // supervisor scope rather than a lifecycle-bound one.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onNewToken(token: String) {
         // FCM rotates tokens (app restore, data clear, reinstall). Without this the
         // server keeps a token that silently stops delivering.
         Timber.d("FCM token rotated")
-        scope.launch { pushRegistrationService.onTokenReceived(token) }
+        pushRegistrationService.requestReconcile()
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
@@ -73,12 +65,25 @@ class LociateMessagingService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(this, LociateApplication.CHANNEL_GEOFENCE)
+        // The payload has no type. A share always names its note, the summary never does.
+        val isSummary = locusId == null
+        val channel = if (isSummary) {
+            LociateApplication.CHANNEL_DIGEST
+        } else {
+            LociateApplication.CHANNEL_SHARED
+        }
+        val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (isSummary) {
+                    NotificationCompat.PRIORITY_LOW
+                } else {
+                    NotificationCompat.PRIORITY_DEFAULT
+                }
+            )
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

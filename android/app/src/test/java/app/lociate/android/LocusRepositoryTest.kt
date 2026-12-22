@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lociate.android.data.local.LociateDatabase
+import app.lociate.android.data.repository.LocalNoteRemover
 import app.lociate.android.data.repository.LocusRepositoryImpl
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.SyncStatus
@@ -29,7 +30,17 @@ class LocusRepositoryTest {
         LociateDatabase::class.java
     ).allowMainThreadQueries().build()
     private val geofences = mockk<GeofenceService>(relaxed = true)
-    private val repository = LocusRepositoryImpl(database.locusDao(), geofences)
+    private val repository = LocusRepositoryImpl(
+        database.locusDao(),
+        geofences,
+        LocalNoteRemover(
+            ApplicationProvider.getApplicationContext(),
+            database.locusDao(),
+            geofences,
+            mockk(relaxed = true)
+        ),
+        mockk(relaxed = true)
+    )
 
     @After
     fun close() = database.close()

@@ -10,9 +10,9 @@ import app.lociate.android.data.local.entity.LocusEntity
 import app.lociate.android.data.local.entity.UserProfileEntity
 import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.data.repository.LocusRepositoryImpl
+import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.AICategoryService
-import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.ui.screen.search.SearchViewModel
 import app.lociate.android.widget.WidgetDataSource
 import com.google.common.truth.Truth.assertThat
@@ -52,7 +52,12 @@ class TierGatesTest {
     private val entitlements = mockk<EntitlementRepository> {
         every { tier } returns this@TierGatesTest.tier
     }
-    private val loci = LocusRepositoryImpl(database.locusDao(), mockk(relaxed = true))
+    private val loci = LocusRepositoryImpl(
+        database.locusDao(),
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        mockk(relaxed = true)
+    )
     private val note = LocusEntity(
         id = "8a5c4a0e-0000-4000-8000-000000000001",
         latitude = 1.0,
