@@ -136,8 +136,6 @@ class HouseholdViewModel @Inject constructor(
         done()
     }
 
-    fun onErrorShown() = action.update { it.copy(error = null) }
-
     private fun done() = action.update { it.copy(isDone = true) }
 
     private fun withHousehold(block: suspend (HouseholdEntity, String) -> Unit) = act {

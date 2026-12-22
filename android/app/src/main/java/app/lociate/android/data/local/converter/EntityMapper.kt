@@ -1,17 +1,9 @@
 package app.lociate.android.data.local.converter
 
-import app.lociate.android.data.local.entity.HouseholdEntity
-import app.lociate.android.data.local.entity.HouseholdMemberEntity
 import app.lociate.android.data.local.entity.LocusEntity
-import app.lociate.android.data.local.entity.UserProfileEntity
-import app.lociate.android.domain.model.Household
-import app.lociate.android.domain.model.HouseholdMember
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.LocusCategory
-import app.lociate.android.domain.model.MemberRole
-import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.domain.model.SyncStatus
-import app.lociate.android.domain.model.UserProfile
 import java.time.Instant
 import java.util.UUID
 
@@ -57,37 +49,4 @@ fun Locus.toEntity(): LocusEntity = LocusEntity(
     serverUpdatedAt = serverUpdatedAt?.toEpochMilli(),
     remoteAudioPath = remoteAudioPath,
     needsSync = needsSync
-)
-
-fun HouseholdEntity.toDomain(): Household = Household(
-    id = UUID.fromString(id),
-    name = name,
-    ownerId = UUID.fromString(ownerId),
-    inviteCode = inviteCode,
-    inviteExpiresAt = Instant.ofEpochMilli(inviteExpiresAt),
-    createdAt = Instant.ofEpochMilli(createdAt)
-)
-
-fun HouseholdMemberEntity.toDomain(): HouseholdMember = HouseholdMember(
-    id = UUID.fromString(id),
-    householdId = UUID.fromString(householdId),
-    userId = UUID.fromString(userId),
-    displayName = displayName,
-    role = MemberRole.valueOf(role)
-)
-
-fun UserProfileEntity.toDomain(): UserProfile = UserProfile(
-    id = UUID.fromString(id),
-    authId = authId,
-    displayName = displayName,
-    subscriptionTier = SubscriptionTier.valueOf(subscriptionTier),
-    fcmToken = fcmToken
-)
-
-fun UserProfile.toEntity(): UserProfileEntity = UserProfileEntity(
-    id = id.toString(),
-    authId = authId,
-    displayName = displayName,
-    subscriptionTier = subscriptionTier.name,
-    fcmToken = fcmToken
 )

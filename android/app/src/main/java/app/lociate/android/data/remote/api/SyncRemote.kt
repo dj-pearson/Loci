@@ -7,7 +7,7 @@ import app.lociate.android.util.CrashReporting
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
-import io.github.jan.supabase.postgrest.query.PostgrestRequestBuilder
+import io.github.jan.supabase.postgrest.query.filter.PostgrestFilterBuilder
 import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
 import javax.inject.Inject
@@ -77,25 +77,26 @@ class SupabaseSyncRemote @Inject constructor(
     }
 
     override suspend fun ownNotes(userId: String, since: String?, offset: Int) =
-        page(since, offset) { filter { eq("user_id", userId) } }
+        page(since, offset) { eq("user_id", userId) }
 
     override suspend fun sharedNotes(householdId: String, since: String?, offset: Int) =
         page(since, offset) {
-            filter {
-                eq("household_id", householdId)
-                eq("is_shared", true)
-            }
+            eq("household_id", householdId)
+            eq("is_shared", true)
         }
 
     private suspend fun page(
         since: String?,
         offset: Int,
-        select: PostgrestRequestBuilder.() -> Unit
+        ofWhom: PostgrestFilterBuilder.() -> Unit
     ): LocusPage = apiCall {
         val rows = supabaseProvider.client.from("loci")
             .select(Columns.list(LocusRow.COLUMNS)) {
-                select()
-                if (since != null) filter { gte("updated_at", since) }
+                // One block: a second one would replace the first.
+                filter {
+                    ofWhom()
+                    if (since != null) gte("updated_at", since)
+                }
                 order("updated_at", Order.ASCENDING)
                 order("id", Order.ASCENDING)
                 range(offset.toLong(), offset + SyncRemote.PAGE_SIZE - 1L)
