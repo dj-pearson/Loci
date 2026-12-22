@@ -200,9 +200,13 @@ struct AccountView: View {
 
     private func requestPasswordReset() async {
         guard let email = account.email else { return }
-        try? await authService.resetPassword(email: email)
-        HapticManager.saveSuccess()
-        errorMessage = String(localized: "If this email is registered, a password reset link has been sent.")
+        do {
+            try await authService.resetPassword(email: email)
+            HapticManager.saveSuccess()
+            errorMessage = String(localized: "We sent you a link. Open it on this iPhone to choose a new password.")
+        } catch {
+            errorMessage = authService.errorMessage
+        }
     }
 
     private func signOut() async {

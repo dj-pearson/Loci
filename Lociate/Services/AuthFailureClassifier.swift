@@ -34,6 +34,34 @@ enum AuthFailureClassifier {
         return message.contains("network") || message.contains("connection") || message.contains("offline")
     }
 
+    /// True when the server wants the user to slow down.
+    static func isRateLimit(_ error: Error) -> Bool {
+        mentions("ratelimit", error)
+    }
+
+    /// True when someone already has an account with the address. Callers must not let
+    /// the user see the difference.
+    static func isExistingAccount(_ error: Error) -> Bool {
+        mentions("useralreadyexists", error) || mentions("emailexists", error)
+    }
+
+    /// True when the password was right but the address has not been confirmed.
+    static func isEmailUnconfirmed(_ error: Error) -> Bool {
+        mentions("emailnotconfirmed", error)
+    }
+
+    static func isWeakPassword(_ error: Error) -> Bool {
+        mentions("weakpassword", error)
+    }
+
+    static func isSamePassword(_ error: Error) -> Bool {
+        mentions("samepassword", error)
+    }
+
+    private static func mentions(_ marker: String, _ error: Error) -> Bool {
+        normalized(String(describing: error)).contains(marker)
+    }
+
     private static func normalized(_ text: String) -> String {
         String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }

@@ -9,6 +9,8 @@ struct SignInView: View {
     @State private var password = ""
     @State private var showSignUp = false
     @State private var showResetPassword = false
+    /// Set after asking for an email, and shows where to look for it.
+    @State private var sentLink: SentLink?
     @State private var showError = false
     // US-147: Password visibility toggle
     @State private var isPasswordVisible = false
@@ -21,6 +23,12 @@ struct SignInView: View {
 
     private enum SignInField: Hashable {
         case email, password
+    }
+
+    private struct SentLink: Identifiable {
+        let email: String
+        let purpose: AccountLink.Purpose
+        var id: String { purpose.rawValue + email }
     }
 
     var body: some View {
@@ -196,12 +204,17 @@ struct SignInView: View {
             .sheet(isPresented: $showSignUp) {
                 SignUpView()
             }
+            .sheet(item: $sentLink) { link in
+                NavigationStack {
+                    CheckYourEmailView(email: link.email, purpose: link.purpose) {
+                        sentLink = nil
+                    }
+                }
+            }
             .alert(String(localized: "Reset Password"), isPresented: $showResetPassword) {
                 TextField(String(localized: "Email"), text: $email)
                 Button(String(localized: "Send Reset Link")) {
-                    Task {
-                        try? await authService.resetPassword(email: email)
-                    }
+                    Task { await requestReset() }
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {}
             } message: {
@@ -228,6 +241,17 @@ struct SignInView: View {
                     focusedField = .email
                 }
             }
+        }
+        .makesWayForLinks()
+    }
+
+    private func requestReset() async {
+        do {
+            try await authService.resetPassword(email: email)
+            sentLink = SentLink(email: email, purpose: .resetPassword)
+        } catch {
+            HapticManager.delete()
+            showError = true
         }
     }
 
@@ -272,6 +296,7 @@ struct SignInView: View {
             currentAppleNonce = nil
             // Closing Apple's sheet is not an error.
             guard (error as? ASAuthorizationError)?.code != .canceled else { return }
+            authService.reportValidationError(AuthError.invalidCredential.localizedDescription)
             HapticManager.delete()
             showError = true
         }
@@ -289,6 +314,8 @@ struct SignInView: View {
     private func signInWithEmail() async {
         do {
             try await authService.signIn(email: email, password: password)
+        } catch AuthError.emailNotConfirmed {
+            sentLink = SentLink(email: email, purpose: .confirmEmail)
         } catch {
             // US-147: Haptic error feedback + shake animation
             HapticManager.delete()
@@ -324,6 +351,8 @@ struct SignUpView: View {
     @State private var confirmPassword = ""
     @State private var displayName = ""
     @State private var showError = false
+    /// True once the account needs only its email confirmed.
+    @State private var isWaitingForConfirmation = false
     // US-147: Password visibility toggles
     @State private var isPasswordVisible = false
     @State private var isConfirmPasswordVisible = false
@@ -350,165 +379,174 @@ struct SignUpView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "person.badge.plus")
-                            .font(.system(size: 48))
-                            .foregroundStyle(Theme.primary)
+            if isWaitingForConfirmation {
+                CheckYourEmailView(email: email, purpose: .confirmEmail) { dismiss() }
+            } else {
+                form
+            }
+        }
+        .onChange(of: authService.isAuthenticated) { _, isAuth in
+            if isAuth {
+                focusedField = nil
+                HapticManager.saveSuccess()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    dismiss()
+                }
+            }
+        }
+        .makesWayForLinks(hasUnsavedWork: !password.isEmpty && !isWaitingForConfirmation)
+    }
 
-                        Text(String(localized: "Create Account"))
-                            .font(Theme.Typography.title)
-                    }
-                    .padding(.top, Theme.Spacing.xl)
+    private var form: some View {
+        ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                VStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "person.badge.plus")
+                        .font(.system(size: 48))
+                        .foregroundStyle(Theme.primary)
 
-                    VStack(spacing: Theme.Spacing.md) {
-                        // US-147: Return key flows display name → email → password → confirm → submit
-                        TextField(String(localized: "Display Name"), text: $displayName)
-                            .textFieldStyle(.roundedBorder)
-                            .textContentType(.name)
-                            .focused($focusedField, equals: .displayName)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .email }
-                            .disabled(authService.isLoading)
+                    Text(String(localized: "Create Account"))
+                        .font(Theme.Typography.title)
+                }
+                .padding(.top, Theme.Spacing.xl)
 
-                        TextField(String(localized: "Email"), text: $email)
-                            .textFieldStyle(.roundedBorder)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .focused($focusedField, equals: .email)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .password }
-                            .disabled(authService.isLoading)
-
-                        // US-147: Password with visibility toggle
-                        HStack {
-                            Group {
-                                if isPasswordVisible {
-                                    TextField(String(localized: "Password"), text: $password)
-                                        .textContentType(.newPassword)
-                                } else {
-                                    SecureField(String(localized: "Password"), text: $password)
-                                        .textContentType(.newPassword)
-                                }
-                            }
-                            .focused($focusedField, equals: .password)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .confirmPassword }
-                            .disabled(authService.isLoading)
-
-                            Button {
-                                isPasswordVisible.toggle()
-                            } label: {
-                                Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .disabled(authService.isLoading)
-                        }
+                VStack(spacing: Theme.Spacing.md) {
+                    // US-147: Return key flows display name → email → password → confirm → submit
+                    TextField(String(localized: "Display Name"), text: $displayName)
                         .textFieldStyle(.roundedBorder)
+                        .textContentType(.name)
+                        .focused($focusedField, equals: .displayName)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .email }
+                        .disabled(authService.isLoading)
 
-                        // US-144: Password strength indicator
-                        if !password.isEmpty {
-                            PasswordStrengthView(password: password)
-                        }
-
-                        // US-147: Confirm password with visibility toggle and match indicator
-                        HStack {
-                            Group {
-                                if isConfirmPasswordVisible {
-                                    TextField(String(localized: "Confirm Password"), text: $confirmPassword)
-                                        .textContentType(.newPassword)
-                                } else {
-                                    SecureField(String(localized: "Confirm Password"), text: $confirmPassword)
-                                        .textContentType(.newPassword)
-                                }
-                            }
-                            .focused($focusedField, equals: .confirmPassword)
-                            .submitLabel(.go)
-                            .onSubmit { submitSignUp() }
-                            .disabled(authService.isLoading)
-
-                            Button {
-                                isConfirmPasswordVisible.toggle()
-                            } label: {
-                                Image(systemName: isConfirmPasswordVisible ? "eye.slash" : "eye")
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .disabled(authService.isLoading)
-
-                            if !confirmPassword.isEmpty {
-                                Image(systemName: passwordsMatch ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundStyle(passwordsMatch ? Theme.success : Theme.error)
-                                    .font(.system(size: 18))
-                            }
-                        }
+                    TextField(String(localized: "Email"), text: $email)
                         .textFieldStyle(.roundedBorder)
+                        .textContentType(.emailAddress)
+                        .keyboardType(.emailAddress)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focusedField, equals: .email)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .password }
+                        .disabled(authService.isLoading)
 
-                        if !confirmPassword.isEmpty && !passwordsMatch {
-                            Text(String(localized: "Passwords do not match"))
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.error)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                    // US-147: Password with visibility toggle
+                    HStack {
+                        Group {
+                            if isPasswordVisible {
+                                TextField(String(localized: "Password"), text: $password)
+                                    .textContentType(.newPassword)
+                            } else {
+                                SecureField(String(localized: "Password"), text: $password)
+                                    .textContentType(.newPassword)
+                            }
                         }
+                        .focused($focusedField, equals: .password)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .confirmPassword }
+                        .disabled(authService.isLoading)
 
                         Button {
-                            submitSignUp()
+                            isPasswordVisible.toggle()
                         } label: {
-                            if authService.isLoading {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                            } else {
-                                Text(String(localized: "Create Account"))
-                                    .font(Theme.Typography.headline)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                            }
+                            Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(width: 24, height: 24)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.primary)
-                        .disabled(!canSubmit)
+                        .disabled(authService.isLoading)
+                    }
+                    .textFieldStyle(.roundedBorder)
+
+                    // US-144: Password strength indicator
+                    if !password.isEmpty {
+                        PasswordStrengthView(password: password)
                     }
 
+                    // US-147: Confirm password with visibility toggle and match indicator
                     HStack {
-                        Text(String(localized: "Already have an account?"))
-                            .foregroundStyle(Theme.textSecondary)
-                        Button(String(localized: "Sign In")) { dismiss() }
-                            .disabled(authService.isLoading)
+                        Group {
+                            if isConfirmPasswordVisible {
+                                TextField(String(localized: "Confirm Password"), text: $confirmPassword)
+                                    .textContentType(.newPassword)
+                            } else {
+                                SecureField(String(localized: "Confirm Password"), text: $confirmPassword)
+                                    .textContentType(.newPassword)
+                            }
+                        }
+                        .focused($focusedField, equals: .confirmPassword)
+                        .submitLabel(.go)
+                        .onSubmit { submitSignUp() }
+                        .disabled(authService.isLoading)
+
+                        Button {
+                            isConfirmPasswordVisible.toggle()
+                        } label: {
+                            Image(systemName: isConfirmPasswordVisible ? "eye.slash" : "eye")
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(width: 24, height: 24)
+                        }
+                        .disabled(authService.isLoading)
+
+                        if !confirmPassword.isEmpty {
+                            Image(systemName: passwordsMatch ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundStyle(passwordsMatch ? Theme.success : Theme.error)
+                                .font(.system(size: 18))
+                        }
                     }
-                    .font(Theme.Typography.body)
+                    .textFieldStyle(.roundedBorder)
+
+                    if !confirmPassword.isEmpty && !passwordsMatch {
+                        Text(String(localized: "Passwords do not match"))
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.error)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    Button {
+                        submitSignUp()
+                    } label: {
+                        if authService.isLoading {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                        } else {
+                            Text(String(localized: "Create Account"))
+                                .font(Theme.Typography.headline)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.primary)
+                    .disabled(!canSubmit)
                 }
-                .padding(.horizontal, Theme.Spacing.lg)
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { dismiss() }
+
+                HStack {
+                    Text(String(localized: "Already have an account?"))
+                        .foregroundStyle(Theme.textSecondary)
+                    Button(String(localized: "Sign In")) { dismiss() }
                         .disabled(authService.isLoading)
                 }
+                .font(Theme.Typography.body)
             }
-            .alert(String(localized: "Error"), isPresented: $showError) {
-                Button(String(localized: "OK")) {}
-            } message: {
-                Text(authService.errorMessage ?? String(localized: "An error occurred."))
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(String(localized: "Cancel")) { dismiss() }
+                    .disabled(authService.isLoading)
             }
-            .onChange(of: authService.isAuthenticated) { _, isAuth in
-                if isAuth {
-                    focusedField = nil
-                    HapticManager.saveSuccess()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    focusedField = .displayName
-                }
+        }
+        .alert(String(localized: "Error"), isPresented: $showError) {
+            Button(String(localized: "OK")) {}
+        } message: {
+            Text(authService.errorMessage ?? String(localized: "An error occurred."))
+        }
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                focusedField = .displayName
             }
         }
     }
@@ -535,7 +573,8 @@ struct SignUpView: View {
             return
         }
         do {
-            try await authService.signUp(email: email, password: password, displayName: displayName)
+            let result = try await authService.signUp(email: email, password: password, displayName: displayName)
+            isWaitingForConfirmation = result == .confirmationRequired
         } catch {
             HapticManager.delete()
             showError = true

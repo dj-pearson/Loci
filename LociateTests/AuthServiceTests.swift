@@ -51,8 +51,40 @@ private final class FakeAuthBackend: AuthBackend {
     }
 
     func signInWithApple(idToken: String, nonce: String) async throws -> AuthIdentity { throw TestFailure() }
-    func signUp(email: String, password: String, displayName: String) async throws -> AuthIdentity? { nil }
-    func sendPasswordReset(email: String) async throws {}
+
+    /// What the next request answers. Nil means it works.
+    var requestError: Error?
+    var identityForLink: AuthIdentity?
+    private(set) var emailsSent: [String] = []
+    private(set) var passwords: [String] = []
+
+    func signUp(email: String, password: String, displayName: String) async throws -> AuthIdentity? {
+        if let requestError { throw requestError }
+        return nil
+    }
+
+    func resendConfirmation(email: String) async throws {
+        if let requestError { throw requestError }
+        emailsSent.append(email)
+    }
+
+    func sendPasswordReset(email: String) async throws {
+        if let requestError { throw requestError }
+        emailsSent.append(email)
+    }
+
+    func signIn(withLink url: URL) async throws -> AuthIdentity {
+        if let requestError { throw requestError }
+        guard let identityForLink else { throw TestFailure() }
+        cachedIdentity = identityForLink
+        send(.signedIn, identityForLink)
+        return identityForLink
+    }
+
+    func setPassword(_ password: String) async throws {
+        if let requestError { throw requestError }
+        passwords.append(password)
+    }
 
     var deletionErrors: [Error] = []
     private(set) var deletionCodes: [String?] = []
@@ -112,7 +144,8 @@ private final class AuthFixture {
             profiles: ProfileService(backend: profileBackend, defaults: defaults),
             sessionManager: SessionManager(keychain: store, now: { [unowned self] in self.now }),
             loginAttemptTracker: LoginAttemptTracker(keychain: store),
-            auditLogger: audit
+            auditLogger: audit,
+            accountLink: AccountLink(defaults: defaults)
         )
         auth.attach(modelContext: container.mainContext)
         auth.wipeLocalData = { [unowned self] in self.wipedAccounts.append($0) }
@@ -224,6 +257,137 @@ final class AuthServiceTests: XCTestCase {
 
         XCTAssertEqual(fixture.auth.accountState, .signedOut)
         XCTAssertEqual(fixture.auth.sessionNotice, SessionManager.ExpiryReason.inactivity.message)
+    }
+
+    // MARK: - Links from account emails (US-249, US-297)
+
+    private struct ServerError: Error { let errorCode: String }
+
+    @MainActor
+    func testSignUpThatNeedsConfirmingSaysSo() async throws {
+        let fixture = try AuthFixture()
+        let new = try await fixture.auth.signUp(email: "new@example.com", password: "Longenough1!", displayName: "New")
+        XCTAssertEqual(new, .confirmationRequired)
+        XCTAssertFalse(fixture.auth.isAuthenticated)
+
+        // The same answer, or anyone could find out who has an account.
+        fixture.backend.requestError = ServerError(errorCode: "user_already_exists")
+        let existing = try await fixture.auth.signUp(email: "ann@example.com", password: "Longenough1!", displayName: "Ann")
+        XCTAssertEqual(existing, new)
+        XCTAssertNil(fixture.auth.errorMessage)
+    }
+
+    @MainActor
+    func testConfirmationLinkSignsIn() async throws {
+        let fixture = try AuthFixture()
+        _ = try await fixture.auth.signUp(email: "ann@example.com", password: "Longenough1!", displayName: "Ann")
+        fixture.relaunch()
+        fixture.backend.identityForLink = ann
+
+        let link = try XCTUnwrap(URL(string: "lociate://auth-callback?code=abc"))
+        XCTAssertTrue(AccountLink.isCallback(link))
+        let outcome = await fixture.auth.handleAccountLink(link)
+
+        XCTAssertEqual(outcome, .confirmed)
+        XCTAssertEqual(fixture.auth.accountState, .signedIn(ann.id))
+    }
+
+    /// Nothing in the link says it is for a new password, so the app has to remember.
+    @MainActor
+    func testPasswordLinkAsksForANewPassword() async throws {
+        let fixture = try AuthFixture()
+        _ = try await fixture.auth.signUp(email: "ann@example.com", password: "Longenough1!", displayName: "Ann")
+        try await fixture.auth.resetPassword(email: "ann@example.com")
+        fixture.relaunch()
+        fixture.backend.identityForLink = ann
+        let link = try XCTUnwrap(URL(string: "lociate://auth-callback?code=abc"))
+
+        let outcome = await fixture.auth.handleAccountLink(link)
+        XCTAssertEqual(outcome, .newPassword)
+
+        do {
+            try await fixture.auth.setPassword("short")
+            XCTFail("Seven characters or fewer should be refused")
+        } catch {
+            XCTAssertEqual(fixture.auth.errorMessage, AuthError.passwordTooShort.localizedDescription)
+        }
+        try await fixture.auth.setPassword("Muchbetter2!")
+        XCTAssertEqual(fixture.backend.passwords, ["Muchbetter2!"])
+        XCTAssertNil(fixture.auth.errorMessage)
+    }
+
+    @MainActor
+    func testALinkThatDoesNotWorkSaysWhy() async throws {
+        let fixture = try AuthFixture()
+        try await fixture.auth.resetPassword(email: "ann@example.com")
+        let link = try XCTUnwrap(URL(string: "lociate://auth-callback?error_code=otp_expired"))
+        var messages: Set<String> = []
+        for error in [ServerError(errorCode: "otp_expired"), URLError(.notConnectedToInternet)] as [Error] {
+            fixture.backend.requestError = error
+            guard case .failed(let message) = await fixture.auth.handleAccountLink(link) else {
+                return XCTFail("The link should have failed")
+            }
+            messages.insert(message)
+        }
+        XCTAssertEqual(messages.count, 2)
+        XCTAssertFalse(fixture.auth.isAuthenticated)
+
+        // Offline, the link is still good: it has to work on the second try.
+        fixture.backend.requestError = nil
+        fixture.backend.identityForLink = ann
+        let outcome = await fixture.auth.handleAccountLink(link)
+        XCTAssertEqual(outcome, .newPassword)
+    }
+
+    @MainActor
+    func testResetShowsOnlyWhatTheUserCanFix() async throws {
+        let fixture = try AuthFixture()
+
+        // Would give away that the address has no account.
+        fixture.backend.requestError = ServerError(errorCode: "user_not_found")
+        try await fixture.auth.resetPassword(email: "nobody@example.com")
+        XCTAssertNil(fixture.auth.errorMessage)
+
+        for error in [URLError(.notConnectedToInternet), ServerError(errorCode: "over_email_send_rate_limit")] as [Error] {
+            fixture.backend.requestError = error
+            do {
+                try await fixture.auth.resetPassword(email: "ann@example.com")
+                XCTFail("This should be reported")
+            } catch {
+                XCTAssertNotNil(fixture.auth.errorMessage)
+            }
+        }
+
+        fixture.backend.requestError = nil
+        try await fixture.auth.resendConfirmation(email: "ann@example.com")
+        XCTAssertNil(fixture.auth.errorMessage, "An old problem is cleared")
+        XCTAssertEqual(fixture.backend.emailsSent, ["ann@example.com"])
+    }
+
+    @MainActor
+    func testUnconfirmedSignInIsNotAWrongPassword() async throws {
+        let fixture = try AuthFixture()
+        fixture.backend.signInError = ServerError(errorCode: "email_not_confirmed")
+        for _ in 0..<12 {
+            do {
+                try await fixture.auth.signIn(email: "ann@example.com", password: "Longenough1!")
+                XCTFail("Sign-in should have failed")
+            } catch AuthError.emailNotConfirmed {
+                XCTAssertEqual(fixture.auth.errorMessage, AuthError.emailNotConfirmed.localizedDescription)
+            }
+        }
+        XCTAssertFalse(fixture.auth.loginAttemptTracker.isLockedOut)
+    }
+
+    @MainActor
+    func testInvalidAddressIsExplained() async throws {
+        let fixture = try AuthFixture()
+        do {
+            try await fixture.auth.signIn(email: "ann", password: "x")
+            XCTFail("Sign-in should have failed")
+        } catch {
+            XCTAssertEqual(fixture.auth.errorMessage, AuthError.invalidEmail.localizedDescription)
+        }
     }
 
     // MARK: - Account deletion

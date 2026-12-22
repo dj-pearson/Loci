@@ -62,6 +62,7 @@ final class AuthService {
     private let backend: any AuthBackend
     private let profiles: ProfileService
     private let pushTokens: any PushTokenSyncing
+    private let accountLink: AccountLink
 
     /// Where the local profile lives. Set once at launch by `attach(modelContext:)`.
     @ObservationIgnored private var modelContext: ModelContext?
@@ -78,7 +79,8 @@ final class AuthService {
         profiles: ProfileService? = nil,
         sessionManager: SessionManager? = nil,
         loginAttemptTracker: LoginAttemptTracker? = nil,
-        auditLogger: SecurityAuditLogger? = nil
+        auditLogger: SecurityAuditLogger? = nil,
+        accountLink: AccountLink = AccountLink()
     ) {
         self.backend = backend ?? SupabaseAuthBackend()
         self.pushTokens = pushTokens ?? PushRegistrationService.shared
@@ -86,6 +88,7 @@ final class AuthService {
         self.sessionManager = sessionManager ?? SessionManager()
         self.loginAttemptTracker = loginAttemptTracker ?? LoginAttemptTracker()
         self.auditLogger = auditLogger ?? .shared
+        self.accountLink = accountLink
         observeAuthState()
     }
 
@@ -222,14 +225,15 @@ final class AuthService {
     /// Supabase verifies the hash on the Apple-issued identity token, preventing replay
     /// of a stolen identity token on a different authentication attempt.
     func signInWithApple(credential: ASAuthorizationAppleIDCredential, rawNonce: String?) async throws {
+        errorMessage = nil
         guard let identityToken = credential.identityToken,
               let tokenString = String(data: identityToken, encoding: .utf8) else {
-            throw AuthError.invalidCredential
+            throw rejected(.invalidCredential)
         }
         guard let rawNonce, !rawNonce.isEmpty else {
             // US-175: refuse credentials that were not bound to a nonce, since such a
             // token is replayable. Caller must always provide a fresh random nonce.
-            throw AuthError.invalidCredential
+            throw rejected(.invalidCredential)
         }
 
         isLoading = true
@@ -254,17 +258,24 @@ final class AuthService {
 
     // MARK: - Email/Password (US-071)
 
-    func signUp(email: String, password: String, displayName: String) async throws {
-        guard isValidEmail(email) else { throw AuthError.invalidEmail }
-        guard password.count >= 8 else { throw AuthError.passwordTooShort }
+    enum SignUpResult: Equatable {
+        case signedIn
+        /// The account starts working when the user opens the link they were sent.
+        case confirmationRequired
+    }
 
-        // US-144: Enforce password complexity requirements
-        let validation = PasswordValidator.validate(password)
-        guard validation.requirements.meetsMinimum else { throw AuthError.passwordTooWeak }
+    /// US-150: Answers `confirmationRequired` for an address that already has an account
+    /// as well, so nobody can find out who uses the app.
+    func signUp(email: String, password: String, displayName: String) async throws -> SignUpResult {
+        errorMessage = nil
+        guard isValidEmail(email) else { throw rejected(.invalidEmail) }
+        try requireStrong(password)
 
         isLoading = true
         defer { isLoading = false }
 
+        // Before the request, which replaces the secret an earlier link needed.
+        accountLink.remember(.confirmEmail)
         do {
             let sanitizedName = InputSanitizer.sanitizeDisplayName(displayName)
             let identity = try await backend.signUp(
@@ -272,23 +283,40 @@ final class AuthService {
                 password: password,
                 displayName: sanitizedName
             )
+            // US-149: Audit log sign-up
+            auditLogger.log(event: .signUp, email: email)
 
-            if let identity {
-                // US-149: Audit log sign-up
-                auditLogger.log(event: .signUp, email: email)
-                sessionManager.recordActivity()
-                adopt(identity, chosenName: sanitizedName)
-            }
+            guard let identity else { return .confirmationRequired }
+            sessionManager.recordActivity()
+            adopt(identity, chosenName: sanitizedName)
+            return .signedIn
         } catch {
-            // US-150: Generic error to prevent email enumeration.
-            // Don't reveal whether the email already exists.
-            errorMessage = String(localized: "If this email is available, you will receive a confirmation.")
+            if AuthFailureClassifier.isExistingAccount(error) { return .confirmationRequired }
+            if AuthFailureClassifier.isWeakPassword(error) { throw rejected(.passwordTooWeak) }
+            errorMessage = deliveryProblem(error)
+                ?? String(localized: "Your account could not be created. Please try again.")
             throw error
         }
     }
 
+    /// US-144: The server has the same minimum.
+    private func requireStrong(_ password: String) throws {
+        guard password.count >= 8 else { throw rejected(.passwordTooShort) }
+        guard PasswordValidator.validate(password).requirements.meetsMinimum else {
+            throw rejected(.passwordTooWeak)
+        }
+    }
+
+    /// Sends the confirmation link again.
+    ///
+    /// - Throws: Only when the user can do something about it. See `resetPassword`.
+    func resendConfirmation(email: String) async throws {
+        try await requestEmail(for: .confirmEmail) { try await self.backend.resendConfirmation(email: email) }
+    }
+
     func signIn(email: String, password: String) async throws {
-        guard isValidEmail(email) else { throw AuthError.invalidEmail }
+        errorMessage = nil
+        guard isValidEmail(email) else { throw rejected(.invalidEmail) }
 
         // US-143: Check brute force lockout before attempting
         if let lockoutMessage = loginAttemptTracker.checkAllowed(email: email) {
@@ -312,6 +340,9 @@ final class AuthService {
 
             adopt(identity)
         } catch {
+            // The password was right, so saying this gives nothing away.
+            if AuthFailureClassifier.isEmailUnconfirmed(error) { throw rejected(.emailNotConfirmed) }
+
             // US-143: Record failed attempt (only for credential errors, not network)
             if !AuthFailureClassifier.isConnectivityProblem(error) {
                 loginAttemptTracker.recordFailure(email: email)
@@ -325,20 +356,91 @@ final class AuthService {
         }
     }
 
-    /// US-150: Always shows success regardless of whether the email exists,
-    /// to prevent account enumeration attacks.
+    /// Sends a link for choosing a new password, if the address has an account.
+    ///
+    /// - Throws: Only when the user can do something about it: a bad address, no
+    ///   connection, or asking too often. US-150: anything else stays hidden, because it
+    ///   could tell whether the address has an account.
     func resetPassword(email: String) async throws {
-        guard isValidEmail(email) else { throw AuthError.invalidEmail }
+        errorMessage = nil
+        guard isValidEmail(email) else { throw rejected(.invalidEmail) }
+
+        // US-149: Audit log password reset request
+        auditLogger.log(event: .passwordResetRequest, email: email)
+        try await requestEmail(for: .resetPassword) { try await self.backend.sendPasswordReset(email: email) }
+    }
+
+    private func requestEmail(
+        for purpose: AccountLink.Purpose,
+        _ send: @MainActor () async throws -> Void
+    ) async throws {
+        errorMessage = nil
+        isLoading = true
+        defer { isLoading = false }
+
+        accountLink.remember(purpose)
+        do {
+            try await send()
+        } catch {
+            guard let message = deliveryProblem(error) else { return }
+            errorMessage = message
+            throw error
+        }
+    }
+
+    // MARK: - Links From Account Emails (US-249)
+
+    /// Uses the link in a confirmation or password email. Signs the user in if it works.
+    func handleAccountLink(_ url: URL) async -> AccountLinkOutcome {
+        let purpose = accountLink.purpose
+        errorMessage = nil
+        isLoading = true
+        defer { isLoading = false }
+
+        do {
+            let identity = try await backend.signIn(withLink: url)
+            accountLink.forget()
+            sessionManager.recordActivity()
+            auditLogger.log(event: .signInSuccess, email: identity.email)
+            adopt(identity)
+            return purpose == .resetPassword ? .newPassword : .confirmed
+        } catch {
+            if AuthFailureClassifier.isConnectivityProblem(error) {
+                return .failed(String(localized: "No connection. Open the link again when you're back online."))
+            }
+            guard purpose == .resetPassword else {
+                // Opened on another device, the link still confirms the address.
+                // Long-form user copy. A localization key has to be a single literal, so wrapping this would break key extraction.
+                // swiftlint:disable:next line_length
+                return .failed(String(localized: "This link can't sign you in. It may be old, already used, or meant for another device. Your email may be confirmed, so try signing in with your password."))
+            }
+            // Long-form user copy. A localization key has to be a single literal, so wrapping this would break key extraction.
+            // swiftlint:disable:next line_length
+            return .failed(String(localized: "This link is old, already used, or was asked for on another device. Ask for a new one from the sign-in screen on this iPhone."))
+        }
+    }
+
+    /// Replaces the password of the signed-in account.
+    func setPassword(_ password: String) async throws {
+        errorMessage = nil
+        try requireStrong(password)
 
         isLoading = true
         defer { isLoading = false }
 
-        // US-149: Audit log password reset request
-        auditLogger.log(event: .passwordResetRequest, email: email)
-
-        // US-150: Intentionally does not throw or show an error even if the email
-        // doesn't exist.
-        try? await backend.sendPasswordReset(email: email)
+        do {
+            try await backend.setPassword(password)
+            if let email = supabaseEmail {
+                // Wrong guesses at the old password no longer matter.
+                loginAttemptTracker.recordSuccess(email: email)
+            }
+        } catch {
+            if AuthFailureClassifier.isSamePassword(error) { throw rejected(.samePassword) }
+            if AuthFailureClassifier.isWeakPassword(error) { throw rejected(.passwordTooWeak) }
+            errorMessage = deliveryProblem(error)
+                ?? String(localized: "Your password could not be changed. Ask for a new link and try again.")
+            throw error
+        }
     }
 
     // MARK: - Sign Out & Delete (US-072)
@@ -405,8 +507,7 @@ final class AuthService {
         // Checked first: signing in with another Apple ID would switch accounts, and the
         // deletion that follows would then hit the wrong one.
         guard credential.user == currentIdentity?.appleUserId else {
-            errorMessage = AuthError.differentAccount.localizedDescription
-            throw AuthError.differentAccount
+            throw rejected(.differentAccount)
         }
         try await signInWithApple(credential: credential, rawNonce: rawNonce)
         return credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
@@ -519,6 +620,23 @@ final class AuthService {
         errorMessage = message
     }
 
+    /// Shows `error` to the user. For `throw rejected(...)`.
+    private func rejected(_ error: AuthError) -> AuthError {
+        errorMessage = error.localizedDescription
+        return error
+    }
+
+    /// What to say about a request the user can repeat, or nil for any other failure.
+    private func deliveryProblem(_ error: Error) -> String? {
+        if AuthFailureClassifier.isConnectivityProblem(error) {
+            return String(localized: "Network error. Please check your connection and try again.")
+        }
+        if AuthFailureClassifier.isRateLimit(error) {
+            return String(localized: "Too many requests. Wait a few minutes, then try again.")
+        }
+        return nil
+    }
+
     private func isValidEmail(_ email: String) -> Bool {
         let regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
         return email.wholeMatch(of: regex) != nil
@@ -530,12 +648,13 @@ final class AuthService {
         if let authError = error as? AuthError {
             return authError.localizedDescription
         }
-        if AuthFailureClassifier.isConnectivityProblem(error) {
-            return String(localized: "Network error. Please check your connection and try again.")
+        if let problem = deliveryProblem(error) {
+            return problem
         }
         // US-150: Generic message for all credential errors. Never say "email not found"
-        // or "account already exists", to prevent email enumeration.
-        return String(localized: "Invalid email or password.")
+        // or "account already exists", to prevent email enumeration. The server gives this
+        // same answer to the right password while an account is paused.
+        return String(localized: "Invalid email or password. After several wrong tries, sign-in pauses for 15 minutes. Wait, or reset your password.")
     }
 }
 
@@ -549,6 +668,8 @@ enum AuthError: LocalizedError {
     case passwordsDoNotMatch
     case rateLimited
     case differentAccount
+    case emailNotConfirmed
+    case samePassword
 
     var errorDescription: String? {
         switch self {
@@ -566,6 +687,10 @@ enum AuthError: LocalizedError {
             String(localized: "Too many attempts. Please wait before trying again.")
         case .differentAccount:
             String(localized: "That Apple Account belongs to someone else. Use the one you signed up with.")
+        case .emailNotConfirmed:
+            String(localized: "Confirm your email first. Open the link we sent you.")
+        case .samePassword:
+            String(localized: "That is your current password. Choose a different one.")
         }
     }
 }

@@ -58,6 +58,7 @@ struct JoinHouseholdView: View {
                 SignInView()
             }
         }
+        .makesWayForLinks()
     }
 
     // MARK: - Code Entry

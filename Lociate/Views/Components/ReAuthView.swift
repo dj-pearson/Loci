@@ -56,6 +56,7 @@ struct ReAuthView: View {
             }
             .disabled(authService.isLoading)
         }
+        .makesWayForLinks()
     }
 
     private var appleButton: some View {

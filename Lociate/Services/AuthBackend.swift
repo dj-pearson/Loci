@@ -85,7 +85,11 @@ protocol AuthBackend: AnyObject {
     func signInWithApple(idToken: String, nonce: String) async throws -> AuthIdentity
     /// Returns nil when the account needs its email confirmed before a session exists.
     func signUp(email: String, password: String, displayName: String) async throws -> AuthIdentity?
+    func resendConfirmation(email: String) async throws
     func sendPasswordReset(email: String) async throws
+    /// Signs in with a link from an account email.
+    func signIn(withLink url: URL) async throws -> AuthIdentity
+    func setPassword(_ password: String) async throws
     func signOut(onlyThisDevice: Bool) async throws
     /// - Parameter appleAuthorizationCode: From an Apple sign-in just now, so the server
     ///   can revoke the app's access.
@@ -148,13 +152,26 @@ final class SupabaseAuthBackend: AuthBackend {
         let response = try await supabase.auth.signUp(
             email: email,
             password: password,
-            data: ["display_name": .string(displayName)]
+            data: ["display_name": .string(displayName)],
+            redirectTo: AccountLink.callbackURL
         )
         return response.session.map { Self.identity(of: $0.user) }
     }
 
     func sendPasswordReset(email: String) async throws {
-        try await supabase.auth.resetPasswordForEmail(email)
+        try await supabase.auth.resetPasswordForEmail(email, redirectTo: AccountLink.callbackURL)
+    }
+
+    func resendConfirmation(email: String) async throws {
+        try await supabase.auth.resend(email: email, type: .signup, emailRedirectTo: AccountLink.callbackURL)
+    }
+
+    func signIn(withLink url: URL) async throws -> AuthIdentity {
+        Self.identity(of: try await supabase.auth.session(from: url).user)
+    }
+
+    func setPassword(_ password: String) async throws {
+        _ = try await supabase.auth.update(user: UserAttributes(password: password))
     }
 
     func signOut(onlyThisDevice: Bool) async throws {
