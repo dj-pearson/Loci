@@ -1,16 +1,20 @@
 # Lociate — Launch Runbook
 
-How to take Lociate from an empty Apple Developer account and a fresh VPS to a submission
-in both stores. This document covers the store listings, the subscription products and the
-server. `DEPLOYMENT.md` covers signing, certificate pins, GitHub secrets, the workflows,
-rollback and rotation, so those are linked from here and not repeated.
+How to take Lociate from empty store accounts and a fresh VPS to a submission in both
+stores. The sections are sorted by service, not by time: work through them in the order of
+[section 1.2](#12-the-order-to-work-in), because several steps wait days for someone else.
+
+This document covers the store listings, the subscription products and the server.
+`DEPLOYMENT.md` covers signing, certificate pins, GitHub secrets, the workflows, rollback and
+rotation, so those are linked from here and not repeated.
 
 ---
 
 ## Table of Contents
 
 1. [Prerequisites & Accounts to Create](#1-prerequisites--accounts-to-create)
-2. [Apple Developer Portal](#2-apple-developer-portal)
+2. [Apple Developer Portal](#2-apple-developer-portal), and
+   2b. [Google Play](#2b-google-play)
 3. [App Store Connect — App Record & Metadata](#3-app-store-connect--app-record--metadata)
 4. [App Store Connect — Subscriptions (In-App Purchases)](#4-app-store-connect--subscriptions-in-app-purchases)
 5. [RevenueCat Dashboard](#5-revenuecat-dashboard)
@@ -28,7 +32,7 @@ rollback and rotation, so those are linked from here and not repeated.
 
 ## 1. Prerequisites & Accounts to Create
 
-Create these accounts before touching anything else. Free tier unless noted.
+Free tier unless noted. [Section 1.2](#12-the-order-to-work-in) says which of them to open first.
 
 | Service | Purpose | Cost |
 |---|---|---|
@@ -39,20 +43,65 @@ Create these accounts before touching anything else. Free tier unless noted.
 | TelemetryDeck | Privacy-focused analytics (iOS) | Free tier, see its pricing page |
 | Google Play Console | Play listing, subscriptions, releases | $25 once |
 | Firebase | Android push (FCM) | Free |
+| Google Cloud | Maps key for Android, RevenueCat's access to Play. Maps needs a billing account | Free tier |
+| Transactional mail provider | Address confirmation and password resets (§8.3) | Free tier or a few dollars a month |
+| S3-compatible storage, at another company than the server's | Encrypted backups (§8.7) | Cents per month at this size |
 | Sentry (optional) | Crash reports from the apps and the sidecar | Free tier |
 | Contabo VPS | Host Coolify + Supabase + edge functions | ~$7–15/mo |
 | Coolify | Self-hosted deploy platform | Free (OSS) |
 | Cloudflare | DNS, TLS, Pages for marketing site | Free |
 | Domain registrar | `lociate.app` (or your chosen domain) | ~$12/year |
 
-### Domain setup (do this first)
+### 1.1 Domain setup
 
-You need at least two subdomains pointing at your Contabo VPS:
+As soon as the VPS has an address, you need two subdomains pointing at your Contabo VPS:
 
 - `api.lociate.app` → Supabase Kong gateway
 - `edge.lociate.app` → edge functions sidecar
 
 In Cloudflare, create **A records** as **DNS only**, and leave them that way. The apps pin the certificate chain, and turning the Cloudflare proxy on replaces that chain with Cloudflare's, which cuts off every installed app.
+
+### 1.2 The order to work in
+
+**On the first day, start everything that waits for someone else.** Together these take
+weeks, and nothing you do later makes them faster.
+
+| Start | Typical wait | Where |
+|---|---|---|
+| Apple Developer enrollment | a day for a person, two weeks or more for a company without a D-U-N-S number | §2.1 |
+| Google Play account, with its identity check. A new personal account also owes Google a closed test: 12 testers for 14 days in a row | days for the check, three weeks or more for the test | §2b |
+| Paid Apps Agreement, bank and tax forms, once Apple has let you in. The payments profile at Google | a day or two | §4.0, §2b |
+| The domain, then the mail provider, with its SPF and DKIM records in the domain's DNS | hours to days until it lets you write to anyone | §8.3 |
+
+**Then go through the rest in this order.** Each step needs something from the ones above it.
+
+1. Order the VPS and set the two DNS records (§1.1).
+2. Apple portal: App IDs, the keys and the signing certificate (§2.2 to §2.8). Then the empty
+   app records in both stores (§3.1; section 2 of the Play guide, step 1).
+3. The RevenueCat project with both apps in it, and its three API keys (§5.1, §5.6). The
+   server refuses to start without the secret one. TelemetryDeck (§6), Firebase and the Maps
+   key (`DEPLOYMENT.md` §3.3, §4).
+4. The Apple secret (§7), the backup key and bucket (§8.7, steps 1 to 5), then the server
+   (§8). Go on when both checks at the end of §8.2 pass.
+5. The RevenueCat webhook (§5.7), which needs the running server.
+6. The certificate pins, taken from the running server, and all GitHub secrets
+   (`DEPLOYMENT.md` §3, §5, §6), with the `RUNNER_MACOS` variable. In the same sitting, the
+   repository settings in [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on).
+7. The first Android bundle, which goes to Play by hand (Play guide, section 2). Google then
+   shows the signing fingerprint that the website and the Maps key need.
+8. The website (`DEPLOYMENT.md` §8). Its build stops without the Apple team ID and that
+   fingerprint, and both stores ask for its privacy page.
+9. RevenueCat's own service account for Google Play, which can take 36 hours to work, and
+   with it the developer notifications (Play guide, section 5).
+10. The six products in both stores (§4; Play guide, section 4) and their import into
+    RevenueCat (§5.2 to §5.5).
+11. The demo account, on the running server. Then the two Play declarations with their
+    videos, the other forms and the closed test (Play guide, sections 3 and 7). The location
+    review can take a week or longer, and a rejection starts it again.
+12. The TestFlight build (`DEPLOYMENT.md` §7.1). Take the paywall screenshots for §4.5 from
+    it, and test on real phones.
+13. Listings, screenshots and privacy answers (§3, the appendices, `LAUNCH_CHECKLIST.md`
+    §2b), then [section 11](#11-final-pre-submission-checklist).
 
 ---
 
@@ -100,6 +149,24 @@ Create it as described in `DEPLOYMENT.md` §2.2. The `ASC_API_KEY` secret is the
 
 Follow `DEPLOYMENT.md` §2.3 on a Mac. It creates one distribution certificate and a profile
 for each of the two App IDs.
+
+---
+
+## 2b. Google Play
+
+[android/PLAY_CONSOLE.md](android/PLAY_CONSOLE.md), "the Play guide" in this document, has
+every step from the empty account to production. Read its sections 1 and 3 before anything
+else on Android, because they decide the launch date:
+
+- A personal account created after 13 November 2023 has to run a closed test with at least 12
+  testers for 14 days in a row before it may apply for production.
+- Background location and the microphone service each need a declaration with a video of the
+  app on a phone. No release goes out before Google approves the first one.
+- Google refunds a purchase that nobody acknowledged within three days. RevenueCat
+  acknowledges them, with a service account of its own. The account that GitHub releases with
+  has no rights to do that.
+
+The Android signing key and the service account for GitHub are in `DEPLOYMENT.md` §3.
 
 ---
 
@@ -152,7 +219,7 @@ When you create the first submission, you'll fill in:
 - **Support URL**: `https://lociate.app/support`
 - **Marketing URL**: `https://lociate.app`
 - **Copyright** and **categories**: the release lane sets these from the files in Appendix A
-- **Demo Account**: Create a real test account and hand Apple reviewers credentials. Location-based apps get rejected if reviewers can't trigger your core flows.
+- **Demo Account**: `reviewer@lociate.app`, or whatever `review_information/demo_user.txt` says. Create it on the production server, give it the Family plan as in section 3.4 of the [Play guide](android/PLAY_CONSOLE.md), and add a few notes and a household. Google gets the same account. Location-based apps get rejected if reviewers can't trigger your core flows.
 - **Notes for Reviewer**: `review_information/notes.txt`, uploaded by the release lane. It explains background location and how to test an alert
 
 ---
@@ -266,7 +333,7 @@ Monetization → In-App Purchases → `+` → Non-Consumable:
 
 ### 4.5 Subscription Review Information
 
-Each subscription needs a screenshot showing the paywall UI and a review note. Reviewers will **reject** the first submission if this is missing. Prepare:
+Come back to this when a TestFlight build shows the paywall. Each subscription needs a screenshot showing the paywall UI and a review note. Reviewers will **reject** the first submission if this is missing. Prepare:
 
 - A screenshot of your paywall displaying this exact product
 - Review notes: *"Tap Settings → Manage Subscription → select plan. Free trial auto-converts after 7 days; cancel in Settings → Subscriptions."*
@@ -302,14 +369,15 @@ These must match Swift code exactly:
 Project Settings → Integrations → App Store Connect:
 
 - Paste the **App-Specific Shared Secret** from §4.1
-- Paste the **App Store Connect API Key** from §2.7 (upload `.p8`, enter Key ID + Issuer ID)
+- Upload an **In-App Purchase Key**. That's a separate key: App Store Connect → Users and Access → Integrations → **In-App Purchase**. Download the `.p8`, which Apple offers once, and enter its Issuer ID too. RevenueCat asks for it in every App Store app
+- Paste the **App Store Connect API Key** from §2.7 (upload `.p8`, enter Key ID + Issuer ID). It lets RevenueCat import your products
 - Bundle ID: `app.lociate.ios`
-
-This lets RevenueCat import your subscriptions automatically.
+- Under **Apple Server to Server notification settings**, press **Apply in App Store Connect**. Without it a refunded lifetime purchase stays active until the customer opens the app again
 
 ### 5.3 Import Products
 
 Products → Import from App Store Connect. You should see all six product IDs. Confirm import.
+Import the six Google products too, once RevenueCat shows **Valid credentials** for the Play app.
 
 ### 5.4 Create Entitlements
 
@@ -319,6 +387,8 @@ Entitlements → `+`:
 |---|---|
 | `premium` | `premium_monthly`, `premium_yearly`, `lifetime_individual`, `family_monthly`, `family_yearly`, `lifetime_family` |
 | `family` | `family_monthly`, `family_yearly`, `lifetime_family` |
+
+Attach the Google products to the same entitlements, and in §5.5 to the same packages.
 
 Rule: anyone with `family` also has `premium` (family products are attached to both entitlements).
 
@@ -341,7 +411,11 @@ Mark this offering as **current**. The app reads no other.
 
 ### 5.6 Get the public API keys
 
-Project Settings → API Keys → copy the **Public iOS SDK Key** (starts `appl_...`). This is `REVENUECAT_API_KEY` for GitHub Actions. Add a Google Play app to the same project, with the package `app.lociate.android` and the Play service account, and copy its **Public Google SDK Key** (`goog_...`) as `REVENUECAT_ANDROID_API_KEY`. Attach the Play products to the same entitlements and packages.
+Project Settings → API Keys → copy the **Public iOS SDK Key** (starts `appl_...`). This is `REVENUECAT_API_KEY` for GitHub Actions. Add a Google Play app to the same project, with the package `app.lociate.android`, and copy its **Public Google SDK Key** (`goog_...`) as `REVENUECAT_ANDROID_API_KEY`.
+
+The Play app also needs a service account **of its own**, set up as in section 5 of the
+[Play guide](android/PLAY_CONSOLE.md). Don't give it the one GitHub releases with: that one
+can't see or acknowledge orders, and Google refunds every purchase after three days.
 
 Then make a **secret** key for the server: `+ New secret API key`, API version **V1**. It starts
 with `sk_...` and goes in Coolify as `REVENUECAT_SECRET_API_KEY` (§8.3), never in an app or in
@@ -354,10 +428,9 @@ it for a plan that was bought before the account existed.
 Project Settings → Integrations → Webhooks → `+`:
 
 - URL: `https://edge.lociate.app/api/webhook/revenuecat`
-- Authorization header value: a random string from `openssl rand -hex 32`
+- Authorization header value: the `REVENUECAT_WEBHOOK_SECRET` that §8.3 generated for Coolify
 
-Save the same string as `REVENUECAT_WEBHOOK_SECRET` in Coolify. The sidecar compares the
-two exactly, so if you type `Bearer ` in RevenueCat it has to be in Coolify too. Press
+The server has to be running for this. The sidecar compares the two exactly, so if you type `Bearer ` in RevenueCat it has to be in Coolify too. Press
 **Send test event**: the answer must be 200. A 401 means that the two values differ.
 
 ---
@@ -437,14 +510,17 @@ lets anyone register an address without confirming it.
 2. Source: Public Repository → `https://github.com/dj-pearson/Loci`
 3. Branch: `master`; base directory: `/backend`
 4. Compose file: `docker-compose.prod.yml`
-5. Set `KONG_DOMAIN=api.lociate.app` and `EDGE_DOMAIN=edge.lociate.app`, and point both names
-   at the server in DNS. The Traefik labels in the compose file do the routing and the
-   certificates, so leave the domain fields in the Coolify UI empty.
+5. Leave "Predefined network" at its default, the stack's own network. The compose file
+   attaches the two containers that the proxy has to reach, and the database isn't one of
+   them. Set `KONG_DOMAIN=api.lociate.app` and `EDGE_DOMAIN=edge.lociate.app`, with both
+   names pointing at the server in DNS. The Traefik labels in the compose file do the routing
+   and the certificates, so leave the domain fields in the Coolify UI empty.
 6. In the resource's configuration, turn **off** "Escape special characters in labels". It is
    on by default, and Traefik then sees the text `${KONG_DOMAIN}` instead of the hostname.
-7. Set the variables in §8.3 and deploy. The first start takes a few minutes: the database
-   is prepared, the services create their own tables, `migrate` applies the migrations, and
-   the sidecar starts last. `migrate` then shows as exited, which is how it should look.
+7. Set the variables in §8.3, those for backups included, and deploy. The first start takes a
+   few minutes: the database is prepared, the services create their own tables, `migrate`
+   applies the migrations, and the sidecar starts last. `migrate` then shows as exited, which
+   is how it should look.
 8. Check that both names get through, before you go on:
 
    ```bash
@@ -463,6 +539,13 @@ lets anyone register an address without confirming it.
    The first has to show `Host(`api.lociate.app`)` with no `$`. The second has to list
    `coolify-proxy`, the Kong container and the edge-functions container. A certificate error
    means that Let's Encrypt could not reach port 80; `docker logs coolify-proxy` says why.
+
+   A 503 from `/api/health` means that the sidecar runs and can't reach something. This names
+   it; then look at that container's log:
+
+   ```bash
+   curl -sS -H "Authorization: Bearer <INTERNAL_JOB_TOKEN>" https://edge.lociate.app/api/health
+   ```
 
 The defaults fit the proxy that Coolify installs: entry point `https`, network `coolify`. For
 another Traefik, set `TRAEFIK_ENTRYPOINT` and `PROXY_NETWORK`.
@@ -511,12 +594,12 @@ SPF and DKIM records to the DNS of the sender's domain, or the messages land in 
 | `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` | the sender's address, `Lociate` | An address on a domain set up at the provider |
 | `RATE_LIMIT_TOKEN`, `RATE_LIMIT_VERIFY` | `150`, `30` | Optional. Requests per address in 5 minutes |
 | `RATE_LIMIT_EMAIL_SENT` | `100` | Optional. Emails per hour for the whole server. Raise it if sign-ups fail with 429 |
-| `REVENUECAT_WEBHOOK_SECRET` | from §5.7 | **Secret** |
+| `REVENUECAT_WEBHOOK_SECRET` | generated | **Secret**. The same string goes in RevenueCat, §5.7 |
 | `REVENUECAT_SECRET_API_KEY` | from §5.6, `sk_...` | **Secret** |
 | `REVENUECAT_WEBHOOK_SIGNING_SECRET` | RevenueCat, if signing is on there | Optional. **Secret** |
 | `INTERNAL_JOB_TOKEN` | generated | **Secret**. Lets you start the digest by hand; leave it unset to disable that route |
-| `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | from §2.4; the topic is `app.lociate.ios` | iOS push. **Secret** (the first) |
-| `FCM_SERVICE_ACCOUNT_JSON` | Firebase service account | Android push. **Secret** |
+| `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | from §2.4; the topic is `app.lociate.ios` | iOS push. **Secret** (the first). The key goes in on one line, with `\n` for each line break: `awk '{printf "%s\\n", $0}' AuthKey_XXXXXXXXXX.p8` |
+| `FCM_SERVICE_ACCOUNT_JSON` | Firebase → Project settings → Service accounts → Generate new private key | Android push. **Secret**. On one line: `jq -c . key.json` |
 | `APNS_HOST` | leave empty | Apple's production host is the default |
 | `SENTRY_DSN` | Sentry | Optional |
 | `LOG_LEVEL`, `EDGE_FUNCTION_VERSION` | `info`, `1.0.0` | Optional |
@@ -557,10 +640,11 @@ Don't run the files with `psql` by hand, because the runner then has no record o
 ### 8.5 Create the Audio Storage Bucket
 
 Migration `005_storage_bucket.sql` creates the private `loci-audio` bucket and later
-migrations adjust its access rules. Check the result:
+migrations adjust its access rules. Check the result on the server:
 
-```sql
-SELECT id, public, file_size_limit, allowed_mime_types FROM storage.buckets;
+```bash
+docker exec <postgres container> psql -U postgres -d lociate \
+  -c 'SELECT id, public, file_size_limit, allowed_mime_types FROM storage.buckets'
 ```
 
 `public` must be `f`.
@@ -575,8 +659,8 @@ GET https://api.lociate.app/auth/v1/settings
 
 Should return JSON listing `apple` in `external` providers.
 
-If a server ever ran an image older than `supabase/gotrue:v2.185.0`, check once after the
-update that every Apple sign-in was issued by Apple:
+A fresh install is done here. Only if a server ever ran an image older than
+`supabase/gotrue:v2.185.0`, check once after the update that every Apple sign-in was issued by Apple:
 
 ```sql
 SELECT user_id, identity_data->>'iss' AS issuer FROM auth.identities
@@ -591,7 +675,7 @@ The database and every synced recording live on one server. The `backup` service
 encrypted file a day with all of both and sends it to S3-compatible storage. The aim is to
 lose at most 24 hours of synced notes and to be running again within 4 hours.
 
-Set it up before the first real user:
+Do steps 1 to 5 before the first deploy, so that the server starts with backups on:
 
 1. On your own computer, install [age](https://age-encryption.org) and run
    `age-keygen -o lociate-backup-key.txt`. Put the file in your password manager and a copy
@@ -605,7 +689,7 @@ Set it up before the first real user:
    company, such as `Cloudflare` or `Wasabi`; `Other` works for the rest.
 5. Create a check at a service like Healthchecks.io with a period of one day, and put its
    ping address in `BACKUP_PING_URL`. It alerts you when backups fail and when they stop.
-6. Redeploy. The first backup runs at once, and the `backup` container turns healthy.
+6. Deploy, or redeploy a running server. The first backup runs at once, and the `backup` container turns healthy.
 
 The container is unhealthy while backups are not configured or the newest is over 26 hours
 old. Everything from the last 7 days is kept, then one a week, and nothing for longer than
@@ -746,12 +830,21 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 - [ ] Export compliance answered (ITSAppUsesNonExemptEncryption = false matches `Info.plist`)
 
 ### Android
+The steps are in [android/PLAY_CONSOLE.md](android/PLAY_CONSOLE.md).
+- [ ] The developer account is verified and has a payments profile
+- [ ] App content: every item has a green tick. That includes the background location and the microphone declarations with their videos, app access with the demo account, content rating, target audience and data safety
+- [ ] Six products active, each of the four subscriptions with one base plan and its 7-day `free-trial` offer
+- [ ] RevenueCat shows **Valid credentials** for the Play app, a test notification has arrived, and all six products are attached to the entitlements and packages
+- [ ] A license tester bought Premium Monthly from the internal track, `users.subscription_tier` changed, and three days later the order isn't refunded
+- [ ] Store listing complete: texts, icon, feature graphic and at least two phone screenshots
+- [ ] The closed test is finished and Google granted production access, if the account needs it
 - [ ] The Play bundle from **Release - Google Play** installs from the internal track, signs in, records, and shows Play prices
 - [ ] `https://lociate.app/.well-known/assetlinks.json` contains the Play App Signing fingerprint, and a shared link opens the app
 
 ### Submit
-- [ ] Run **Release - App Store** with version `1.0.0` and `first_release` ticked, and approve it. This submits the build for review, so leave it until everything above is done
+- [ ] Run **Release - App Store** with version `1.0.0` and `first_release` ticked, and approve it. This submits the build for review, so leave it until everything above it for iOS is done
 - [ ] After approval, press **Release this version** in App Store Connect. Nothing goes live before you do
+- [ ] Run **Release - Google Play** from `master` with the track `production` and `user_fraction` `1`, and approve it. The two stores don't have to wait for each other
 
 ### After the release
 The website says that the app isn't in either store until you tell it otherwise.

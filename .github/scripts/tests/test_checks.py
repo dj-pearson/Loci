@@ -114,6 +114,18 @@ class DocumentedSecrets(unittest.TestCase):
         self.assertEqual(docs.check_checklist(text, self.used), [
             "LAUNCH_CHECKLIST.md section 7: GHOST_SECRET is listed but not read by release.yml"])
 
+    def test_the_launch_documents_link_to_the_play_guide(self):
+        linked = {name: "[guide](android/PLAY_CONSOLE.md)" for name in docs.NEEDS_PLAY_GUIDE}
+        self.assertEqual(docs.check_play_guide(linked), [])
+        for name in linked:
+            with self.subTest(name):
+                for text in ("See android/PLAY_CONSOLE.md", "```\n[guide](android/PLAY_CONSOLE.md)\n```"):
+                    self.assertIn(name, docs.check_play_guide(linked | {name: text})[0])
+
+    def test_nobody_is_told_to_share_one_play_service_account(self):
+        text = "Add a Google Play app with the package and the Play service account."
+        self.assertIn("one for RevenueCat", docs.check_references("README.md", {"README.md": text})[0])
+
     def test_anchors_follow_github(self):
         self.assertEqual(docs.anchors("## A & B: `c`\n## A & B: `c`\n```\n# no\n```\n"),
                          {"a--b-c", "a--b-c-1"})

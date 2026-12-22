@@ -5,6 +5,10 @@ A tickable operational checklist for every portal, console, and secret that must
 **Companion docs** (read first if you haven't):
 - `LAUNCH_RUNBOOK.md` — narrative walkthrough, App Store copy, Coolify deploy
 - `DEPLOYMENT.md` — signing, the full GitHub secrets table, workflows, rollback, rotation
+- [android/PLAY_CONSOLE.md](android/PLAY_CONSOLE.md): Google Play, from the empty account to production
+
+This list is sorted by topic. LAUNCH_RUNBOOK.md §1.2 has the order to work in, with the
+steps that wait days or weeks first.
 
 This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, the link is here but the body is there.
 
@@ -136,13 +140,23 @@ in RevenueCat; the webhook then updates the server.
 
 ## 3. Android — Google ecosystem (**ℹ️ Manual**)
 
-- [ ] **⚠️** Google Play Developer account created ($25 one-time)
+The section numbers below are those of [android/PLAY_CONSOLE.md](android/PLAY_CONSOLE.md).
+Start the account, the declarations and the closed test early; Google's part takes weeks.
+
+- [ ] **⚠️** Google Play Developer account created ($25 one-time) and verified, with a payments profile (section 1)
 - [ ] **⚠️** App created in Play Console with package name `app.lociate.android`
 - [ ] **⚠️** Upload keystore generated locally:
       see `DEPLOYMENT.md` §3.1, which also stores it as four GitHub secrets
-- [ ] **⚠️** Google Play service account JSON created (for API uploads from CI) → GH secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
+- [ ] **⚠️** Google Play service account JSON created (for API uploads from CI, release rights only) → GH secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
+- [ ] **⚠️** A **second** service account for RevenueCat, with the rights to view and manage orders. RevenueCat shows **Valid credentials**, which can take 36 hours. Without it Google refunds every purchase after three days (section 5)
+- [ ] **⚠️** Google developer notifications connected in RevenueCat and Play Console, and a test notification received (section 5)
 - [ ] **⚠️** Google Maps SDK for Android API key created in Google Cloud Console, restricted to package name + SHA-1 fingerprint → GH secret `MAPS_API_KEY`
-- [ ] **⚠️** Google Play Billing products configured with the same six IDs as on iOS, and imported into RevenueCat
+- [ ] **⚠️** Google Play Billing products configured with the same six IDs as on iOS, and imported into RevenueCat. Each of the four subscriptions has one active base plan and an active `free-trial` offer of 7 days (section 4)
+- [ ] **⚠️** Background location declaration approved, with its video. No release goes out before that (section 3.1)
+- [ ] **⚠️** Foreground service declaration for the microphone, with its video (section 3.2)
+- [ ] **⚠️** App access: the demo account entered for the reviewer, with the Family plan (section 3.4)
+- [ ] **⚠️** Content rating, target audience (13 and over), ads, account deletion and the other App content forms answered (section 3.3). Data safety is in §2b
+- [ ] **⚠️** Closed test with at least 12 testers for 14 days in a row, and production access granted. Required for a personal account created after 13 November 2023 (section 7)
 - [ ] **⚠️** Firebase project created and the Android app registered with package
       `app.lociate.android` (US-197). Put `google-services.json` in `android/app/`,
       the only place Gradle looks (gitignored), and in the `GOOGLE_SERVICES_JSON`

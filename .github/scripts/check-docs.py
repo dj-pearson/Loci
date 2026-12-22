@@ -6,6 +6,7 @@
 - The secrets table in DEPLOYMENT.md lists exactly the secrets each workflow reads.
 - LAUNCH_CHECKLIST.md section 7 lists the same secrets under each release workflow.
 - Relative links, heading anchors and "section N" references resolve.
+- The launch documents link to the Google Play guide.
 - Names that no longer exist do not come back.
 """
 
@@ -17,6 +18,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = ["README.md", "DEPLOYMENT.md", "LAUNCH_RUNBOOK.md", "LAUNCH_CHECKLIST.md", "SECURITY.md"]
+# Whoever launches the app reads these. The guide has steps that take weeks.
+PLAY_GUIDE = "android/PLAY_CONSOLE.md"
+NEEDS_PLAY_GUIDE = ["DEPLOYMENT.md", "LAUNCH_RUNBOOK.md", "LAUNCH_CHECKLIST.md"]
 SECRET = r"[A-Z][A-Z0-9_]{3,}"
 TABLE = re.compile(r"<!-- ci-secrets:start -->(.*?)<!-- ci-secrets:end -->", re.S)
 STALE = {
@@ -26,6 +30,7 @@ STALE = {
     r"\bAPP_STORE_CONNECT_API_(?:KEY_ID|ISSUER_ID|KEY_CONTENT|KEY_\*)": "the secrets are ASC_*",
     r"(?i)\bpush(?:es)? to `?(?:main|develop)\b": "the default branch is master",
     r"functions\.lociate\.app": "the edge host is edge.lociate.app",
+    r"(?i)\bthe (?:Google )?Play service account\b": "there are two: one for GitHub, one for RevenueCat",
 }
 
 
@@ -131,11 +136,17 @@ def check_references(name: str, docs: dict[str, str]) -> list[str]:
     return problems
 
 
+def check_play_guide(docs: dict[str, str]) -> list[str]:
+    return [f"{name}: no link to {PLAY_GUIDE}" for name in NEEDS_PLAY_GUIDE
+            if f"]({PLAY_GUIDE})" not in prose(docs[name])]
+
+
 def main() -> int:
     used = workflow_secrets(REPO / ".github" / "workflows")
     docs = {name: (REPO / name).read_text(encoding="utf-8") for name in DOCS}
     problems = check_table(docs["DEPLOYMENT.md"], used)
     problems += check_checklist(docs["LAUNCH_CHECKLIST.md"], used)
+    problems += check_play_guide(docs)
     for name in DOCS:
         problems += check_references(name, docs)
     for problem in problems:

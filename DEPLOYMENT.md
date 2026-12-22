@@ -128,7 +128,12 @@ Gradle reads `KEYSTORE_FILE` (default `android/app/upload-keystore.jks`),
 environment. A release build without them fails; `-PallowUnsignedRelease` is there for a
 local R8 check.
 
-### 3.2 Service account
+### 3.2 Service account for GitHub
+
+This account only releases. RevenueCat needs a second one with other rights, or Google
+refunds every Android purchase after three days: section 5 of
+[android/PLAY_CONSOLE.md](android/PLAY_CONSOLE.md), which also has everything else to set up
+in Play Console.
 
 Create a service account in Google Cloud, invite it in Play Console under Users and
 permissions with release rights for this app only, and store its JSON key as
@@ -154,7 +159,7 @@ base64 < google-services.json | tr -d '\n' | gh secret set GOOGLE_SERVICES_JSON
 | Supabase | `ANON_KEY` in the Coolify environment | `SUPABASE_URL`, `SUPABASE_ANON_KEY` |
 | RevenueCat | Project > API keys: the public Apple key (`appl_`) and the public Google key (`goog_`) | `REVENUECAT_API_KEY`, `REVENUECAT_ANDROID_API_KEY` |
 | TelemetryDeck | App > Settings, the app ID | `TELEMETRYDECK_APP_ID` |
-| Google Maps | Cloud Console, restricted to `app.lociate.android` and the Play signing SHA-1 | `MAPS_API_KEY` |
+| Google Maps | Cloud Console, restricted to `app.lociate.android` and the Play signing SHA-1, which Google shows with the first bundle | `MAPS_API_KEY` |
 | Sentry | Project > Client keys | `SENTRY_DSN` |
 
 These all end up inside the apps, where anyone can read them. Never put the Supabase
@@ -219,7 +224,7 @@ list. CI compares it with the workflow files, so update it in the same commit.
 | `ANDROID_KEY_ALIAS` | yes | android-release.yml | [Section 3.1](#31-upload-key) |
 | `ANDROID_KEY_PASSWORD` | yes | android-release.yml | [Section 3.1](#31-upload-key) |
 | `GOOGLE_SERVICES_JSON` | yes | android-release.yml | The file, base64-encoded |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yes | android-release.yml | Raw JSON, [section 3.2](#32-service-account) |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yes | android-release.yml | Raw JSON, [section 3.2](#32-service-account-for-github) |
 <!-- ci-secrets:end -->
 
 One repository **variable** goes with them: `RUNNER_MACOS`, the label of the self-hosted
@@ -353,6 +358,7 @@ the next push brings the problem back.
 | `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH` | before the server's CA or intermediate changes | See below |
 | `ASC_API_KEY`, `MATCH_GIT_BASIC_AUTHORIZATION` | yearly, or when someone leaves | Create the new one, update the secret, run TestFlight by hand, revoke the old one |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yearly | Add a key to the service account, update the secret, delete the old key |
+| RevenueCat's Google service account | yearly | Add a key to that account, upload it in RevenueCat, wait for **Valid credentials**, delete the old key |
 | Backup key (`BACKUP_AGE_RECIPIENT`) | if the private key is exposed | `age-keygen` for a new pair, set the public key, redeploy. Keep the old private key for 28 days; the older backups need it |
 | Upload keystore | only if exposed or lost | Play Console > App integrity > Request upload key reset |
 | `REVENUECAT_WEBHOOK_SECRET` (Coolify) | if exposed | Set the same value in Coolify and in the RevenueCat webhook, back to back. RevenueCat retries what failed in between |
