@@ -14,6 +14,7 @@ struct RecordingView: View {
     @State private var locationName: String?
 
     @Environment(NavigationRouter.self) private var router
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -127,6 +128,8 @@ struct RecordingView: View {
     private var locationHeader: some View {
         Label {
             Text(locationText)
+                // Leaves the room to the question below. VoiceOver reads all of it.
+                .lineLimit(locationName != nil && dynamicTypeSize.isAccessibilitySize ? 1 : nil)
         } icon: {
             // US-180: A long-press on the map pins somewhere else than where the user is.
             Image(systemName: viewModel.pinnedCoordinate == nil ? "location.fill" : "mappin")

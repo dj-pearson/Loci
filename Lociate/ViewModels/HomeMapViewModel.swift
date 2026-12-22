@@ -3,6 +3,31 @@ import Foundation
 import MapKit
 import SwiftData
 
+/// Whose notes to show, for people who are in a household.
+enum AuthorFilter: CaseIterable, Identifiable {
+    case everyone
+    case mine
+    case family
+
+    var id: Self { self }
+
+    var displayName: String {
+        switch self {
+        case .everyone: String(localized: "Everyone")
+        case .mine: String(localized: "Only Mine")
+        case .family: String(localized: "Only Family")
+        }
+    }
+
+    func includes(isMine: Bool) -> Bool {
+        switch self {
+        case .everyone: true
+        case .mine: isMine
+        case .family: !isMine
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class HomeMapViewModel {
@@ -17,7 +42,7 @@ final class HomeMapViewModel {
 
     var mapRegion: MKCoordinateRegion
     var selectedCategories: Set<LocusCategory> = Set(LocusCategory.allCases)
-    var showFamilyLoci: Bool = true
+    var authors = AuthorFilter.everyone
 
     /// The debounced map region used for computing visible loci.
     /// Updated 200ms after the last `mapRegion` change via `scheduleRegionUpdate()`.
@@ -40,7 +65,7 @@ final class HomeMapViewModel {
         let locusCount: Int
         let maxUpdatedAt: Double
         let selectedCategoriesHash: Int
-        let showFamilyLoci: Bool
+        let authors: AuthorFilter
         let centerLat: Double
         let centerLon: Double
         let spanLat: Double
@@ -97,13 +122,13 @@ final class HomeMapViewModel {
                 && !locus.isArchived
                 && locus.deletedAt == nil
                 && selectedCategories.contains(locus.category)
-                && (showFamilyLoci || locus.isMine)
+                && authors.includes(isMine: locus.isMine)
         }
     }
 
     func clearFilters() {
         selectedCategories = Set(LocusCategory.allCases)
-        showFamilyLoci = true
+        authors = .everyone
     }
 
     /// The latitude/longitude box used for viewport filtering.
@@ -150,7 +175,7 @@ final class HomeMapViewModel {
     /// until the total count (singles + clusters) fits within the budget.
     ///
     /// US-183: Result is memoised on a fingerprint of (loci identity,
-    /// category filter, family toggle, viewport, screen width). Unrelated
+    /// category filter, author filter, viewport, screen width). Unrelated
     /// SwiftUI body re-renders hit the cache instead of re-running
     /// filtering + clustering (previously O(n) on every @Query update).
     func viewportAnnotations(
@@ -165,7 +190,7 @@ final class HomeMapViewModel {
             locusCount: allLoci.count,
             maxUpdatedAt: maxUpdatedAt,
             selectedCategoriesHash: selectedCategories.hashValue,
-            showFamilyLoci: showFamilyLoci,
+            authors: authors,
             centerLat: debouncedMapRegion.center.latitude,
             centerLon: debouncedMapRegion.center.longitude,
             spanLat: debouncedMapRegion.span.latitudeDelta,

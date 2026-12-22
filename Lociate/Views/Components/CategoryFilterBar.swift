@@ -4,8 +4,8 @@ import SwiftUI
 struct CategoryFilterBar: View {
     @Binding var selectedCategories: Set<LocusCategory>
     var lociCounts: [LocusCategory: Int] = [:]
-    /// Nil hides the family filter.
-    var showFamilyLoci: Binding<Bool>?
+    /// Nil hides the choice of whose notes to show.
+    var authors: Binding<AuthorFilter>?
     /// Space before the first chip and after the last.
     var inset: CGFloat = Space.md
 
@@ -17,24 +17,18 @@ struct CategoryFilterBar: View {
         // One line at every text size: it lies on the map, which has to stay in sight.
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.xs) {
-                CategoryChip(title: String(localized: "All"), isSelected: showsAll) {
-                    selectedCategories = Set(LocusCategory.allCases)
-                }
+                if let authors {
+                    authorMenu(authors)
 
-                if let showFamilyLoci {
-                    CategoryChip(
-                        title: String(localized: "Family"),
-                        systemImage: "person.2.fill",
-                        isSelected: showFamilyLoci.wrappedValue
-                    ) {
-                        showFamilyLoci.wrappedValue.toggle()
-                    }
-
-                    // Adds shared notes. The others choose between categories.
+                    // Whose notes, then which categories.
                     Capsule()
                         .fill(Palette.line)
                         .frame(width: 1.5, height: 24)
                         .accessibilityHidden(true)
+                }
+
+                CategoryChip(title: String(localized: "All"), isSelected: showsAll) {
+                    selectedCategories = Set(LocusCategory.allCases)
                 }
 
                 ForEach(LocusCategory.allCases) { category in
@@ -52,6 +46,27 @@ struct CategoryFilterBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Filter"))
+    }
+
+    /// A menu, so that it does not look like one more category that is switched on.
+    private func authorMenu(_ authors: Binding<AuthorFilter>) -> some View {
+        Menu {
+            Picker(String(localized: "Whose Notes"), selection: authors) {
+                ForEach(AuthorFilter.allCases) { filter in
+                    Text(filter.displayName).tag(filter)
+                }
+            }
+        } label: {
+            ChipLabel(
+                title: authors.wrappedValue.displayName,
+                systemImage: "person.2.fill",
+                isSelected: authors.wrappedValue != .everyone,
+                opensMenu: true
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Whose Notes"))
+        .accessibilityValue(authors.wrappedValue.displayName)
     }
 }
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Photographs the main screens on simulators: light, dark, and the largest text size on
-# the smallest iPhone. Fails if the app does not stay running on one of them.
+# the smallest iPhone. Fails if the app stops on one of them, or never gets there.
 #
 #   ios-screenshots.sh <phone|small> <Lociate.app built for the simulator, Debug> <output directory>
 #
@@ -35,21 +35,32 @@ boot() { # name, device type
 }
 
 shoot() { # udid, folder, seconds to wait, screens...
-  local udid="$1" folder="$out/$2" delay="$3" screen tier pid
+  local udid="$1" folder="$out/$2" delay="$3" screen tier pid ready seconds
   shift 3
   mkdir -p "$folder"
+  # The app writes the name of the screen here once it is showing it.
+  ready="$(xcrun simctl get_app_container "$udid" "$bundle_id" data)/tmp/demo-ready"
   for screen in "$@"; do
     tier=family
     if [ "$screen" = paywall ]; then tier=free; fi
+    rm -f "$ready"
     pid=$(xcrun simctl launch --terminate-running-process "$udid" "$bundle_id" \
       -demo "$screen" -loci_has_completed_onboarding YES -loci_last_known_tier "$tier" \
       | sed 's/.*: //')
+    for ((seconds = 0; seconds < 90; seconds++)); do
+      if [ "$(cat "$ready" 2> /dev/null)" = "$screen" ] || ! ps -p "$pid" > /dev/null; then break; fi
+      sleep 1
+    done
     sleep "$delay"
     echo "$(date +%T) $folder/$screen"
     xcrun simctl io "$udid" screenshot "$folder/$screen.png" > /dev/null 2>&1
     sips -Z 1400 "$folder/$screen.png" > /dev/null
     if ! ps -p "$pid" > /dev/null; then
       echo "::error::The app stopped while showing $screen ($folder)."
+      return 1
+    fi
+    if [ ! -f "$ready" ]; then
+      echo "::error::The app never showed $screen ($folder)."
       return 1
     fi
   done

@@ -28,6 +28,30 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(LocusCategory.filter([.food], afterTapping: .food), all)
     }
 
+    /// Tapping "Family" used to hide the family's notes.
+    @MainActor
+    func testChoosingFamilyShowsTheFamilysNotes() throws {
+        let container = try TestSupport.makeContainer()
+        let mine = Locus(latitude: 1, longitude: 2, audioFileURL: "", transcription: "mine")
+        let theirs = Locus(latitude: 1, longitude: 2, audioFileURL: "", transcription: "theirs")
+        theirs.ownerUserId = UUID()
+        container.mainContext.insert(mine)
+        container.mainContext.insert(theirs)
+        try container.mainContext.save()
+
+        let viewModel = HomeMapViewModel(locationService: LocationService())
+        func shown() -> Set<String> {
+            Set(viewModel.filteredLoci(from: [mine, theirs]).map(\.transcription))
+        }
+        XCTAssertEqual(shown(), ["mine", "theirs"])
+        viewModel.authors = .family
+        XCTAssertEqual(shown(), ["theirs"])
+        viewModel.authors = .mine
+        XCTAssertEqual(shown(), ["mine"])
+        viewModel.clearFilters()
+        XCTAssertEqual(shown(), ["mine", "theirs"])
+    }
+
     // MARK: - Text
 
     /// US-307: "1 note(s)", and in this app's catalog a wrong lookup shows the key itself.

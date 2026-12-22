@@ -142,9 +142,6 @@
     "Biometric unlock failed": {
       "extractionState": "manual"
     },
-    "Biometrics": {
-      "extractionState": "manual"
-    },
     "Browse voice notes in a list": {
       "extractionState": "manual"
     },
@@ -298,6 +295,12 @@
     "Double tap to play": {
       "extractionState": "manual"
     },
+    "Download Recording": {
+      "extractionState": "manual"
+    },
+    "Downloading...": {
+      "extractionState": "manual"
+    },
     "Earlier": {
       "extractionState": "manual"
     },
@@ -335,6 +338,9 @@
       "extractionState": "manual"
     },
     "Error": {
+      "extractionState": "manual"
+    },
+    "Everyone": {
       "extractionState": "manual"
     },
     "Everything in Premium": {
@@ -757,6 +763,9 @@
     "Nothing is for sale right now. Please try again later.": {
       "extractionState": "manual"
     },
+    "Nothing was recorded. Please try again.": {
+      "extractionState": "manual"
+    },
     "Notifications Disabled": {
       "extractionState": "manual"
     },
@@ -785,6 +794,12 @@
       "extractionState": "manual"
     },
     "One payment of %@. It doesn't renew.": {
+      "extractionState": "manual"
+    },
+    "Only Family": {
+      "extractionState": "manual"
+    },
+    "Only Mine": {
       "extractionState": "manual"
     },
     "Only the household owner can perform this action.": {
@@ -827,6 +842,9 @@
       "extractionState": "manual"
     },
     "Parking": {
+      "extractionState": "manual"
+    },
+    "Passcode": {
       "extractionState": "manual"
     },
     "Password": {
@@ -1138,6 +1156,9 @@
     "Sign Out": {
       "extractionState": "manual"
     },
+    "Sign Out on All Devices": {
+      "extractionState": "manual"
+    },
     "Sign in again to delete your account.": {
       "extractionState": "manual"
     },
@@ -1276,6 +1297,9 @@
     "The owner's Family plan isn't active, so nobody can join right now.": {
       "extractionState": "manual"
     },
+    "The recording couldn't be downloaded. Check your connection and try again.": {
+      "extractionState": "manual"
+    },
     "The text of these notes is in the export, but their recordings are not:": {
       "extractionState": "manual"
     },
@@ -1327,16 +1351,19 @@
     "This recording can't be played. The file may be damaged.": {
       "extractionState": "manual"
     },
-    "This recording hasn't downloaded yet. It arrives with the next sync.": {
+    "This recording is not on this iPhone yet.": {
+      "extractionState": "manual"
+    },
+    "This recording is not on this iPhone. Sign in to download it.": {
       "extractionState": "manual"
     },
     "This recording isn't on this iPhone.": {
       "extractionState": "manual"
     },
-    "This will permanently delete all archived voice notes and their audio files. This cannot be undone.": {
+    "This removes the recordings of all archived notes from this iPhone. Synced ones can be downloaded again, the others are gone for good. The text stays.": {
       "extractionState": "manual"
     },
-    "This will permanently delete audio files of all archived notes. Their text is kept.": {
+    "This will permanently delete all archived voice notes and their audio files. This cannot be undone.": {
       "extractionState": "manual"
     },
     "This will permanently delete the voice note and its audio recording.": {
@@ -1438,6 +1465,9 @@
     "Use it the next time you sign in.": {
       "extractionState": "manual"
     },
+    "Use this if you lost a device. The others can take up to an hour to sign out. Notes stay on each device.": {
+      "extractionState": "manual"
+    },
     "User": {
       "extractionState": "manual"
     },
@@ -1504,10 +1534,16 @@
     "While Using": {
       "extractionState": "manual"
     },
+    "Whose Notes": {
+      "extractionState": "manual"
+    },
     "Yearly": {
       "extractionState": "manual"
     },
     "You already belong to a household. Leave it first to join or create another.": {
+      "extractionState": "manual"
+    },
+    "You are signed out on this iPhone, but not on your other devices. Sign in and try again when you are online.": {
       "extractionState": "manual"
     },
     "You can invite up to 5 other family members to share voice notes at your favorite places.": {
@@ -1552,9 +1588,6 @@
     "Your data could not be exported. Check that your iPhone has free space, then try again.": {
       "extractionState": "manual"
     },
-    "Your local data will be kept, but cloud sync will stop.": {
-      "extractionState": "manual"
-    },
     "Your location wasn't accurate enough to pin this note. Your recording is safe. Place the pin to save it.": {
       "extractionState": "manual"
     },
@@ -1571,6 +1604,9 @@
       "extractionState": "manual"
     },
     "Your notes could not be read, so nothing was deleted.": {
+      "extractionState": "manual"
+    },
+    "Your notes stay on this iPhone, but sync stops here. Your other devices stay signed in.": {
       "extractionState": "manual"
     },
     "Your notes stay on this iPhone. Sign in to sync them with a Premium or Family plan.": {
@@ -1595,6 +1631,9 @@
       "extractionState": "manual"
     },
     "Your purchases are restored.": {
+      "extractionState": "manual"
+    },
+    "Your recording could not be prepared. Free up some space on your iPhone, then reopen Lociate.": {
       "extractionState": "manual"
     },
     "Your session could not be refreshed. Please sign in again.": {

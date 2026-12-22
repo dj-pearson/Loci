@@ -10,6 +10,7 @@ struct RecordingStage<Header: View>: View {
     @ViewBuilder let header: Header
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Loudness over the last few seconds.
     @State private var levels: [Float] = []
 
@@ -32,6 +33,14 @@ struct RecordingStage<Header: View>: View {
                         proxy.scrollTo(Self.wordsID, anchor: .bottom)
                     }
                 }
+            }
+
+            if dynamicTypeSize.isAccessibilitySize {
+                // The words scroll, and at these sizes they usually have to.
+                Rectangle()
+                    .fill(Palette.line)
+                    .frame(height: 1)
+                    .accessibilityHidden(true)
             }
 
             if viewModel.isRecording {
@@ -76,6 +85,8 @@ struct RecordingStage<Header: View>: View {
         if !viewModel.isRecording {
             Text(title)
                 .font(.display)
+                // Any larger and the question does not fit above the button on a small phone.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(text)

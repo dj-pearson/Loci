@@ -142,7 +142,7 @@ struct HomeMapView: View {
                 CategoryFilterBar(
                     selectedCategories: $viewModel.selectedCategories,
                     lociCounts: lociCounts,
-                    showFamilyLoci: hasHousehold ? $viewModel.showFamilyLoci : nil
+                    authors: hasHousehold ? $viewModel.authors : nil
                 )
             }
         }
@@ -152,6 +152,10 @@ struct HomeMapView: View {
         .animation(reduceMotion ? nil : Motion.smooth, value: selectedLocus?.id)
         .onAppear {
             centerOnUserIfNeeded()
+        }
+        .onChange(of: hasHousehold) { _, hasHousehold in
+            // The menu to change it back goes away with the household.
+            if !hasHousehold { viewModel.authors = .everyone }
         }
         .onChange(of: navigationRouter.recordRequest, initial: true) { _, request in
             guard let request else { return }

@@ -23,6 +23,19 @@ enum DemoMode {
 
     static var isActive: Bool { screen != nil }
 
+    /// Tells the script that the screen shows what it should. The script removes the file.
+    static func markReady(_ screen: Screen) {
+        try? Data(screen.rawValue.utf8).write(to: URL.temporaryDirectory.appendingPathComponent("demo-ready"))
+    }
+
+    /// Locked, and nobody ever identifies themselves.
+    static func makeLock() -> BiometricLockService {
+        let lock = BiometricLockService(defaults: UserDefaults(suiteName: "demo") ?? .standard, checkOwner: { _ in false })
+        lock.isBiometricLockEnabled = true
+        lock.lockIfNeeded()
+        return lock
+    }
+
     // MARK: - Data
 
     static func makeContainer() throws -> ModelContainer {
@@ -196,14 +209,17 @@ struct DemoRootView: View {
     @State private var recorder: RecordViewModel?
     @State private var onboarding = OnboardingViewModel()
     @State private var settings = SettingsViewModel()
-    @State private var lock = BiometricLockService(checkOwner: { _ in false })
+    @State private var isEditing = true
 
     var body: some View {
         // A stack, because a group without content never runs its task.
         ZStack { content }
             .environment(DemoMode.auth)
             .environment(DemoMode.householdViewModel)
-            .task { await open() }
+            .task {
+                await open()
+                DemoMode.markReady(screen)
+            }
     }
 
     @ViewBuilder
@@ -249,7 +265,11 @@ struct DemoRootView: View {
                 notificationService: notificationService
             )
         case .locked:
-            BiometricLockView(biometricService: lock, phase: .active)
+            // The lock has to cover an open sheet as well.
+            ContentView()
+                .sheet(isPresented: $isEditing) {
+                    EditLocusScreen(locus: DemoMode.notes[0], modelContext: modelContext)
+                }
         case .recovery:
             StoreRecoveryView(onRetry: {}, onStartOver: {})
         }
@@ -287,9 +307,18 @@ struct DemoRootView: View {
         guard screen != .record else { return }
         try? await Task.sleep(for: .seconds(1))
         await recorder.startRecording()
+        // The script fails if it never gets the sign that the screen is ready.
+        guard recorder.isRecording else { return await neverReady() }
         guard screen == .review else { return }
         try? await Task.sleep(for: .seconds(1))
         await recorder.stopRecording()
+        guard recorder.finishedRecording != nil else { return await neverReady() }
+    }
+
+    private func neverReady() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(60))
+        }
     }
 }
 

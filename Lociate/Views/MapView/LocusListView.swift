@@ -75,7 +75,7 @@ struct LocusListView: View {
                     CategoryFilterBar(
                         selectedCategories: $viewModel.selectedCategories,
                         lociCounts: Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +),
-                        showFamilyLoci: hasHousehold ? $viewModel.showFamilyLoci : nil,
+                        authors: hasHousehold ? $viewModel.authors : nil,
                         inset: 0
                     )
                     .scrollClipDisabled()
@@ -223,12 +223,18 @@ struct LocusListView: View {
             }
 
             ToolbarItem(placement: .topBarTrailing) {
-                Picker(String(localized: "Sort"), selection: $sortOrder) {
-                    ForEach(LocusSortOrder.allCases) { order in
-                        Text(order.displayName).tag(order)
+                Menu {
+                    Picker(String(localized: "Sort"), selection: $sortOrder) {
+                        ForEach(LocusSortOrder.allCases) { order in
+                            Text(order.displayName).tag(order)
+                        }
                     }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                .pickerStyle(.menu)
+                .accessibilityLabel(String(localized: "Sort"))
+                .accessibilityValue(sortOrder.displayName)
                 .disabled(isEditingSelection)
             }
 
@@ -333,6 +339,10 @@ struct LocusListView: View {
                 .makesWayForLinks()
         }
         .modifier(SearchableNotes(isAvailable: canSearch, text: $searchText))
+        .onChange(of: hasHousehold) { _, hasHousehold in
+            // The menu to change it back goes away with the household.
+            if !hasHousehold { viewModel.authors = .everyone }
+        }
         .onChange(of: searchText) { _, newValue in
             pendingSearchDebounce?.cancel()
             pendingSearchDebounce = Task {
