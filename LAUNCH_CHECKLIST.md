@@ -164,7 +164,7 @@ story in `prd.json` (US-185 onward) with the full finding in its `notes`.
 This section is generated — run `python3 scripts/sync-launch-checklist.py` after
 changing a story's status.
 
-### Resolved (149)
+### Resolved (154)
 
 - [x] **US-185** — iOS: restore Xcode project source membership for all 104 Swift files
 - [x] **US-186** — iOS: add SPM package dependencies (supabase-swift, RevenueCat, TelemetryDeck)
@@ -222,6 +222,7 @@ changing a story's status.
 - [x] **US-238** — Free-tier trigger blocks edits at the cap and is bypassed by un-archiving
 - [x] **US-239** — Profile creation leaks email addresses to household members
 - [x] **US-240** — Request signing breaks account deletion in production for every client, and the shared key ships inside the apps
+- [x] **US-241** — RevenueCat subscription state never reaches the server
 - [x] **US-242** — Require internal authentication on scheduled-job endpoints
 - [x] **US-243** — Nightly AI summary clusters notes across a continent, duplicates itself every night, and sends transcriptions to Anthropic without disclosure
 - [x] **US-244** — Account deletion can strand the auth user permanently and doesn't clean every store
@@ -243,15 +244,19 @@ changing a story's status.
 - [x] **US-261** — Public repo runs pull_request jobs on a persistent self-hosted Mac, so a fork PR can execute code on it
 - [x] **US-262** — iOS CI and release pipelines cannot run: retired macos-14 image, missing Xcode 15.4, and a secrets script that breaks on macOS
 - [x] **US-263** — No signed release can be produced on either platform: Android has no signingConfig, iOS match skips the widget and signing is Automatic with an empty team
+- [x] **US-264** — Crash reporting, request signing and FCM are never passed into release builds
 - [x] **US-265** — Workflow inputs are interpolated straight into shell scripts that hold signing secrets
 - [x] **US-266** — Versioning is unreliable: three iOS workflows use independent run numbers, agvtool has no versioning system, and one click auto-releases to the public
 - [x] **US-267** — No web deployment pipeline, no Pages config, and CI would publish placeholder association files
 - [x] **US-268** — No vulnerability reporting policy, dependency updates, code scanning, code owners or token restrictions
+- [x] **US-269** — Android lint gate is fake: ktlint isn't installed and its failure is swallowed; instrumented tests never run
+- [x] **US-270** — End-of-life runtime and vulnerable dependencies: Node 20 everywhere, Astro 4, and iOS packages never locked
 - [x] **US-271** — Operator docs give wrong triggers, wrong secret names and a wrong API-key format
 - [x] **US-272** — Recording runs off the main thread, so its timers never fire and SwiftData's main context is mutated from a background thread
 - [x] **US-273** — Users who sign in still appear signed out, sessions are not restored, and Settings Sign Out does not sign out
 - [x] **US-274** — Certificate pinning rejects every connection for non RSA-2048 keys, and the default backup pin can never match
 - [x] **US-275** — Finishing onboarding leaves a blank screen, because UserDefaults-backed properties are not observed
+- [x] **US-276** — Clear Cache can delete every recording if its database read fails, and a store that fails to open crashes every launch
 - [x] **US-277** — Session and audio keys cannot be read while the phone is locked, so background work will fail
 - [x] **US-278** — The security log is always empty, and analytics counts security events as app launches while sending email hashes
 - [x] **US-279** — Deleting a note from the detail screen destroys its audio but keeps the note; edits are never saved
@@ -316,14 +321,9 @@ changing a story's status.
 - [x] **US-341** — System-bar insets are applied twice, the keyboard covers form fields, and dark mode starts on a white window
 - [x] **US-342** — No Android test covers a screen, ViewModel or navigation route, which is how dead buttons passed as done
 
-### Still open (9) — resolve or explicitly defer before launch
+### Still open (4) — resolve or explicitly defer before launch
 
-- [ ] **US-241** — RevenueCat subscription state never reaches the server
 - [ ] **US-253** — Privacy policy omits Anthropic, Sentry, push and speech services, and makes statements the code contradicts
-- [ ] **US-264** — Crash reporting, request signing and FCM are never passed into release builds
-- [ ] **US-269** — Android lint gate is fake: ktlint isn't installed and its failure is swallowed; instrumented tests never run
-- [ ] **US-270** — End-of-life runtime and vulnerable dependencies: Node 20 everywhere, Astro 4, and iOS packages never locked
-- [ ] **US-276** — Clear Cache can delete every recording if its database read fails, and a store that fails to open crashes every launch
 - [ ] **US-285** — Recordings are not protected from interruptions, and last words and long notes are lost
 - [ ] **US-298** — Biometric lock and app-switcher cover do not cover sheets
 - [ ] **US-308** — There are no tests for sync, sharing, auth or recording, and nothing checks the client-server contract
