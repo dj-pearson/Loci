@@ -3,6 +3,7 @@ import Foundation
 import MapKit
 import SwiftData
 
+@MainActor
 @Observable
 final class HomeMapViewModel {
     // MARK: - Constants
@@ -27,10 +28,6 @@ final class HomeMapViewModel {
     // MARK: - Dependencies
 
     private let locationService: LocationService
-
-    // MARK: - SwiftData
-
-    var modelContext: ModelContext?
 
     // MARK: - Debounce
 
@@ -98,6 +95,7 @@ final class HomeMapViewModel {
     func filteredLoci(from allLoci: [Locus]) -> [Locus] {
         allLoci.filter { locus in
             !locus.isArchived
+                && locus.deletedAt == nil
                 && selectedCategories.contains(locus.category)
                 && (showFamilyLoci || !locus.isShared || locus.createdByName == nil)
         }

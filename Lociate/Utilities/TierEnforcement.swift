@@ -61,7 +61,7 @@ enum TierEnforcement {
     static func personalLociCount(in modelContext: ModelContext) -> Int {
         let descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate<Locus> { locus in
-                locus.isArchived == false && locus.isShared == false
+                locus.isArchived == false && locus.isShared == false && locus.deletedAt == nil
             }
         )
         return (try? modelContext.fetchCount(descriptor)) ?? 0

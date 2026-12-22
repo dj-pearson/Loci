@@ -2,28 +2,33 @@ import BackgroundTasks
 import Foundation
 import SwiftData
 
+@MainActor
 @Observable
 final class BackgroundSyncManager {
     static let taskIdentifier = "app.lociate.ios.sync"
 
+    private let container: ModelContainer
     private let syncService: SyncService
     private let audioSyncService: AudioSyncService
     private let authService: AuthService
     private let audioCacheManager: AudioCacheManager
 
-    private var lastSyncTime: Date?
+    @ObservationIgnored private var lastSyncTime: Date?
     private let minimumSyncInterval: TimeInterval = 15 * 60 // 15 minutes
 
+    /// - Parameter container: The container the UI uses. Opening a second one on the same
+    ///   file would skip the migration plan and hide each side's changes from the other.
     init(
-        syncService: SyncService,
-        audioSyncService: AudioSyncService,
+        container: ModelContainer,
         authService: AuthService,
-        audioCacheManager: AudioCacheManager = AudioCacheManager()
+        audioCacheManager: AudioCacheManager? = nil
     ) {
-        self.syncService = syncService
-        self.audioSyncService = audioSyncService
+        let store = SyncStoreProvider(container: container)
+        self.container = container
+        self.syncService = SyncService(store: store)
+        self.audioSyncService = AudioSyncService(store: store)
         self.authService = authService
-        self.audioCacheManager = audioCacheManager
+        self.audioCacheManager = audioCacheManager ?? AudioCacheManager()
     }
 
     // MARK: - Background Task Registration
@@ -31,10 +36,12 @@ final class BackgroundSyncManager {
     func registerBackgroundTask() {
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: Self.taskIdentifier,
-            using: nil
+            using: .main
         ) { [weak self] task in
             guard let bgTask = task as? BGAppRefreshTask else { return }
-            self?.handleBackgroundRefresh(bgTask)
+            MainActor.assumeIsolated {
+                self?.handleBackgroundRefresh(bgTask)
+            }
         }
     }
 
@@ -52,37 +59,39 @@ final class BackgroundSyncManager {
     // MARK: - Sync Triggers
 
     /// Called when app enters foreground via scenePhase change.
-    func syncOnForeground(modelContext: ModelContext) {
+    func syncOnForeground() {
         guard shouldSync() else { return }
         Task {
-            await performFullSync(modelContext: modelContext)
+            await performFullSync()
         }
     }
 
     /// Called after a new locus is created.
-    func syncAfterCreation(modelContext: ModelContext) {
+    func syncAfterCreation() {
         guard authService.isAuthenticated else { return }
         Task {
-            await syncService.uploadPendingLoci(modelContext: modelContext)
-            await audioSyncService.uploadPendingAudio(modelContext: modelContext)
+            await syncService.uploadPendingLoci()
+            await audioSyncService.uploadPendingAudio()
         }
     }
 
     // MARK: - Full Sync
 
-    func performFullSync(modelContext: ModelContext) async {
+    func performFullSync() async {
         guard authService.isAuthenticated else { return }
 
         // Upload first, then download
-        await syncService.uploadPendingLoci(modelContext: modelContext)
-        await syncService.downloadRemoteLoci(modelContext: modelContext)
+        await syncService.uploadPendingLoci()
+        await syncService.downloadRemoteLoci()
 
-        // Audio sync after loci are in sync
-        await audioSyncService.uploadPendingAudio(modelContext: modelContext)
-        await audioSyncService.downloadMissingAudio(modelContext: modelContext)
+        // Audio sync after loci are in sync. An upload adds the path to the row, which
+        // then has to be pushed as well.
+        await audioSyncService.uploadPendingAudio()
+        await syncService.uploadPendingLoci()
+        await audioSyncService.downloadMissingAudio()
 
         // Clean up audio cache if over limit
-        audioCacheManager.cleanupIfNeeded(modelContext: modelContext)
+        audioCacheManager.cleanupIfNeeded(modelContext: container.mainContext)
 
         lastSyncTime = Date()
     }
@@ -103,14 +112,8 @@ final class BackgroundSyncManager {
         scheduleBackgroundSync() // Schedule next refresh
 
         let syncTask = Task {
-            guard let container = try? ModelContainer(for: Locus.self, UserProfile.self) else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-
-            let context = ModelContext(container)
-            await performFullSync(modelContext: context)
-            task.setTaskCompleted(success: true)
+            await performFullSync()
+            task.setTaskCompleted(success: !Task.isCancelled)
         }
 
         task.expirationHandler = {

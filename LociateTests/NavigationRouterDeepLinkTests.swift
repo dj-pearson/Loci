@@ -10,6 +10,7 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
 
     private let locusId = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
 
+    @MainActor
     private func route(_ string: String) -> NavigationRouter {
         let router = NavigationRouter()
         router.handleURL(URL(string: string)!)
@@ -18,10 +19,12 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
 
     // MARK: - Custom scheme
 
+    @MainActor
     func testCanonicalSchemeOpensLocus() {
         XCTAssertEqual(route("lociate://locus/\(locusId.uuidString)").selectedLocusId, locusId)
     }
 
+    @MainActor
     func testLegacySchemeAndHostStillResolve() {
         // URLs are already baked into installed widgets and delivered notification
         // payloads, so dropping these would break links in the field.
@@ -29,6 +32,7 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
         XCTAssertEqual(route("loci://locus/\(locusId.uuidString)").selectedLocusId, locusId)
     }
 
+    @MainActor
     func testPaywallHostSetsTheFlag() {
         XCTAssertTrue(route("lociate://paywall").showPaywall)
         XCTAssertTrue(route("loci://paywall").showPaywall)
@@ -36,6 +40,7 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
 
     // MARK: - Universal links
 
+    @MainActor
     func testUniversalLinkPathsMatchTheAssociationFile() {
         // These two prefixes are exactly what the AASA file declares. A path
         // accepted here but absent there would never reach the app.
@@ -50,20 +55,24 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
 
     // MARK: - Rejections
 
+    @MainActor
     func testUnknownSchemeIsIgnored() {
         let router = route("evil://locus/\(locusId.uuidString)")
         XCTAssertNil(router.selectedLocusId)
         XCTAssertFalse(router.showPaywall)
     }
 
+    @MainActor
     func testUnknownHostIsIgnored() {
         XCTAssertNil(route("lociate://admin/\(locusId.uuidString)").selectedLocusId)
     }
 
+    @MainActor
     func testUndeclaredUniversalLinkPathIsIgnored() {
         XCTAssertNil(route("https://lociate.app/admin/\(locusId.uuidString)").selectedLocusId)
     }
 
+    @MainActor
     func testMalformedIdentifierIsIgnored() {
         for url in [
             "lociate://locus/not-a-uuid",
@@ -74,6 +83,7 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testUniversalLinkWithNoIdentifierIsIgnored() {
         XCTAssertNil(route("https://lociate.app/locus").selectedLocusId)
     }

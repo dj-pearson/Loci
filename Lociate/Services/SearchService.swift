@@ -2,6 +2,7 @@ import CoreLocation
 import Foundation
 import SwiftData
 
+@MainActor
 @Observable
 final class SearchService {
 
@@ -49,7 +50,7 @@ final class SearchService {
     func searchByCategory(_ category: LocusCategory, in context: ModelContext) -> [Locus] {
         let categoryRaw = category.rawValue
         let predicate = #Predicate<Locus> { locus in
-            !locus.isArchived && locus.categoryRawValue == categoryRaw
+            !locus.isArchived && locus.deletedAt == nil && locus.categoryRawValue == categoryRaw
         }
 
         let descriptor = FetchDescriptor<Locus>(
@@ -81,7 +82,7 @@ final class SearchService {
     // MARK: - Private Helpers
 
     private func fetchNonArchivedLoci(in context: ModelContext) -> [Locus] {
-        let predicate = #Predicate<Locus> { !$0.isArchived }
+        let predicate = #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil }
         let descriptor = FetchDescriptor<Locus>(predicate: predicate)
         return (try? context.fetch(descriptor)) ?? []
     }

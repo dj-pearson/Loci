@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 
+@MainActor
 @Observable
 final class LocusDetailViewModel {
     // MARK: - State
@@ -11,130 +12,71 @@ final class LocusDetailViewModel {
     // MARK: - Dependencies
 
     let playerService: AudioPlayerService
-    private let geofenceManager: GeofenceManager
-
-    // MARK: - SwiftData
-
-    var modelContext: ModelContext?
+    private let repository: LocusRepository
 
     // MARK: - Computed
 
     var audioURL: URL? {
-        let documentsDirectory = FileManager.default.urls(
-            for: .documentDirectory,
-            in: .userDomainMask
-        ).first
-        return documentsDirectory?.appendingPathComponent(locus.audioFileURL)
+        repository.audioURL(for: locus)
     }
 
     // MARK: - Initialization
 
+    /// - Parameter repository: Tests pass one whose save fails. Defaults to the real one.
     init(
         locus: Locus,
-        playerService: AudioPlayerService = AudioPlayerService(),
-        geofenceManager: GeofenceManager = .shared
+        modelContext: ModelContext,
+        repository: LocusRepository? = nil,
+        playerService: AudioPlayerService? = nil
     ) {
         self.locus = locus
-        self.playerService = playerService
-        self.geofenceManager = geofenceManager
+        self.repository = repository ?? LocusRepository(modelContext: modelContext)
+        self.playerService = playerService ?? AudioPlayerService()
     }
+
+    // Each action returns whether it was saved. On false `errorMessage` is set and
+    // nothing changed, so the view should stay open.
 
     // MARK: - Archive
 
-    func archiveLocus() {
-        locus.isArchived = true
-        locus.updatedAt = Date()
-        saveContext()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
+    func archiveLocus() -> Bool {
+        attempt { try repository.setArchived(true, for: [locus]) }
     }
 
-    func unarchiveLocus() {
-        locus.isArchived = false
-        locus.updatedAt = Date()
-        saveContext()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
+    func unarchiveLocus() -> Bool {
+        attempt { try repository.setArchived(false, for: [locus]) }
     }
 
     // MARK: - Delete
 
-    func deleteLocus() {
-        // Stop playback if playing this locus
+    func deleteLocus() -> Bool {
         playerService.stop()
-
-        // Delete audio file
-        if let url = audioURL {
-            try? FileManager.default.removeItem(at: url)
-        }
-
-        // Remove from SwiftData
-        modelContext?.delete(locus)
-        saveContext()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
+        return attempt { try repository.delete([locus]) }
     }
 
     // MARK: - Edit
 
-    func updateCategory(_ category: LocusCategory) {
-        locus.category = category
-        locus.updatedAt = Date()
-        saveContext()
-    }
-
-    func updateTranscription(_ text: String) {
-        locus.transcription = InputSanitizer.sanitizeTranscription(text)
-        locus.updatedAt = Date()
-        saveContext()
+    func applyEdits(_ edit: LocusRepository.Edit) -> Bool {
+        attempt { try repository.apply(edit, to: locus) }
     }
 
     /// Replaces the locus audio file and transcription after a re-record.
-    func replaceAudio(newFileURL: URL, newTranscription: String) {
-        // Delete old audio file
-        if let oldURL = audioURL {
-            try? FileManager.default.removeItem(at: oldURL)
-        }
-
-        // Update locus with new audio
-        locus.audioFileURL = newFileURL.lastPathComponent
-        locus.transcription = InputSanitizer.sanitizeTranscription(newTranscription)
-        locus.updatedAt = Date()
-        saveContext()
-    }
-
-    func updateSharing(isShared: Bool, householdId: UUID? = nil, createdByName: String? = nil) {
-        locus.isShared = isShared
-        if isShared {
-            locus.householdId = householdId
-            locus.createdByName = createdByName.map { InputSanitizer.sanitizeDisplayName($0) }
-        } else {
-            locus.householdId = nil
-            locus.createdByName = nil
-        }
-        locus.updatedAt = Date()
-        saveContext()
-    }
-
-    // MARK: - Playback
-
-    func togglePlayback() {
-        guard let url = audioURL else { return }
-        if playerService.isPlaying {
-            playerService.pause()
-        } else {
-            playerService.play(url: url)
-        }
-    }
-
-    func stopPlayback() {
+    func replaceAudio(newFileURL: URL, newTranscription: String) -> Bool {
         playerService.stop()
+        return attempt {
+            try repository.replaceAudio(of: locus, with: newFileURL, transcription: newTranscription)
+        }
     }
 
     // MARK: - Private
 
-    private func saveContext() {
+    private func attempt(_ change: () throws -> Void) -> Bool {
         do {
-            try modelContext?.save()
+            try change()
+            return true
         } catch {
             errorMessage = String(localized: "Failed to save changes. Please try again.")
+            return false
         }
     }
 

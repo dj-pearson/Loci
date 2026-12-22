@@ -2,8 +2,24 @@ import AVFoundation
 import Foundation
 import Speech
 
+/// What `RecordViewModel` needs from speech recognition.
+@MainActor
+protocol LiveTranscribing: AnyObject {
+    var transcription: String { get }
+    var isAvailable: Bool { get }
+    @discardableResult
+    func requestTranscriptionPermission() async -> Bool
+    func startLiveTranscription(audioEngine: AVAudioEngine) throws
+    func stopLiveTranscription()
+    func transcribeFile(url: URL) async throws -> String
+}
+
+/// Speech calls back on its own queues. Every closure handed to the framework is made in a
+/// `nonisolated static` function so none of them can touch this class's state directly;
+/// results come back through the main queue, in order.
+@MainActor
 @Observable
-final class TranscriptionService {
+final class TranscriptionService: LiveTranscribing {
     // MARK: - Properties
 
     private(set) var isAvailable = false
@@ -17,6 +33,8 @@ final class TranscriptionService {
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var audioEngine: AVAudioEngine?
+    /// Counts recordings, so a late result from a stopped one is not mixed into the next.
+    @ObservationIgnored private var generation = 0
 
     private var supportsOnDeviceRecognition: Bool {
         speechRecognizer?.supportsOnDeviceRecognition ?? false
@@ -59,15 +77,20 @@ final class TranscriptionService {
     func requestTranscriptionPermission() async -> Bool {
         if SFSpeechRecognizer.authorizationStatus() == .authorized {
             permissionStatus = .granted
+            updateAvailability()
             return true
         }
 
-        return await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { [weak self] status in
-                let granted = status == .authorized
-                self?.permissionStatus = PermissionStatus(from: status)
-                self?.updateAvailability()
-                continuation.resume(returning: granted)
+        let status = await Self.requestAuthorization()
+        permissionStatus = PermissionStatus(from: status)
+        updateAvailability()
+        return status == .authorized
+    }
+
+    private nonisolated static func requestAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status)
             }
         }
     }
@@ -124,37 +147,17 @@ final class TranscriptionService {
         request.shouldReportPartialResults = true
         recognitionRequest = request
 
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
-
-            if let result {
-                self.transcription = result.bestTranscription.formattedString
-                self.isFinal = result.isFinal
-
-                if result.isFinal {
-                    self.isTranscribing = false
+        let generation = generation
+        recognitionTask = Self.startTask(with: recognizer, request: request) { [weak self] update in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.apply(update, from: generation)
                 }
-            }
-
-            if let error {
-                // Ignore cancellation errors from intentional stop
-                let nsError = error as NSError
-                if nsError.domain == "kAFAssistantErrorDomain" && nsError.code == 216 {
-                    // Recognition request was canceled — not a real error
-                    return
-                }
-
-                self.transcriptionError = .recognitionFailed(error.localizedDescription)
-                self.isTranscribing = false
             }
         }
 
         // Install audio tap on the input node
-        let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
-        }
+        Self.installTap(on: audioEngine.inputNode, feeding: request)
 
         if !audioEngine.isRunning {
             do {
@@ -170,7 +173,64 @@ final class TranscriptionService {
         isTranscribing = true
     }
 
+    private struct RecognitionUpdate: Sendable {
+        var text: String?
+        var isFinal = false
+        var failure: String?
+    }
+
+    private func apply(_ update: RecognitionUpdate, from generation: Int) {
+        guard generation == self.generation else { return }
+
+        if let text = update.text {
+            transcription = text
+            isFinal = update.isFinal
+            if update.isFinal {
+                isTranscribing = false
+            }
+        }
+        if let failure = update.failure {
+            transcriptionError = .recognitionFailed(failure)
+            isTranscribing = false
+        }
+    }
+
+    private nonisolated static func startTask(
+        with recognizer: SFSpeechRecognizer,
+        request: SFSpeechRecognitionRequest,
+        onUpdate: @escaping @Sendable (RecognitionUpdate) -> Void
+    ) -> SFSpeechRecognitionTask {
+        recognizer.recognitionTask(with: request) { result, error in
+            var update = RecognitionUpdate()
+            if let result {
+                update.text = result.bestTranscription.formattedString
+                update.isFinal = result.isFinal
+            }
+            if let error {
+                // 216 is how the framework reports our own cancel, not a failure.
+                let nsError = error as NSError
+                if !(nsError.domain == "kAFAssistantErrorDomain" && nsError.code == 216) {
+                    update.failure = error.localizedDescription
+                }
+            }
+            onUpdate(update)
+        }
+    }
+
+    /// The tap runs on the audio thread, so it holds the request itself and nothing else.
+    private nonisolated static func installTap(
+        on inputNode: AVAudioInputNode,
+        feeding request: SFSpeechAudioBufferRecognitionRequest
+    ) {
+        let format = inputNode.outputFormat(forBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+    }
+
     func stopLiveTranscription() {
+        generation += 1
+
         // Remove the tap before stopping the engine
         if let engine = audioEngine, engine.inputNode.numberOfInputs > 0 {
             engine.inputNode.removeTap(onBus: 0)
@@ -204,16 +264,23 @@ final class TranscriptionService {
         let request = SFSpeechURLRecognitionRequest(url: url)
         configureRecognitionRequest(request)
 
-        return try await withCheckedThrowingContinuation { continuation in
+        return try await Self.recognizeFile(with: recognizer, request: request)
+    }
+
+    private nonisolated static func recognizeFile(
+        with recognizer: SFSpeechRecognizer,
+        request: SFSpeechURLRecognitionRequest
+    ) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            // The framework can report an error after a final result. Resuming a
+            // continuation twice is a crash, so only the first outcome counts.
+            let once = OnceFlag()
             recognizer.recognitionTask(with: request) { result, error in
                 if let error {
+                    guard once.claim() else { return }
                     continuation.resume(throwing: TranscriptionError.recognitionFailed(error.localizedDescription))
-                    return
-                }
-
-                guard let result else { return }
-
-                if result.isFinal {
+                } else if let result, result.isFinal {
+                    guard once.claim() else { return }
                     continuation.resume(returning: result.bestTranscription.formattedString)
                 }
             }
@@ -240,5 +307,19 @@ final class TranscriptionService {
                 String(localized: "Audio engine error: \(message)")
             }
         }
+    }
+}
+
+/// Lets exactly one caller through.
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isClaimed = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isClaimed else { return false }
+        isClaimed = true
+        return true
     }
 }

@@ -12,11 +12,8 @@ struct AccountView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
-    @Bindable var viewModel: SettingsViewModel
-
     @State private var isEditingName = false
     @State private var draftDisplayName: String = ""
-    @State private var currentEmail: String?
     @State private var showSignOutConfirmation = false
     @State private var showDeleteAccountConfirmation = false
     @State private var isDeletingAccount = false
@@ -33,7 +30,6 @@ struct AccountView: View {
         }
         .navigationTitle(String(localized: "Account"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadEmail() }
         .alert(
             String(localized: "Account"),
             isPresented: Binding(
@@ -47,6 +43,11 @@ struct AccountView: View {
         }
     }
 
+    /// Read from the services on every render, never copied.
+    private var account: AccountSummary {
+        AccountSummary(auth: authService, tier: subscriptionService.currentTier)
+    }
+
     // MARK: - Profile Section
 
     private var profileSection: some View {
@@ -56,17 +57,17 @@ struct AccountView: View {
                     .fill(DesignSystem.Gradients.primary)
                     .frame(width: 64, height: 64)
                     .overlay(
-                        Text(initial)
+                        Text(account.initial)
                             .font(.title.weight(.bold))
                             .foregroundStyle(.white)
                     )
                     .elevation(.level2)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.currentUser?.displayName ?? String(localized: "Guest"))
+                    Text(account.displayName)
                         .font(.headline)
-                    if let currentEmail {
-                        Text(currentEmail)
+                    if let email = account.email {
+                        Text(email)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -101,7 +102,7 @@ struct AccountView: View {
                 } label: {
                     Label(String(localized: "Edit Display Name"), systemImage: "pencil")
                 }
-                .disabled(viewModel.currentUser == nil)
+                .disabled(authService.currentUser == nil)
             }
         }
     }
@@ -134,7 +135,7 @@ struct AccountView: View {
             } label: {
                 Label(String(localized: "Send Password Reset Email"), systemImage: "key")
             }
-            .disabled(currentEmail == nil)
+            .disabled(account.email == nil)
         }
     }
 
@@ -189,11 +190,6 @@ struct AccountView: View {
 
     // MARK: - Helpers
 
-    private var initial: String {
-        let name = viewModel.currentUser?.displayName ?? "G"
-        return String(name.prefix(1)).uppercased()
-    }
-
     private var tierDisplayName: String {
         switch subscriptionService.currentTier {
         case .free: String(localized: "Free")
@@ -211,14 +207,14 @@ struct AccountView: View {
     }
 
     private func beginEditingName() {
-        draftDisplayName = viewModel.currentUser?.displayName ?? ""
+        draftDisplayName = authService.currentUser?.displayName ?? ""
         isEditingName = true
         nameFieldFocused = true
     }
 
     private func commitDisplayName() {
         let sanitized = InputSanitizer.sanitizeDisplayName(draftDisplayName)
-        guard !sanitized.isEmpty, let user = viewModel.currentUser else {
+        guard !sanitized.isEmpty, let user = authService.currentUser else {
             isEditingName = false
             return
         }
@@ -229,25 +225,25 @@ struct AccountView: View {
             nameFieldFocused = false
             HapticManager.saveSuccess()
         } catch {
+            modelContext.rollback()
             errorMessage = error.localizedDescription
         }
     }
 
-    private func loadEmail() async {
-        currentEmail = authService.supabaseEmail
-    }
-
     private func requestPasswordReset() async {
-        guard let email = currentEmail else { return }
+        guard let email = account.email else { return }
         try? await authService.resetPassword(email: email)
         HapticManager.saveSuccess()
         errorMessage = String(localized: "If this email is registered, a password reset link has been sent.")
     }
 
     private func signOut() async {
-        try? await authService.signOut()
-        viewModel.signOut()
-        dismiss()
+        do {
+            try await authService.signOut()
+            dismiss()
+        } catch {
+            errorMessage = String(localized: "Could not sign out. Please try again.")
+        }
     }
 
     private func deleteAccount() async {
@@ -255,7 +251,6 @@ struct AccountView: View {
         defer { isDeletingAccount = false }
         do {
             try await authService.deleteAccount(modelContext: modelContext)
-            viewModel.signOut()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

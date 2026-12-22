@@ -6,6 +6,7 @@ struct LocusContextMenu: ViewModifier {
     let hasHousehold: Bool
     let onViewDetails: () -> Void
     let onEdit: () -> Void
+    let onToggleSharing: () -> Void
     let onArchive: () -> Void
     let onDelete: () -> Void
 
@@ -32,8 +33,7 @@ struct LocusContextMenu: ViewModifier {
 
             if hasHousehold {
                 Button {
-                    locus.isShared.toggle()
-                    locus.updatedAt = Date()
+                    onToggleSharing()
                 } label: {
                     Label(
                         locus.isShared
@@ -67,6 +67,7 @@ extension View {
         hasHousehold: Bool,
         onViewDetails: @escaping () -> Void,
         onEdit: @escaping () -> Void,
+        onToggleSharing: @escaping () -> Void,
         onArchive: @escaping () -> Void,
         onDelete: @escaping () -> Void
     ) -> some View {
@@ -75,6 +76,7 @@ extension View {
             hasHousehold: hasHousehold,
             onViewDetails: onViewDetails,
             onEdit: onEdit,
+            onToggleSharing: onToggleSharing,
             onArchive: onArchive,
             onDelete: onDelete
         ))

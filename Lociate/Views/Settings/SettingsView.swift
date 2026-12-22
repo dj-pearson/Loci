@@ -5,6 +5,8 @@ import UIKit
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(AuthService.self) private var authService
+    @Environment(SubscriptionService.self) private var subscriptionService
     @Query private var householdMembers: [HouseholdMember]
 
     @Bindable var viewModel: SettingsViewModel
@@ -12,6 +14,8 @@ struct SettingsView: View {
     var biometricService: BiometricLockService?
 
     @State private var showSignOutConfirmation = false
+    @State private var showSignOutFailure = false
+    @State private var clearCacheMessage: String?
     @State private var showCreateHousehold = false
     @State private var showJoinHousehold = false
     @State private var showDeleteAccountConfirmation = false
@@ -19,6 +23,11 @@ struct SettingsView: View {
     @State private var exportURL: URL?
     @State private var showExportShare = false
     @State private var isDeletingAccount = false
+
+    /// Read from the services, never copied: they are the only record of who is signed in.
+    private var account: AccountSummary {
+        AccountSummary(auth: authService, tier: subscriptionService.currentTier)
+    }
 
     var body: some View {
         Form {
@@ -44,7 +53,7 @@ struct SettingsView: View {
     private var accountHeaderCard: some View {
         Section {
             NavigationLink {
-                AccountView(viewModel: viewModel)
+                AccountView()
             } label: {
                 HStack(spacing: DesignSystem.Space.md) {
                     // Gradient avatar tile with initial.
@@ -53,13 +62,13 @@ struct SettingsView: View {
                             .fill(DesignSystem.Gradients.primary)
                             .frame(width: 56, height: 56)
                             .elevation(.level2)
-                        Text(accountInitial)
+                        Text(account.initial)
                             .font(.title2.weight(.bold))
                             .foregroundStyle(.white)
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(accountDisplayName)
+                        Text(account.displayName)
                             .font(.headline)
                             .foregroundStyle(Theme.textPrimary)
 
@@ -67,7 +76,7 @@ struct SettingsView: View {
                         HStack(spacing: 4) {
                             Image(systemName: tierBadgeIcon)
                                 .font(.caption2.weight(.bold))
-                            Text(viewModel.subscriptionTier.displayName)
+                            Text(account.tier.displayName)
                                 .font(.caption.weight(.semibold))
                         }
                         .foregroundStyle(.white)
@@ -80,25 +89,15 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, DesignSystem.Space.xxs)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(String(localized: "\(accountDisplayName), \(viewModel.subscriptionTier.displayName) tier"))
+                .accessibilityLabel(String(localized: "\(account.displayName), \(account.tier.displayName) tier"))
                 .accessibilityHint(String(localized: "Opens account settings"))
             }
-            .disabled(!viewModel.isSignedIn)
+            .disabled(!account.isSignedIn)
         }
     }
 
-    private var accountDisplayName: String {
-        viewModel.currentUser?.displayName
-            ?? String(localized: "Guest")
-    }
-
-    private var accountInitial: String {
-        let name = accountDisplayName
-        return String(name.prefix(1)).uppercased()
-    }
-
     private var tierBadgeIcon: String {
-        switch viewModel.subscriptionTier {
+        switch account.tier {
         case .free: "sparkles"
         case .premium: "crown.fill"
         case .family: "person.3.fill"
@@ -106,7 +105,7 @@ struct SettingsView: View {
     }
 
     private var tierBadgeGradient: LinearGradient {
-        switch viewModel.subscriptionTier {
+        switch account.tier {
         case .free: DesignSystem.Gradients.primary
         case .premium: DesignSystem.Gradients.premium
         case .family: DesignSystem.Gradients.family
@@ -193,7 +192,7 @@ struct SettingsView: View {
             }
 
             // Account deletion — US-184: refuse on compromised devices.
-            if viewModel.isSignedIn {
+            if account.isSignedIn {
                 Button(role: .destructive) {
                     showDeleteAccountConfirmation = true
                 } label: {
@@ -229,23 +228,16 @@ struct SettingsView: View {
 
     private var accountSection: some View {
         Section(String(localized: "Account")) {
-            if viewModel.isSignedIn {
-                if let user = viewModel.currentUser {
-                    HStack {
-                        Label(user.displayName, systemImage: "person.circle")
-                        Spacer()
-                        Text(viewModel.subscriptionTier.displayName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            if account.isSignedIn {
+                HStack {
+                    Label(account.displayName, systemImage: "person.circle")
+                    Spacer()
+                    Text(account.tier.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
-                // US-176: Real Manage Subscription destination (was a Text placeholder).
-                NavigationLink {
-                    ManageSubscriptionView()
-                } label: {
-                    Label(String(localized: "Manage Subscription"), systemImage: "creditcard")
-                }
+                manageSubscriptionLink
 
                 Button(role: .destructive) {
                     showSignOutConfirmation = true
@@ -258,19 +250,49 @@ struct SettingsView: View {
                     titleVisibility: .visible
                 ) {
                     Button(String(localized: "Sign Out"), role: .destructive) {
-                        viewModel.signOut()
+                        Task { await signOut() }
                     }
                 } message: {
                     Text(String(localized: "Your local data will be kept, but cloud sync will stop."))
                 }
             } else {
+                if let notice = authService.sessionNotice {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 // US-176: Real Sign In destination (was a Text placeholder).
                 NavigationLink {
                     SignInView()
                 } label: {
                     Label(String(localized: "Sign In"), systemImage: "person.badge.plus")
                 }
+
+                // Buying and restoring go through the App Store and need no account.
+                manageSubscriptionLink
             }
+        }
+        .alert(String(localized: "Error"), isPresented: $showSignOutFailure) {
+            Button(String(localized: "OK"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "Could not sign out. Please try again."))
+        }
+    }
+
+    private var manageSubscriptionLink: some View {
+        NavigationLink {
+            ManageSubscriptionView()
+        } label: {
+            Label(String(localized: "Manage Subscription"), systemImage: "creditcard")
+        }
+    }
+
+    private func signOut() async {
+        do {
+            try await authService.signOut()
+        } catch {
+            showSignOutFailure = true
         }
     }
 
@@ -389,10 +411,11 @@ struct SettingsView: View {
             }
 
             Button {
-                viewModel.clearCache(modelContext: modelContext)
+                clearCacheMessage = viewModel.clearCacheMessage(modelContext: modelContext)
             } label: {
                 Label(String(localized: "Clear Cache"), systemImage: "trash")
             }
+            .clearCacheAlert(message: $clearCacheMessage)
 
             Button(role: .destructive) {
                 showDeleteArchivedConfirmation = true
@@ -526,7 +549,7 @@ struct SettingsView: View {
         isExportingData = true
         defer { isExportingData = false }
 
-        let descriptor = FetchDescriptor<Locus>()
+        let descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.deletedAt == nil })
         guard let loci = try? modelContext.fetch(descriptor) else { return }
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("loci-export-\(UUID().uuidString)")
@@ -611,6 +634,9 @@ struct SettingsView: View {
             // Continue with local cleanup even if server fails
         }
 
+        // Before the profile is deleted below, because this screen displays it.
+        try? await authService.signOut()
+
         // Clear local SwiftData
         deleteAllPersisted(Locus.self)
         deleteAllPersisted(UserProfile.self)
@@ -626,9 +652,6 @@ struct SettingsView: View {
                 try? FileManager.default.removeItem(at: file)
             }
         }
-
-        // Sign out
-        viewModel.signOut()
     }
 }
 

@@ -27,8 +27,6 @@ enum AudioEncryptionService {
 
     // MARK: - Key Management
 
-    private static let keychainKey = "app.lociate.ios.audioEncryptionKey"
-
     #if DEBUG
     /// Test seam: when set, `getOrCreateKey()` returns this instead of consulting the
     /// Keychain.
@@ -53,18 +51,16 @@ enum AudioEncryptionService {
         }
         #endif
 
-        // Try to load existing key from Keychain
-        if let existingKeyData = try KeychainService.load(key: keychainKey) {
-            return SymmetricKey(data: existingKeyData)
+        // Readable while locked after the first unlock, so background sync can encrypt a
+        // download. A read that fails because the phone is locked throws: generating a
+        // replacement key here would make every existing recording unreadable.
+        let keyData = try KeychainService.store.loadOrCreate(
+            KeychainItemID(service: nil, account: KeychainService.audioEncryptionKey),
+            accessibility: .afterFirstUnlock
+        ) {
+            SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         }
-
-        // Generate a new 256-bit key
-        let newKey = SymmetricKey(size: .bits256)
-        let keyData = newKey.withUnsafeBytes { Data($0) }
-
-        try KeychainService.save(key: keychainKey, data: keyData)
-
-        return newKey
+        return SymmetricKey(data: keyData)
     }
 
     // MARK: - Encrypt / Decrypt

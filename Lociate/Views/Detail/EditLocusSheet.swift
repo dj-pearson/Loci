@@ -1,12 +1,27 @@
+import SwiftData
 import SwiftUI
+
+/// The edit sheet for a note that has no detail screen open. Owns its view model.
+struct EditLocusScreen: View {
+    @State private var viewModel: LocusDetailViewModel
+
+    init(locus: Locus, modelContext: ModelContext) {
+        _viewModel = State(initialValue: LocusDetailViewModel(locus: locus, modelContext: modelContext))
+    }
+
+    var body: some View {
+        EditLocusSheet(viewModel: viewModel)
+    }
+}
 
 struct EditLocusSheet: View {
     @Bindable var viewModel: LocusDetailViewModel
-    let householdName: String?
-    let householdId: UUID?
-    let createdByName: String?
+    @Query private var households: [Household]
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthService.self) private var authService
     @Environment(LocationService.self) private var locationService
+    @Environment(SubscriptionService.self) private var subscriptionService
 
     @State private var editedTranscription: String
     @State private var selectedCategory: LocusCategory
@@ -15,11 +30,8 @@ struct EditLocusSheet: View {
     @State private var showReRecordSheet = false
     @State private var reRecordViewModel: RecordViewModel?
 
-    init(viewModel: LocusDetailViewModel, householdName: String? = nil, householdId: UUID? = nil, createdByName: String? = nil) {
+    init(viewModel: LocusDetailViewModel) {
         self.viewModel = viewModel
-        self.householdName = householdName
-        self.householdId = householdId
-        self.createdByName = createdByName
         _editedTranscription = State(initialValue: viewModel.locus.transcription)
         _selectedCategory = State(initialValue: viewModel.locus.category)
         _isShared = State(initialValue: viewModel.locus.isShared)
@@ -36,7 +48,7 @@ struct EditLocusSheet: View {
                     transcriptionSection
 
                     // Share with family toggle
-                    if let householdName {
+                    if let householdName = households.first?.name {
                         ShareWithFamilyToggle(
                             isShared: $isShared,
                             householdName: householdName
@@ -62,6 +74,19 @@ struct EditLocusSheet: View {
                     }
                     .fontWeight(.semibold)
                     .disabled(!hasChanges)
+                }
+            }
+            .alert(
+                String(localized: "Error"),
+                isPresented: .init(
+                    get: { viewModel.errorMessage != nil },
+                    set: { if !$0 { viewModel.clearError() } }
+                )
+            ) {
+                Button(String(localized: "OK")) { viewModel.clearError() }
+            } message: {
+                if let error = viewModel.errorMessage {
+                    Text(error)
                 }
             }
         }
@@ -146,9 +171,10 @@ struct EditLocusSheet: View {
             ) {
                 Button(String(localized: "Replace Recording"), role: .destructive) {
                     reRecordViewModel = RecordViewModel(
+                        modelContext: modelContext,
+                        subscriptionService: subscriptionService,
                         locationService: locationService,
-                        audioService: AudioService(),
-                        transcriptionService: TranscriptionService()
+                        isReplacement: true
                     )
                     showReRecordSheet = true
                 }
@@ -162,9 +188,12 @@ struct EditLocusSheet: View {
                     ReRecordView(
                         recordViewModel: vm,
                         onSave: { audioURL, transcription in
-                            viewModel.replaceAudio(newFileURL: audioURL, newTranscription: transcription)
-                            editedTranscription = transcription
                             showReRecordSheet = false
+                            guard viewModel.replaceAudio(
+                                newFileURL: audioURL,
+                                newTranscription: transcription
+                            ) else { return }
+                            editedTranscription = transcription
                             dismiss()
                         },
                         onCancel: {
@@ -189,15 +218,21 @@ struct EditLocusSheet: View {
     }
 
     private func save() {
-        if selectedCategory != viewModel.locus.category {
-            viewModel.updateCategory(selectedCategory)
-        }
-        if editedTranscription != viewModel.locus.transcription {
-            viewModel.updateTranscription(editedTranscription)
-        }
+        var sharing = LocusRepository.Sharing.unchanged
         if isShared != viewModel.locus.isShared {
-            viewModel.updateSharing(isShared: isShared, householdId: householdId, createdByName: createdByName)
+            sharing = LocusRepository.Sharing(
+                isShared: isShared,
+                household: households.first,
+                author: authService.currentUser
+            ) ?? .unchanged
         }
-        dismiss()
+        let edit = LocusRepository.Edit(
+            category: selectedCategory,
+            transcription: editedTranscription,
+            sharing: sharing
+        )
+        if viewModel.applyEdits(edit) {
+            dismiss()
+        }
     }
 }

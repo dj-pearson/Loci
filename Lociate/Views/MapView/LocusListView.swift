@@ -20,11 +20,12 @@ enum LocusSortOrder: String, CaseIterable, Identifiable {
 }
 
 struct LocusListView: View {
-    @Query(filter: #Predicate<Locus> { !$0.isArchived },
+    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil },
            sort: \Locus.createdAt, order: .reverse)
     private var allLoci: [Locus]
 
     @Query private var householdMembers: [HouseholdMember]
+    @Query private var households: [Household]
 
     @Environment(\.modelContext) private var modelContext
 
@@ -37,6 +38,7 @@ struct LocusListView: View {
     @State private var showDeleteConfirmation = false
     @State private var archivedLocus: Locus?
     @State private var showUndoSnackbar = false
+    @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
     @State private var paginatedQuery = PaginatedLocusQuery()
     @State private var appearedItems: Set<UUID> = []
@@ -56,6 +58,7 @@ struct LocusListView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(NotificationService.self) private var notificationService
+    @Environment(AuthService.self) private var authService
 
     private var hasHousehold: Bool {
         !householdMembers.isEmpty
@@ -244,6 +247,9 @@ struct LocusListView: View {
                             onEdit: {
                                 locusToEdit = locus
                             },
+                            onToggleSharing: {
+                                toggleSharing(locus)
+                            },
                             onArchive: {
                                 archiveLocus(locus)
                             },
@@ -399,7 +405,7 @@ struct LocusListView: View {
             presenting: locusToDelete
         ) { locus in
             Button(String(localized: "Delete"), role: .destructive) {
-                LocusActions.delete(locus, modelContext: modelContext)
+                delete([locus])
                 locusToDelete = nil
             }
             Button(String(localized: "Cancel"), role: .cancel) {
@@ -409,11 +415,7 @@ struct LocusListView: View {
             Text(String(localized: "This will permanently delete the voice note and its audio recording."))
         }
         .sheet(item: $locusToEdit) { locus in
-            let editViewModel = LocusDetailViewModel(locus: locus)
-            EditLocusSheet(viewModel: editViewModel)
-                .onAppear {
-                    editViewModel.modelContext = modelContext
-                }
+            EditLocusScreen(locus: locus, modelContext: modelContext)
         }
         .alert(
             String(localized: "Delete Voice Notes"),
@@ -452,6 +454,9 @@ struct LocusListView: View {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
                 debouncedSearchText = InputSanitizer.sanitizeSearchQuery(newValue)
+                if !debouncedSearchText.isEmpty {
+                    AnalyticsService.shared.trackSearchPerformed()
+                }
             }
         }
         .overlay {
@@ -466,6 +471,7 @@ struct LocusListView: View {
         .refreshable {
             resetPagination()
         }
+        .saveFailureAlert(isPresented: $showSaveFailure)
     }
 
     // MARK: - Pagination
@@ -480,24 +486,34 @@ struct LocusListView: View {
 
     // MARK: - Actions
 
+    private var repository: LocusRepository {
+        LocusRepository(modelContext: modelContext)
+    }
+
+    /// Runs a change and shows an alert if it could not be saved.
+    private func attempt(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            showSaveFailure = true
+            return false
+        }
+    }
+
     private func archiveLocus(_ locus: Locus) {
-        LocusActions.archive(locus, modelContext: modelContext) { _ in
-            archivedLocus = locus
-            withAnimation {
-                showUndoSnackbar = true
-            }
+        guard attempt({ try repository.setArchived(true, for: [locus]) }) else { return }
+        HapticManager.archive()
+        archivedLocus = locus
+        withAnimation {
+            showUndoSnackbar = true
         }
     }
 
     private func undoArchive(_ locus: Locus) {
-        locus.isArchived = false
-        locus.updatedAt = Date()
-        try? modelContext.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
-
+        if attempt({ try repository.setArchived(false, for: [locus]) }) {
+            HapticManager.saveSuccess()
+        }
         withAnimation {
             showUndoSnackbar = false
             archivedLocus = nil
@@ -505,12 +521,24 @@ struct LocusListView: View {
     }
 
     private func toggleSharing(_ locus: Locus) {
-        locus.isShared.toggle()
-        locus.updatedAt = Date()
-        try? modelContext.save()
+        guard let sharing = LocusRepository.Sharing(
+            isShared: !locus.isShared,
+            household: households.first,
+            author: authService.currentUser
+        ), attempt({ try repository.setSharing(sharing, for: locus) }) else { return }
 
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
+    }
+
+    private func delete(_ loci: [Locus]) {
+        paginatedQuery.remove(ids: Set(loci.map(\.id)))
+        if attempt({ try repository.delete(loci) }) {
+            HapticManager.delete()
+        } else {
+            // Nothing was deleted, so put the rows back.
+            resetPagination()
+        }
     }
 
     // MARK: - US-181: Bulk Selection Actions
@@ -535,13 +563,7 @@ struct LocusListView: View {
         let targets = selectedLoci()
         guard !targets.isEmpty else { return }
 
-        let now = Date()
-        for locus in targets {
-            locus.isArchived = true
-            locus.updatedAt = now
-        }
-        try? modelContext.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
+        guard attempt({ try repository.setArchived(true, for: targets) }) else { return }
 
         bulkArchivedLoci = targets
         selectedLocusIDs.removeAll()
@@ -552,15 +574,10 @@ struct LocusListView: View {
     }
 
     private func undoBulkArchive() {
-        let now = Date()
-        for locus in bulkArchivedLoci {
-            locus.isArchived = false
-            locus.updatedAt = now
+        if attempt({ try repository.setArchived(false, for: bulkArchivedLoci) }) {
+            HapticManager.saveSuccess()
         }
-        try? modelContext.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
         bulkArchivedLoci.removeAll()
-        HapticManager.saveSuccess()
         withAnimation { showBulkUndoSnackbar = false }
     }
 
@@ -570,12 +587,9 @@ struct LocusListView: View {
         let targets = selectedLoci()
         guard !targets.isEmpty else { return }
 
-        for locus in targets {
-            LocusActions.delete(locus, modelContext: modelContext)
-        }
+        delete(targets)
         selectedLocusIDs.removeAll()
         isEditingSelection = false
-        HapticManager.delete()
     }
 
     /// Builds a plain-text share payload concatenating every selected

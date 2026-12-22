@@ -68,60 +68,24 @@ enum SupabaseClientProvider {
 
 // MARK: - Keychain Auth Storage
 
+/// Where supabase-swift keeps the session. Readable while locked after the first unlock,
+/// so background work can use it; see `KeychainService` for the trade-off.
 private struct KeychainAuthStorage: AuthLocalStorage {
-    private let service = "app.lociate.ios.auth"
+    private let keychain = KeychainService.store
+
+    private func item(_ key: String) -> KeychainItemID {
+        KeychainItemID(service: KeychainService.authService, account: key)
+    }
 
     func store(key: String, value: Data) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-        ]
-
-        SecItemDelete(query as CFDictionary)
-
-        var addQuery = query
-        addQuery[kSecValueData as String] = value
-        // Inaccessible while device is locked; never migrated to other devices.
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        // Never replicated to iCloud Keychain.
-        addQuery[kSecAttrSynchronizable as String] = kCFBooleanFalse as Any
-
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-        }
+        try keychain.save(item(key), data: value, accessibility: .afterFirstUnlock)
     }
 
     func retrieve(key: String) throws -> Data? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        if status == errSecItemNotFound {
-            return nil
-        }
-
-        guard status == errSecSuccess else {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-        }
-
-        return result as? Data
+        try keychain.load(item(key))
     }
 
     func remove(key: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-        ]
-        SecItemDelete(query as CFDictionary)
+        try keychain.delete(item(key))
     }
 }

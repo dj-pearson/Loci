@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct FirstLocusView: View {
-    @Environment(\.modelContext) private var modelContext
-
     let recordViewModel: RecordViewModel
     let onComplete: () -> Void
     let onSkip: () -> Void
@@ -78,9 +76,6 @@ struct FirstLocusView: View {
             }
             .padding(.bottom, Theme.Spacing.xl)
         }
-        .onAppear {
-            recordViewModel.modelContext = modelContext
-        }
     }
 
     // MARK: - Success State
@@ -137,6 +132,7 @@ struct FirstLocusView: View {
             isShared: false
         )
 
+        guard recordViewModel.didSaveLocus else { return }
         withAnimation {
             didSave = true
         }

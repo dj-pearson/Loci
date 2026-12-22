@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 
+@MainActor
 @Observable
 final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
     // MARK: - Properties
@@ -10,9 +11,9 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
     private(set) var duration: TimeInterval = 0
     private(set) var progress: Double = 0
 
-    private var audioPlayer: AVAudioPlayer?
-    private var progressTimer: Timer?
-    private var decryptedTempURL: URL?
+    @ObservationIgnored private var audioPlayer: AVAudioPlayer?
+    @ObservationIgnored private var progressTimer: Timer?
+    @ObservationIgnored private var decryptedTempURL: URL?
 
     // MARK: - Playback Controls
 
@@ -81,24 +82,43 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - AVAudioPlayerDelegate
 
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        stopProgressTimer()
-        isPlaying = false
-        currentTime = duration
-        progress = 1.0
+    // AVFoundation does not promise a thread for these, so they only hop. A callback from
+    // a player that has since been replaced is ignored.
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let finished = ObjectIdentifier(player)
+        Task { @MainActor in
+            guard self.isCurrent(finished) else { return }
+            self.stopProgressTimer()
+            self.isPlaying = false
+            self.currentTime = self.duration
+            self.progress = 1.0
+        }
     }
 
-    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
-        stop()
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
+        let failed = ObjectIdentifier(player)
+        Task { @MainActor in
+            guard self.isCurrent(failed) else { return }
+            self.stop()
+        }
+    }
+
+    private func isCurrent(_ player: ObjectIdentifier) -> Bool {
+        audioPlayer.map(ObjectIdentifier.init) == player
     }
 
     // MARK: - Progress Timer
 
     private func startProgressTimer() {
         stopProgressTimer()
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            self?.updateProgress()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateProgress()
+            }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        progressTimer = timer
     }
 
     private func stopProgressTimer() {
@@ -134,7 +154,10 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
     }
 
     deinit {
-        stopProgressTimer()
+        progressTimer?.invalidate()
         audioPlayer?.stop()
+        if let decryptedTempURL {
+            AudioEncryptionService.releaseTempFile(at: decryptedTempURL)
+        }
     }
 }

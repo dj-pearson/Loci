@@ -1,17 +1,26 @@
 import Foundation
 import LocalAuthentication
 
+@MainActor
 @Observable
 final class BiometricLockService {
     // MARK: - State
 
     var isLocked = false
 
-    // MARK: - Settings (UserDefaults-backed)
+    // MARK: - Settings (saved to UserDefaults)
 
+    /// Stored so `@Observable` tracks it; the toggle in Settings depends on that.
     var isBiometricLockEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "loci_biometric_lock_enabled") }
-        set { UserDefaults.standard.set(newValue, forKey: "loci_biometric_lock_enabled") }
+        didSet { defaults.set(isBiometricLockEnabled, forKey: Self.lockEnabledKey) }
+    }
+
+    private static let lockEnabledKey = "loci_biometric_lock_enabled"
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        isBiometricLockEnabled = defaults.bool(forKey: Self.lockEnabledKey)
     }
 
     // MARK: - Grace Period
@@ -60,9 +69,11 @@ final class BiometricLockService {
             if success {
                 lastAuthenticatedDate = Date()
                 isLocked = false
+                SecurityAuditLogger.shared.log(event: .biometricUnlock)
             }
             return success
         } catch {
+            SecurityAuditLogger.shared.log(event: .biometricFailure)
             throw BiometricError.authenticationFailed(error)
         }
     }

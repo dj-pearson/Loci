@@ -2,8 +2,20 @@ import AVFoundation
 import Foundation
 import UIKit
 
+/// What `RecordViewModel` needs from the recorder. A protocol so recording can be tested
+/// without a microphone.
+@MainActor
+protocol AudioRecording: AnyObject {
+    var currentAmplitude: Float { get }
+    func requestMicrophonePermission() async -> Bool
+    func startRecording() throws -> URL
+    func stopRecording()
+    func deleteRecording(at url: URL)
+}
+
+@MainActor
 @Observable
-final class AudioService {
+final class AudioService: AudioRecording {
     // MARK: - Properties
 
     private(set) var isRecording = false
@@ -14,7 +26,7 @@ final class AudioService {
 
     private var audioRecorder: AVAudioRecorder?
     private let audioSession = AVAudioSession.sharedInstance()
-    private var amplitudeTimer: Timer?
+    @ObservationIgnored private var amplitudeTimer: Timer?
 
     // MARK: - Permission Status
 
@@ -41,6 +53,10 @@ final class AudioService {
 
     init() {
         permissionStatus = PermissionStatus(from: audioSession.recordPermission)
+    }
+
+    deinit {
+        amplitudeTimer?.invalidate()
     }
 
     // MARK: - Audio Session Configuration
@@ -156,9 +172,15 @@ final class AudioService {
     // MARK: - Amplitude Metering
 
     private func startAmplitudeTimer() {
-        amplitudeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            self?.updateAmplitude()
+        stopAmplitudeTimer()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateAmplitude()
+            }
         }
+        // `.common` keeps the level moving while the user scrolls the transcription.
+        RunLoop.main.add(timer, forMode: .common)
+        amplitudeTimer = timer
     }
 
     private func stopAmplitudeTimer() {

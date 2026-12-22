@@ -5,8 +5,17 @@ extension Notification.Name {
     static let locationDidUpdate = Notification.Name("LocationDidUpdate")
 }
 
+/// What `RecordViewModel` needs to know about where the phone is.
+@MainActor
+protocol LocationProviding: AnyObject {
+    var currentLocation: CLLocation? { get }
+    var isAuthorized: Bool { get }
+}
+
+/// Created on the main thread, which is the thread CoreLocation then calls back on.
+@MainActor
 @Observable
-final class LocationService: NSObject, CLLocationManagerDelegate {
+final class LocationService: NSObject, CLLocationManagerDelegate, LocationProviding {
     // MARK: - Properties
 
     private(set) var currentLocation: CLLocation?
@@ -86,11 +95,31 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     // MARK: - CLLocationManagerDelegate
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        authorizationStatus = manager.authorizationStatus
-        locationError = nil
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        MainActor.assumeIsolated {
+            authorizationDidChange(to: status)
+        }
+    }
 
-        switch manager.authorizationStatus {
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        MainActor.assumeIsolated {
+            locationDidChange(to: location)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard let clError = error as? CLError else { return }
+        MainActor.assumeIsolated {
+            locationDidFail(with: clError)
+        }
+    }
+
+    private func authorizationDidChange(to status: CLAuthorizationStatus) {
+        authorizationStatus = status
+
+        switch status {
         case .denied:
             locationError = .denied
             stopMonitoringSignificantLocationChanges()
@@ -101,14 +130,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             locationError = nil
             startMonitoringSignificantLocationChanges()
         case .notDetermined:
-            break
+            locationError = nil
         @unknown default:
-            break
+            locationError = nil
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
+    private func locationDidChange(to location: CLLocation) {
         currentLocation = location
 
         // Persist latest location to App Group for widget access
@@ -123,16 +151,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         )
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if let clError = error as? CLError {
-            switch clError.code {
-            case .denied:
-                locationError = .denied
-            case .locationUnknown:
-                locationError = .locationUnavailable
-            default:
-                locationError = .unknown(clError.localizedDescription)
-            }
+    private func locationDidFail(with error: CLError) {
+        switch error.code {
+        case .denied:
+            locationError = .denied
+        case .locationUnknown:
+            locationError = .locationUnavailable
+        default:
+            locationError = .unknown(error.localizedDescription)
         }
     }
 

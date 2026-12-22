@@ -2,6 +2,9 @@ import Foundation
 import SwiftData
 import UserNotifications
 
+/// The delegate methods below stay on the main actor. UIKit requires their completion on
+/// the main thread, and a nonisolated async version would finish on a background one.
+@MainActor
 @Observable
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - Properties
@@ -97,7 +100,6 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     /// Notifications suppressed during quiet hours, keyed by locus ID.
     private var queuedNotifications: [UUID: Locus] = [:]
-    private var quietHoursEndTimer: Timer?
 
     /// Delivers any queued notifications that were suppressed during quiet hours.
     /// Called when quiet hours end or when the app returns to foreground outside quiet hours.

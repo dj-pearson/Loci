@@ -19,6 +19,21 @@ final class Locus {
     var isArchived: Bool
     var syncStatusRawValue: String
 
+    // Added in LociateSchemaV2. Each one needs a default (or to be optional) so an
+    // existing store can migrate.
+
+    /// `public.users.id` of the author, as the server reports it. Nil until the note has
+    /// synced once, which for a note made on this device means "mine".
+    var ownerUserId: UUID?
+    /// Set when a synced note is deleted: the row stays until the server has been told.
+    var deletedAt: Date?
+    /// The server's `updated_at` for the version last exchanged. Nil if never synced.
+    var serverUpdatedAt: Date?
+    /// Storage object path, `<owner user id>/<locus id>.m4a`. Nil until uploaded.
+    var remoteAudioPath: String?
+    /// True while there are local changes the server has not accepted.
+    var needsSync: Bool = true
+
     var category: LocusCategory {
         get { LocusCategory(rawValue: categoryRawValue) ?? .general }
         set { categoryRawValue = newValue.rawValue }
@@ -63,6 +78,30 @@ final class Locus {
         self.updatedAt = updatedAt
         self.isArchived = isArchived
         self.syncStatusRawValue = syncStatus.rawValue
+        self.needsSync = syncStatus != .synced
+    }
+
+    /// Whether the server has ever seen this note. If not, deleting it is purely local.
+    var hasReachedServer: Bool {
+        serverUpdatedAt != nil || remoteAudioPath != nil || syncStatus != .pending
+    }
+
+    /// Records a local change. Every edit goes through `LocusRepository`, which calls this.
+    func markChangedLocally(at date: Date = Date()) {
+        updatedAt = date
+        needsSync = true
+        if syncStatus == .synced {
+            syncStatus = .modified
+        }
+    }
+
+    /// Records that the server now has this version.
+    func markSynced(serverUpdatedAt: Date?) {
+        needsSync = false
+        syncStatus = .synced
+        if let serverUpdatedAt {
+            self.serverUpdatedAt = serverUpdatedAt
+        }
     }
 }
 

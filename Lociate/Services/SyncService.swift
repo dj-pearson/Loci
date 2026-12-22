@@ -1,249 +1,278 @@
 import Foundation
+import os.log
 import Supabase
 import SwiftData
 
+/// Pushes and pulls note rows. All store access goes through `SyncStore`; this class only
+/// ever holds copies.
+@MainActor
 @Observable
 final class SyncService {
     // MARK: - Published State
 
     private(set) var isSyncing = false
-    private(set) var lastSyncDate: Date?
     private(set) var pendingCount = 0
 
+    private let store: SyncStoreProvider
     private let supabase = SupabaseClientProvider.shared
+    private let logger = Logger(subsystem: "app.lociate.ios", category: "Sync")
+
+    /// Newest server `updated_at` seen, less an overlap for rows that committed out of
+    /// order. Always a server time, never this device's clock.
+    @ObservationIgnored private var cursor: Date?
+    private static let cursorOverlap: TimeInterval = 60
+
+    init(store: SyncStoreProvider) {
+        self.store = store
+    }
 
     // MARK: - Upload (US-074)
 
-    /// Uploads loci with .pending or .modified sync status to Supabase.
-    func uploadPendingLoci(modelContext: ModelContext) async {
-        guard let userId = await currentUserId() else { return }
+    /// Uploads every note with local changes, including deletions.
+    func uploadPendingLoci() async {
+        guard let userId = await CurrentUserLookup.userId(using: supabase) else { return }
+        let store = await store.store()
 
-        await MainActor.run { isSyncing = true }
-        defer { Task { @MainActor in isSyncing = false } }
+        isSyncing = true
+        defer { isSyncing = false }
 
-        let pendingPredicate = #Predicate<Locus> {
-            $0.syncStatusRawValue == "pending" || $0.syncStatusRawValue == "modified"
-        }
-        let descriptor = FetchDescriptor<Locus>(predicate: pendingPredicate)
+        do {
+            let uploads = try await store.pendingUploads(currentUserId: userId)
+            pendingCount = uploads.count
 
-        guard let loci = try? modelContext.fetch(descriptor) else { return }
-
-        await MainActor.run { pendingCount = loci.count }
-
-        for locus in loci {
-            do {
-                let payload = LocusUploadPayload(
-                    id: locus.id.uuidString,
-                    userId: userId,
-                    householdId: locus.householdId?.uuidString,
-                    location: "SRID=4326;POINT(\(locus.longitude) \(locus.latitude))",
-                    locationName: locus.locationName,
-                    audioURL: locus.audioFileURL,
-                    transcription: locus.transcription,
-                    category: locus.categoryRawValue,
-                    isShared: locus.isShared,
-                    createdByName: locus.createdByName,
-                    isArchived: locus.isArchived,
-                    createdAt: locus.createdAt.ISO8601Format(),
-                    updatedAt: locus.updatedAt.ISO8601Format()
-                )
-
-                try await RetryHelper.withRetry(shouldRetry: RetryHelper.isTransientError) {
-                    try await supabase
-                        .from("loci")
-                        .upsert(payload, onConflict: "id")
-                        .execute()
-                }
-
-                await MainActor.run {
-                    locus.syncStatus = .synced
+            for upload in uploads {
+                try Task.checkCancellation()
+                do {
+                    let saved = try await push(LocusUploadPayload(upload, userId: userId))
+                    let stillExists = try await store.didUpload(
+                        upload,
+                        ownerUserId: userId,
+                        serverUpdatedAt: ServerTimestamp.date(from: saved.updatedAt)
+                    )
+                    if !stillExists {
+                        // Deleted here while the request was in flight, before this
+                        // device knew the server had it. Take it back.
+                        _ = try await push(LocusUploadPayload(upload, userId: userId, deletedAt: Date()))
+                    }
                     pendingCount = max(0, pendingCount - 1)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Still marked as needing sync, so the next pass retries it.
+                    logger.error("Upload failed: \(error.localizedDescription, privacy: .public)")
                 }
-            } catch is CancellationError {
-                return
-            } catch {
-                // Leave as pending for retry on next sync cycle
-                continue
             }
+        } catch {
+            logger.error("Upload pass stopped: \(error.localizedDescription, privacy: .public)")
         }
+    }
 
-        try? modelContext.save()
+    private func push(_ payload: LocusUploadPayload) async throws -> LocusRemotePayload {
+        let supabase = supabase
+        return try await RetryHelper.withRetry(shouldRetry: RetryHelper.isTransientError) {
+            try await supabase
+                .from("loci")
+                .upsert(payload, onConflict: "id")
+                .select()
+                .single()
+                .execute()
+                .value
+        }
     }
 
     // MARK: - Download & Merge (US-075)
 
-    /// Downloads remote loci updated after lastSyncDate, merging with local data.
-    func downloadRemoteLoci(modelContext: ModelContext) async {
-        guard let userId = await currentUserId() else { return }
+    /// Downloads notes changed since the last pass and merges them.
+    func downloadRemoteLoci() async {
+        guard await CurrentUserLookup.userId(using: supabase) != nil else { return }
+        let store = await store.store()
 
-        await MainActor.run { isSyncing = true }
-        defer { Task { @MainActor in isSyncing = false } }
+        isSyncing = true
+        defer { isSyncing = false }
 
         do {
-            var query = supabase
-                .from("loci")
-                .select()
-
-            if let lastSync = lastSyncDate {
-                query = query.gte("updated_at", value: lastSync.ISO8601Format())
+            var query = supabase.from("loci").select()
+            if let cursor {
+                query = query.gte("updated_at", value: ServerTimestamp.string(from: cursor))
             }
-
-            let response: [LocusRemotePayload] = try await RetryHelper.withRetry(
+            let request = query
+            let rows: [LocusRemotePayload] = try await RetryHelper.withRetry(
                 shouldRetry: RetryHelper.isTransientError
             ) {
-                try await query.execute().value
+                try await request.execute().value
             }
 
-            for remote in response {
-                await mergeLocus(remote: remote, modelContext: modelContext)
+            let remoteLoci = rows.compactMap(\.remoteLocus)
+            if remoteLoci.count < rows.count {
+                logger.error("Skipped \(rows.count - remoteLoci.count) notes that could not be read")
             }
 
-            try? modelContext.save()
+            let orphanedAudio = try await store.merge(remoteLoci)
+            for fileName in orphanedAudio {
+                if let url = LocusRepository.audioURL(for: fileName) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
 
-            await MainActor.run {
-                lastSyncDate = Date()
+            if let newest = remoteLoci.map(\.updatedAt).max() {
+                cursor = newest.addingTimeInterval(-Self.cursorOverlap)
             }
 
             // Trigger geofence refresh after download
             NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-        } catch is CancellationError {
-            return
         } catch {
-            // Network failure — will retry on next sync cycle
+            // Will retry on next sync cycle
+            logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
         }
     }
+}
 
-    // MARK: - Merge Logic
+// MARK: - Store Access
 
-    private func mergeLocus(remote: LocusRemotePayload, modelContext: ModelContext) async {
-        guard let remoteId = UUID(uuidString: remote.id) else { return }
+/// Creates the one `SyncStore` the sync services share.
+@MainActor
+final class SyncStoreProvider {
+    private let task: Task<SyncStore, Never>
 
-        let idString = remoteId.uuidString
-        let descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate { $0.id.uuidString == idString }
-        )
-
-        if let existing = try? modelContext.fetch(descriptor).first {
-            // Last-write-wins: update only if remote is newer
-            let remoteDate = ISO8601DateFormatter().date(from: remote.updatedAt) ?? Date.distantPast
-            if remoteDate > existing.updatedAt {
-                existing.locationName = remote.locationName
-                existing.transcription = remote.transcription
-                existing.categoryRawValue = remote.category
-                existing.isShared = remote.isShared
-                existing.createdByName = remote.createdByName
-                existing.isArchived = remote.isArchived
-                existing.updatedAt = remoteDate
-                existing.syncStatus = .synced
-            }
-        } else {
-            // New remote locus — create locally
-            let coords = parsePoint(remote.location)
-            let locus = Locus(
-                id: remoteId,
-                latitude: coords.latitude,
-                longitude: coords.longitude,
-                locationName: remote.locationName,
-                audioFileURL: remote.audioURL ?? "",
-                transcription: remote.transcription,
-                category: LocusCategory(rawValue: remote.category) ?? .general,
-                isShared: remote.isShared,
-                createdByName: remote.createdByName,
-                householdId: remote.householdId.flatMap(UUID.init(uuidString:)),
-                createdAt: ISO8601DateFormatter().date(from: remote.createdAt) ?? Date(),
-                updatedAt: ISO8601DateFormatter().date(from: remote.updatedAt) ?? Date(),
-                isArchived: remote.isArchived,
-                syncStatus: .synced
-            )
-            modelContext.insert(locus)
-        }
+    init(container: ModelContainer) {
+        // A model actor takes on the queue it is created on, so it must not be the main one.
+        task = Task.detached { SyncStore(modelContainer: container) }
     }
 
-    // MARK: - Helpers
-
-    private func currentUserId() async -> String? {
-        guard let session = try? await supabase.auth.session else { return nil }
-        // Look up internal user ID
-        let authId = session.user.id.uuidString
-        struct UserRow: Decodable { let id: String }
-        let result: [UserRow]? = try? await supabase
-            .from("users")
-            .select("id")
-            .eq("auth_id", value: authId)
-            .execute()
-            .value
-        return result?.first?.id
-    }
-
-    /// Parses PostGIS geography text representation to lat/lon.
-    private func parsePoint(_ geography: String) -> (latitude: Double, longitude: Double) {
-        // Format: POINT(lon lat) or SRID=4326;POINT(lon lat)
-        let pointRegex = /POINT\((-?[\d.]+)\s+(-?[\d.]+)\)/
-        if let match = geography.firstMatch(of: pointRegex),
-           let lon = Double(match.1),
-           let lat = Double(match.2) {
-            return (lat, lon)
-        }
-        return (0, 0)
+    func store() async -> SyncStore {
+        await task.value
     }
 }
 
 // MARK: - Upload Payload
 
-/// Column names for both payloads below. The `loci` table is snake_case; Swift is
-/// camelCase. Sharing one enum keeps the two directions from drifting apart — a
-/// mismatch between the upload and download spelling of a column is silent, because
-/// PostgREST simply ignores a key it does not recognise.
-enum LocusColumnKeys: String, CodingKey {
-    case id
-    case userId = "user_id"
-    case householdId = "household_id"
-    case location
-    case locationName = "location_name"
-    case audioURL = "audio_url"
-    case transcription
-    case category
-    case isShared = "is_shared"
-    case createdByName = "created_by_name"
-    case isArchived = "is_archived"
-    case createdAt = "created_at"
-    case updatedAt = "updated_at"
-}
-
-private struct LocusUploadPayload: Encodable {
+struct LocusUploadPayload: Encodable, Sendable {
     let id: String
     let userId: String
     let householdId: String?
     let location: String
     let locationName: String?
-    let audioURL: String
-    let transcription: String
-    let category: String
-    let isShared: Bool
-    let createdByName: String?
-    let isArchived: Bool
-    let createdAt: String
-    let updatedAt: String
-
-    typealias CodingKeys = LocusColumnKeys
-}
-
-// MARK: - Remote Payload
-
-struct LocusRemotePayload: Decodable {
-    let id: String
-    let userId: String
-    let householdId: String?
-    let location: String
-    let locationName: String?
+    /// The storage object path. Never a path on this device.
     let audioURL: String?
     let transcription: String
     let category: String
     let isShared: Bool
+    let isArchived: Bool
+    let createdAt: String
+    let clientUpdatedAt: String
+    let deletedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case householdId = "household_id"
+        case location
+        case locationName = "location_name"
+        case audioURL = "audio_url"
+        case transcription
+        case category
+        case isShared = "is_shared"
+        case isArchived = "is_archived"
+        case createdAt = "created_at"
+        case clientUpdatedAt = "client_updated_at"
+        case deletedAt = "deleted_at"
+    }
+
+    init(_ upload: LocusUpload, userId: UUID, deletedAt: Date? = nil) {
+        id = upload.id.uuidString.lowercased()
+        self.userId = userId.uuidString.lowercased()
+        householdId = upload.householdId?.uuidString.lowercased()
+        location = "SRID=4326;POINT(\(upload.longitude) \(upload.latitude))"
+        locationName = upload.locationName
+        audioURL = upload.remoteAudioPath
+        transcription = upload.transcription
+        category = upload.category.lowercased()
+        isShared = upload.isShared
+        isArchived = upload.isArchived
+        createdAt = ServerTimestamp.string(from: upload.createdAt)
+        clientUpdatedAt = ServerTimestamp.string(from: deletedAt ?? upload.updatedAt)
+        self.deletedAt = (deletedAt ?? upload.deletedAt).map(ServerTimestamp.string(from:))
+    }
+
+    /// Nil is sent as null. Left out, PostgREST would keep the old value, so un-sharing
+    /// or clearing a name would never reach the server.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(userId, forKey: .userId)
+        try container.encode(householdId, forKey: .householdId)
+        try container.encode(location, forKey: .location)
+        try container.encode(locationName, forKey: .locationName)
+        try container.encode(audioURL, forKey: .audioURL)
+        try container.encode(transcription, forKey: .transcription)
+        try container.encode(category, forKey: .category)
+        try container.encode(isShared, forKey: .isShared)
+        try container.encode(isArchived, forKey: .isArchived)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(clientUpdatedAt, forKey: .clientUpdatedAt)
+        try container.encode(deletedAt, forKey: .deletedAt)
+    }
+}
+
+// MARK: - Remote Payload
+
+struct LocusRemotePayload: Decodable, Sendable {
+    let id: UUID
+    let userId: UUID
+    let householdId: UUID?
+    let latitude: Double?
+    let longitude: Double?
+    let locationName: String?
+    let audioURL: String?
+    let transcription: String?
+    let category: String
+    let isShared: Bool
     let createdByName: String?
     let isArchived: Bool
     let createdAt: String
     let updatedAt: String
+    let deletedAt: String?
 
-    typealias CodingKeys = LocusColumnKeys
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case householdId = "household_id"
+        case latitude
+        case longitude
+        case locationName = "location_name"
+        case audioURL = "audio_url"
+        case transcription
+        case category
+        case isShared = "is_shared"
+        case createdByName = "created_by_name"
+        case isArchived = "is_archived"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
+
+    /// Nil when the row has no usable position or dates. Such a row is skipped, because
+    /// guessing would pin the note at 0,0 or let it win every conflict.
+    var remoteLocus: RemoteLocus? {
+        guard let latitude, let longitude,
+              let created = ServerTimestamp.date(from: createdAt),
+              let updated = ServerTimestamp.date(from: updatedAt) else { return nil }
+        return RemoteLocus(
+            id: id,
+            ownerUserId: userId,
+            householdId: householdId,
+            latitude: latitude,
+            longitude: longitude,
+            locationName: locationName,
+            remoteAudioPath: audioURL,
+            transcription: transcription ?? "",
+            category: category,
+            isShared: isShared,
+            createdByName: createdByName,
+            isArchived: isArchived,
+            createdAt: created,
+            updatedAt: updated,
+            deletedAt: deletedAt.map { ServerTimestamp.date(from: $0) ?? updated }
+        )
+    }
 }

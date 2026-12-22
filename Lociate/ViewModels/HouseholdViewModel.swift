@@ -2,6 +2,7 @@ import Foundation
 import Supabase
 import SwiftData
 
+@MainActor
 @Observable
 final class HouseholdViewModel {
     // MARK: - Published State
@@ -33,8 +34,8 @@ final class HouseholdViewModel {
             throw HouseholdError.notAuthenticated
         }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+        isLoading = true
+        defer { isLoading = false }
 
         do {
             let sanitizedName = InputSanitizer.sanitizeHouseholdName(name)
@@ -84,17 +85,18 @@ final class HouseholdViewModel {
                 role: .owner
             )
 
-            await persistNewMembership(
+            persistNewMembership(
                 household: household,
                 member: member,
                 replacingMembers: true,
                 in: modelContext
             )
+            AnalyticsService.shared.trackHouseholdCreated()
         } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
+            errorMessage = error.localizedDescription
             throw error
         } catch {
-            await setError(String(localized: "Failed to create household. Please try again."))
+            errorMessage = String(localized: "Failed to create household. Please try again.")
             throw HouseholdError.createFailed
         }
     }
@@ -107,15 +109,13 @@ final class HouseholdViewModel {
         member: HouseholdMember,
         replacingMembers: Bool,
         in modelContext: ModelContext
-    ) async {
-        await MainActor.run {
-            modelContext.insert(household)
-            modelContext.insert(member)
-            try? modelContext.save()
-            self.currentHousehold = household
-            self.members = replacingMembers ? [member] : self.members + [member]
-            self.errorMessage = nil
-        }
+    ) {
+        modelContext.insert(household)
+        modelContext.insert(member)
+        try? modelContext.save()
+        self.currentHousehold = household
+        self.members = replacingMembers ? [member] : self.members + [member]
+        self.errorMessage = nil
     }
 
     // MARK: - Join Household
@@ -131,8 +131,8 @@ final class HouseholdViewModel {
             throw HouseholdError.notAuthenticated
         }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+        isLoading = true
+        defer { isLoading = false }
 
         do {
             // Validate the code first
@@ -173,31 +173,32 @@ final class HouseholdViewModel {
                 role: MemberRole(rawValue: acceptResult.role) ?? .member
             )
 
-            await persistNewMembership(
+            persistNewMembership(
                 household: household,
                 member: member,
                 replacingMembers: false,
                 in: modelContext
             )
+            AnalyticsService.shared.trackHouseholdJoined()
 
             // Refresh to get full member list
             await refreshMembers(modelContext: modelContext)
         } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
+            errorMessage = error.localizedDescription
             throw error
         } catch {
             let message = error.localizedDescription.lowercased()
             if message.contains("expired") {
-                await setError(String(localized: "This invite code has expired."))
+                errorMessage = String(localized: "This invite code has expired.")
                 throw HouseholdError.codeExpired
             } else if message.contains("full") {
-                await setError(String(localized: "This household is full (maximum 6 members)."))
+                errorMessage = String(localized: "This household is full (maximum 6 members).")
                 throw HouseholdError.householdFull
             } else if message.contains("already") {
-                await setError(String(localized: "You are already a member of this household."))
+                errorMessage = String(localized: "You are already a member of this household.")
                 throw HouseholdError.alreadyMember
             }
-            await setError(String(localized: "Failed to join household. Please check the code and try again."))
+            errorMessage = String(localized: "Failed to join household. Please check the code and try again.")
             throw HouseholdError.joinFailed
         }
     }
@@ -215,13 +216,15 @@ final class HouseholdViewModel {
         }
 
         // Owners must delete, not leave
-        let userUUID = UUID(uuidString: userId)
-        if household.ownerId == userUUID {
+        guard let localUserId = UUID(uuidString: userId) else {
+            throw HouseholdError.notAuthenticated
+        }
+        if household.ownerId == localUserId {
             throw HouseholdError.ownerCannotLeave
         }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+        isLoading = true
+        defer { isLoading = false }
 
         do {
             // Remove from Supabase
@@ -232,28 +235,27 @@ final class HouseholdViewModel {
                 .eq("user_id", value: userId)
                 .execute()
 
-            // Remove local data
-            let householdIdString = household.id.uuidString
+            // Remove local data. Predicates compare UUIDs: SwiftData cannot translate the
+            // computed `uuidString`.
+            let householdId = household.id
             let memberDescriptor = FetchDescriptor<HouseholdMember>(
-                predicate: #Predicate { $0.householdId.uuidString == householdIdString && $0.userId.uuidString == userId }
+                predicate: #Predicate { $0.householdId == householdId && $0.userId == localUserId }
             )
 
-            await MainActor.run {
-                if let localMember = try? modelContext.fetch(memberDescriptor).first {
-                    modelContext.delete(localMember)
-                }
-                modelContext.delete(household)
-                try? modelContext.save()
-                self.currentHousehold = nil
-                self.members = []
-                self.inviteCode = nil
-                self.errorMessage = nil
+            if let localMember = try? modelContext.fetch(memberDescriptor).first {
+                modelContext.delete(localMember)
             }
+            modelContext.delete(household)
+            try? modelContext.save()
+            self.currentHousehold = nil
+            self.members = []
+            self.inviteCode = nil
+            self.errorMessage = nil
         } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
+            errorMessage = error.localizedDescription
             throw error
         } catch {
-            await setError(String(localized: "Failed to leave household. Please try again."))
+            errorMessage = String(localized: "Failed to leave household. Please try again.")
             throw HouseholdError.leaveFailed
         }
     }
@@ -274,8 +276,8 @@ final class HouseholdViewModel {
             throw HouseholdError.notOwner
         }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+        isLoading = true
+        defer { isLoading = false }
 
         do {
             // Delete from Supabase (cascade removes members)
@@ -286,29 +288,27 @@ final class HouseholdViewModel {
                 .execute()
 
             // Delete local data
-            let householdIdString = household.id.uuidString
+            let householdId = household.id
             let memberDescriptor = FetchDescriptor<HouseholdMember>(
-                predicate: #Predicate { $0.householdId.uuidString == householdIdString }
+                predicate: #Predicate { $0.householdId == householdId }
             )
 
-            await MainActor.run {
-                if let localMembers = try? modelContext.fetch(memberDescriptor) {
-                    for member in localMembers {
-                        modelContext.delete(member)
-                    }
+            if let localMembers = try? modelContext.fetch(memberDescriptor) {
+                for member in localMembers {
+                    modelContext.delete(member)
                 }
-                modelContext.delete(household)
-                try? modelContext.save()
-                self.currentHousehold = nil
-                self.members = []
-                self.inviteCode = nil
-                self.errorMessage = nil
             }
+            modelContext.delete(household)
+            try? modelContext.save()
+            self.currentHousehold = nil
+            self.members = []
+            self.inviteCode = nil
+            self.errorMessage = nil
         } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
+            errorMessage = error.localizedDescription
             throw error
         } catch {
-            await setError(String(localized: "Failed to delete household. Please try again."))
+            errorMessage = String(localized: "Failed to delete household. Please try again.")
             throw HouseholdError.deleteFailed
         }
     }
@@ -341,25 +341,23 @@ final class HouseholdViewModel {
             }
 
             // Update local SwiftData
-            let householdIdString = household.id.uuidString
+            let householdId = household.id
             let existingDescriptor = FetchDescriptor<HouseholdMember>(
-                predicate: #Predicate { $0.householdId.uuidString == householdIdString }
+                predicate: #Predicate { $0.householdId == householdId }
             )
 
-            await MainActor.run {
-                // Remove stale local members
-                if let existing = try? modelContext.fetch(existingDescriptor) {
-                    for member in existing {
-                        modelContext.delete(member)
-                    }
+            // Remove stale local members
+            if let existing = try? modelContext.fetch(existingDescriptor) {
+                for member in existing {
+                    modelContext.delete(member)
                 }
-                // Insert fresh data
-                for member in refreshedMembers {
-                    modelContext.insert(member)
-                }
-                try? modelContext.save()
-                self.members = refreshedMembers
             }
+            // Insert fresh data
+            for member in refreshedMembers {
+                modelContext.insert(member)
+            }
+            try? modelContext.save()
+            self.members = refreshedMembers
         } catch {
             // Network failure — keep existing local data
         }
@@ -371,29 +369,25 @@ final class HouseholdViewModel {
     func loadLocalHousehold(modelContext: ModelContext) async {
         guard let userId = await currentUserId() else { return }
 
-        let userIdString = userId
+        guard let userUUID = UUID(uuidString: userId) else { return }
         let memberDescriptor = FetchDescriptor<HouseholdMember>(
-            predicate: #Predicate { $0.userId.uuidString == userIdString }
+            predicate: #Predicate { $0.userId == userUUID }
         )
+        guard let membership = try? modelContext.fetch(memberDescriptor).first else { return }
 
-        await MainActor.run {
-            guard let membership = try? modelContext.fetch(memberDescriptor).first else { return }
+        let householdId = membership.householdId
+        let householdDescriptor = FetchDescriptor<Household>(
+            predicate: #Predicate { $0.id == householdId }
+        )
+        guard let household = try? modelContext.fetch(householdDescriptor).first else { return }
 
-            let householdIdString = membership.householdId.uuidString
-            let householdDescriptor = FetchDescriptor<Household>(
-                predicate: #Predicate { $0.id.uuidString == householdIdString }
-            )
+        currentHousehold = household
+        inviteCode = household.isInviteExpired ? nil : household.inviteCode
 
-            if let household = try? modelContext.fetch(householdDescriptor).first {
-                self.currentHousehold = household
-                self.inviteCode = household.isInviteExpired ? nil : household.inviteCode
-
-                let allMembersDescriptor = FetchDescriptor<HouseholdMember>(
-                    predicate: #Predicate { $0.householdId.uuidString == householdIdString }
-                )
-                self.members = (try? modelContext.fetch(allMembersDescriptor)) ?? []
-            }
-        }
+        let allMembersDescriptor = FetchDescriptor<HouseholdMember>(
+            predicate: #Predicate { $0.householdId == householdId }
+        )
+        members = (try? modelContext.fetch(allMembersDescriptor)) ?? []
     }
 
     // MARK: - Remove Member
@@ -408,8 +402,8 @@ final class HouseholdViewModel {
             throw HouseholdError.ownerCannotLeave
         }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+        isLoading = true
+        defer { isLoading = false }
 
         do {
             try await supabase
@@ -419,14 +413,12 @@ final class HouseholdViewModel {
                 .eq("household_id", value: household.id.uuidString)
                 .execute()
 
-            await MainActor.run {
-                modelContext.delete(member)
-                try? modelContext.save()
-                self.members.removeAll { $0.id == member.id }
-                self.errorMessage = nil
-            }
+            modelContext.delete(member)
+            try? modelContext.save()
+            self.members.removeAll { $0.id == member.id }
+            self.errorMessage = nil
         } catch {
-            await setError(String(localized: "Failed to remove member. Please try again."))
+            errorMessage = String(localized: "Failed to remove member. Please try again.")
             throw HouseholdError.removeFailed
         }
     }
@@ -439,8 +431,8 @@ final class HouseholdViewModel {
             throw HouseholdError.noHousehold
         }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+        isLoading = true
+        defer { isLoading = false }
 
         do {
             let result: GenerateResponse = try await supabase.functions
@@ -451,15 +443,13 @@ final class HouseholdViewModel {
 
             let expiresAt = ISO8601DateFormatter().date(from: result.expiresAt) ?? Date()
 
-            await MainActor.run {
-                household.inviteCode = result.code
-                household.inviteExpiresAt = expiresAt
-                try? modelContext.save()
-                self.inviteCode = result.code
-                self.errorMessage = nil
-            }
+            household.inviteCode = result.code
+            household.inviteExpiresAt = expiresAt
+            try? modelContext.save()
+            self.inviteCode = result.code
+            self.errorMessage = nil
         } catch {
-            await setError(String(localized: "Failed to generate invite code. Please try again."))
+            errorMessage = String(localized: "Failed to generate invite code. Please try again.")
             throw HouseholdError.generateCodeFailed
         }
     }
@@ -510,33 +500,18 @@ final class HouseholdViewModel {
         // Cache it so `isOwner` — which is synchronous and cannot await a session —
         // has something to compare against.
         if let uuid = id.flatMap(UUID.init(uuidString:)) {
-            await MainActor.run { self.signedInUserId = uuid }
+            signedInUserId = uuid
         }
         return id
     }
 
     private func currentDisplayName(modelContext: ModelContext) async -> String? {
         guard let session = try? await supabase.auth.session else { return nil }
-        let authIdString = session.user.id.uuidString
-        let descriptor = FetchDescriptor<UserProfile>(
-            predicate: #Predicate { $0.authId?.uuidString == authIdString }
-        )
-        return try? await MainActor.run {
-            try modelContext.fetch(descriptor).first?.displayName
-        }
+        let authId: UUID? = session.user.id
+        let descriptor = FetchDescriptor<UserProfile>(predicate: #Predicate { $0.authId == authId })
+        return try? modelContext.fetch(descriptor).first?.displayName
     }
 
-    @MainActor
-    private func setLoading(_ loading: Bool) {
-        isLoading = loading
-    }
-
-    @MainActor
-    private func setError(_ message: String) {
-        errorMessage = message
-    }
-
-    @MainActor
     func clearError() {
         errorMessage = nil
     }

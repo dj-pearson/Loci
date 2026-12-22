@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 
+@MainActor
 @Observable
 final class PaginatedLocusQuery {
     // MARK: - Configuration
@@ -37,13 +38,21 @@ final class PaginatedLocusQuery {
         loadMore(modelContext: modelContext)
     }
 
+    /// Drops notes that are about to be deleted. Call before the delete: reading a deleted
+    /// model afterwards is an error.
+    func remove(ids: Set<UUID>) {
+        let countBefore = loci.count
+        loci.removeAll { ids.contains($0.id) }
+        currentOffset -= countBefore - loci.count
+    }
+
     /// Loads the next page of results and appends to existing loci.
     func loadMore(modelContext: ModelContext) {
         guard hasMore, !isLoading else { return }
         isLoading = true
 
         var descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate<Locus> { !$0.isArchived }
+            predicate: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil }
         )
 
         switch currentSortOrder {

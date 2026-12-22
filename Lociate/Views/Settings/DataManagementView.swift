@@ -5,15 +5,17 @@ import SwiftUI
 struct DataManagementView: View {
     @Environment(\.modelContext) private var modelContext
 
-    @Query(filter: #Predicate<Locus> { !$0.isArchived })
+    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil })
     private var activeLoci: [Locus]
 
-    @Query(filter: #Predicate<Locus> { $0.isArchived })
+    @Query(filter: #Predicate<Locus> { $0.isArchived && $0.deletedAt == nil })
     private var archivedLoci: [Locus]
 
     @Bindable var viewModel: SettingsViewModel
 
     @State private var showClearCacheConfirmation = false
+    @State private var clearCacheMessage: String?
+    @State private var showSaveFailure = false
     @State private var showDeleteArchivedConfirmation = false
 
     var body: some View {
@@ -23,6 +25,8 @@ struct DataManagementView: View {
             exportSection
         }
         .navigationTitle(String(localized: "Data Management"))
+        .clearCacheAlert(message: $clearCacheMessage)
+        .saveFailureAlert(isPresented: $showSaveFailure)
     }
 
     // MARK: - Storage Section
@@ -68,7 +72,7 @@ struct DataManagementView: View {
                 titleVisibility: .visible
             ) {
                 Button(String(localized: "Clear Cache"), role: .destructive) {
-                    viewModel.clearCache(modelContext: modelContext)
+                    clearCacheMessage = viewModel.clearCacheMessage(modelContext: modelContext)
                 }
             } message: {
                 Text(String(localized: "This will remove orphaned audio files that are no longer associated with any locus."))
@@ -142,15 +146,10 @@ struct DataManagementView: View {
     }
 
     private func deleteAllArchived() {
-        let fileManager = FileManager.default
-        let documentsURL = URL.documentsDirectory
-
-        for locus in archivedLoci {
-            let audioURL = documentsURL.appendingPathComponent(locus.audioFileURL)
-            try? fileManager.removeItem(at: audioURL)
-            modelContext.delete(locus)
+        do {
+            try LocusRepository(modelContext: modelContext).delete(archivedLoci)
+        } catch {
+            showSaveFailure = true
         }
-
-        try? modelContext.save()
     }
 }

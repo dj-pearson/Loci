@@ -10,8 +10,9 @@ import UIKit
 /// background mode, `users.apns_token` is a column, and the digest edge function
 /// reads it — but nothing ever called `registerForRemoteNotifications()`, so the
 /// column was always null and every server-side push was skipped.
+@MainActor
 @Observable
-final class PushRegistrationService {
+final class PushRegistrationService: PushTokenSyncing {
     static let shared = PushRegistrationService()
 
     private let logger = Logger(subsystem: "app.lociate.ios", category: "PushRegistration")
@@ -43,7 +44,6 @@ final class PushRegistrationService {
     /// Must only be called once notification authorization has been granted:
     /// registering first produces a token the user has not consented to receive
     /// alerts on, and iOS may not deliver one at all.
-    @MainActor
     func registerIfAuthorized(isAuthorized: Bool) {
         guard isAuthorized else {
             logger.debug("Notification permission not granted — skipping APNs registration")

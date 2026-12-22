@@ -1,9 +1,10 @@
 import Foundation
 import SwiftData
 
+@MainActor
 @Observable
 final class AudioCacheManager {
-    static let defaultMaxCacheSize: Int64 = 500 * 1024 * 1024 // 500MB
+    nonisolated static let defaultMaxCacheSize: Int64 = 500 * 1024 * 1024 // 500MB
 
     var maxCacheSize: Int64
 
@@ -41,13 +42,6 @@ final class AudioCacheManager {
         return totalSize
     }
 
-    // MARK: - Cache Check
-
-    /// Checks if an audio file exists locally.
-    func isFileCached(_ url: String) -> Bool {
-        fileManager.fileExists(atPath: url)
-    }
-
     // MARK: - Cleanup
 
     /// Removes oldest archived loci audio files when cache exceeds the limit.
@@ -56,12 +50,11 @@ final class AudioCacheManager {
         let cacheSize = currentCacheSize()
         guard cacheSize > maxCacheSize else { return }
 
-        // Fetch archived loci that are synced (safe to delete local audio)
-        let archivedValue = true
-        let syncedStatus = SyncStatus.synced.rawValue
+        // Only archived notes whose recording is on the server. A synced row is not
+        // enough: the row and its audio are uploaded separately.
         var descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate {
-                $0.isArchived == archivedValue && $0.syncStatusRawValue == syncedStatus
+                $0.isArchived && $0.remoteAudioPath != nil && $0.deletedAt == nil
             },
             sortBy: [SortDescriptor(\.createdAt, order: .forward)] // oldest first
         )
@@ -75,8 +68,8 @@ final class AudioCacheManager {
         for locus in archivedLoci {
             guard freedBytes < targetReduction else { break }
 
-            let filePath = locus.audioFileURL
-            guard fileManager.fileExists(atPath: filePath) else { continue }
+            guard let filePath = LocusRepository.audioURL(for: locus.audioFileURL)?.path,
+                  fileManager.fileExists(atPath: filePath) else { continue }
 
             if let attrs = try? fileManager.attributesOfItem(atPath: filePath),
                let fileSize = attrs[.size] as? Int64 {

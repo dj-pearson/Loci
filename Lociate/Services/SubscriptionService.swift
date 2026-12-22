@@ -2,6 +2,7 @@ import Foundation
 import RevenueCat
 import WidgetKit
 
+@MainActor
 @Observable
 final class SubscriptionService: NSObject, PurchasesDelegate {
     // MARK: - Published State
@@ -9,6 +10,12 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     private(set) var currentTier: SubscriptionTier = .free
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+
+    /// Who purchases belong to. Remembered until `start()`, because the session is
+    /// usually restored before RevenueCat has been configured.
+    @ObservationIgnored private var account: AuthService.AccountState = .unknown
+    @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var identityTask: Task<Void, Never>?
 
     // MARK: - Initialization
 
@@ -32,8 +39,42 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     /// Must run after `RevenueCatConfiguration.configure()`.
     func start() {
         Purchases.shared.delegate = self
+        isStarted = true
         Task {
             await checkEntitlements()
+        }
+        syncIdentity()
+    }
+
+    // MARK: - Account
+
+    /// Follows the signed-in account. Safe to call before `start()`.
+    func setAccount(_ account: AuthService.AccountState) {
+        self.account = account
+        syncIdentity()
+    }
+
+    /// Brings RevenueCat's user in line with the account. Does nothing when they already
+    /// match, so it is also called on foreground to retry one that failed offline.
+    func syncIdentity() {
+        guard isStarted, account != .unknown else { return }
+        let account = account
+        let previous = identityTask
+        identityTask = Task {
+            // In order: a sign-out followed at once by a sign-in must not end anonymous.
+            await previous?.value
+            do {
+                switch account {
+                case .unknown:
+                    break
+                case .signedIn(let authId):
+                    updateTier(from: try await RevenueCatConfiguration.identify(userId: authId.uuidString.lowercased()))
+                case .signedOut:
+                    updateTier(from: try await RevenueCatConfiguration.resetUser())
+                }
+            } catch {
+                // Retried on the next foreground; the tier keeps its current value.
+            }
         }
     }
 
@@ -68,6 +109,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         }
 
         updateTier(from: result.customerInfo)
+        AnalyticsService.shared.trackSubscriptionPurchased()
         return true
     }
 
@@ -117,8 +159,10 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
 
     // MARK: - PurchasesDelegate
 
-    func purchases(_ purchases: Purchases, receivedUpdated customerInfo: CustomerInfo) {
-        updateTier(from: customerInfo)
+    nonisolated func purchases(_ purchases: Purchases, receivedUpdated customerInfo: CustomerInfo) {
+        Task { @MainActor in
+            self.updateTier(from: customerInfo)
+        }
     }
 
     // MARK: - Private

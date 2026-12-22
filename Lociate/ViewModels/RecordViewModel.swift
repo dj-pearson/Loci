@@ -3,8 +3,8 @@ import CoreLocation
 import Foundation
 import SwiftData
 import UIKit
-import WidgetKit
 
+@MainActor
 @Observable
 final class RecordViewModel {
     // MARK: - State
@@ -34,48 +34,57 @@ final class RecordViewModel {
 
     // MARK: - Dependencies
 
-    private let locationService: LocationService
-    private let audioService: AudioService
-    private let transcriptionService: TranscriptionService
+    private let locationService: any LocationProviding
+    private let audioService: any AudioRecording
+    private let transcriptionService: any LiveTranscribing
     private let geocodingService: ReverseGeocodingService
-    private let geofenceManager: GeofenceManager
     private let subscriptionService: SubscriptionService
+    private let modelContext: ModelContext
+    private let repository: LocusRepository
 
-    // MARK: - SwiftData
-
-    var modelContext: ModelContext?
+    /// True when the recording replaces an existing note's audio, which the free tier's
+    /// note limit does not apply to.
+    private let isReplacement: Bool
 
     // MARK: - Private State
 
-    private var recordingURL: URL?
-    private var durationTimer: Timer?
-    private var audioEngine: AVAudioEngine?
+    @ObservationIgnored private var recordingURL: URL?
+    @ObservationIgnored private var durationTimer: Timer?
+    @ObservationIgnored private var audioEngine: AVAudioEngine?
 
     // MARK: - Initialization
 
+    /// - Parameter subscriptionService: The app's instance. A new one would always report
+    ///   the free tier.
     init(
-        locationService: LocationService,
-        audioService: AudioService,
-        transcriptionService: TranscriptionService,
-        geocodingService: ReverseGeocodingService = ReverseGeocodingService(),
-        geofenceManager: GeofenceManager = .shared,
-        subscriptionService: SubscriptionService = SubscriptionService()
+        modelContext: ModelContext,
+        subscriptionService: SubscriptionService,
+        locationService: any LocationProviding,
+        audioService: (any AudioRecording)? = nil,
+        transcriptionService: (any LiveTranscribing)? = nil,
+        isReplacement: Bool = false
     ) {
-        self.locationService = locationService
-        self.audioService = audioService
-        self.transcriptionService = transcriptionService
-        self.geocodingService = geocodingService
-        self.geofenceManager = geofenceManager
+        self.modelContext = modelContext
+        self.repository = LocusRepository(modelContext: modelContext)
         self.subscriptionService = subscriptionService
+        self.locationService = locationService
+        self.audioService = audioService ?? AudioService()
+        self.transcriptionService = transcriptionService ?? TranscriptionService()
+        self.geocodingService = ReverseGeocodingService()
+        self.isReplacement = isReplacement
+    }
+
+    deinit {
+        durationTimer?.invalidate()
     }
 
     // MARK: - Recording Flow
 
     func startRecording() async {
-        guard !isRecording else { return }
+        guard !isRecording, !isPreparing else { return }
 
         // Check free tier loci limit
-        if let modelContext,
+        if !isReplacement,
            !TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) {
             blockedFeature = .lociLimit
             return
@@ -228,19 +237,13 @@ final class RecordViewModel {
         householdId: UUID? = nil,
         createdByName: String? = nil
     ) async {
-        guard let modelContext else {
-            errorMessage = String(localized: "Unable to save. Please try again.")
-            return
-        }
-
         isSaving = true
 
-        // US-177: Bounded reverse geocode — never block the save by more than 2s.
-        let locationName = await Self.geocodeWithTimeout(
-            coordinate: coordinate,
-            geocodingService: geocodingService,
-            timeout: .seconds(2)
-        )
+        // US-177: Bounded reverse geocode, so a slow network never blocks the save by
+        // more than 2s. The lookup itself keeps running and fills the name in later.
+        let geocoder = geocodingService
+        let lookup = Task { try? await geocoder.reverseGeocode(coordinate) }
+        let locationName = await Self.value(of: lookup, within: .seconds(2))
 
         // US-177: Keyword categorization runs off the main actor.
         let finalCategory: LocusCategory
@@ -265,34 +268,24 @@ final class RecordViewModel {
             householdId: isShared ? householdId : nil
         )
 
-        modelContext.insert(locus)
-
         do {
-            try modelContext.save()
+            try repository.create(locus)
         } catch {
             isSaving = false
             errorMessage = String(localized: "Failed to save voice note. Please try again.")
             return
         }
 
-        // US-177: If geocoding timed out, patch the location name in the background
-        // so the UI feels instant but the final locus still gets a readable label.
+        // US-177: The note is saved without a place name; add it when the lookup ends.
         if locationName == nil {
             let locusID = locus.id
-            let geocoder = geocodingService
-            Task.detached(priority: .utility) { [weak self] in
-                guard let late = try? await geocoder.reverseGeocode(coordinate),
-                      let self else { return }
-                await self.applyLateLocationName(late, to: locusID)
+            let repository = repository
+            Task {
+                guard let lateName = await lookup.value else { return }
+                // Failing leaves the note without a name, which the UI already handles.
+                try? repository.setLocationName(lateName, forLocusWithID: locusID)
             }
         }
-
-        // Notify the geofence system about the new locus
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-
-        // US-178: Nudge the widget so its hourly refresh cadence never leaves the
-        // "Nearby Loci" list visibly stale after a fresh recording.
-        WidgetCenter.shared.reloadAllTimelines()
 
         // Success haptic
         let generator = UINotificationFeedbackGenerator()
@@ -305,53 +298,45 @@ final class RecordViewModel {
         didSaveLocus = true
     }
 
-    /// Patches the locationName of a previously-saved Locus if the deferred geocode
-    /// completes after the save. Runs on the main actor so SwiftData mutations are
-    /// serialized.
-    @MainActor
-    private func applyLateLocationName(_ name: String, to locusID: UUID) {
-        guard let modelContext else { return }
-        let descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate<Locus> { $0.id == locusID }
-        )
-        guard let match = try? modelContext.fetch(descriptor).first else { return }
-        match.locationName = name
-        match.updatedAt = Date()
-        try? modelContext.save()
-    }
-
-    /// US-177: Races the reverse-geocode call against a deadline. Returns `nil` if
-    /// the deadline elapses — the caller saves immediately and patches the name later.
-    private static func geocodeWithTimeout(
-        coordinate: CLLocationCoordinate2D,
-        geocodingService: ReverseGeocodingService,
-        timeout: Duration
-    ) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask {
-                try? await geocodingService.reverseGeocode(coordinate)
-            }
-            group.addTask {
-                try? await Task.sleep(for: timeout)
-                return nil
-            }
-            defer { group.cancelAll() }
-            if let first = await group.next() { return first }
-            return nil
+    /// Waits for `lookup`, but no longer than `timeout`.
+    ///
+    /// Not a task group: a group waits for all its children before returning, and
+    /// CoreLocation's geocoder ignores cancellation, so the deadline would not hold.
+    private static func value(of lookup: Task<String?, Never>, within timeout: Duration) async -> String? {
+        let (results, continuation) = AsyncStream.makeStream(of: String?.self)
+        Task { continuation.yield(await lookup.value) }
+        let deadline = Task {
+            try? await Task.sleep(for: timeout)
+            continuation.yield(nil)
         }
+        defer { deadline.cancel() }
+        for await first in results {
+            return first
+        }
+        return nil
     }
 
     // MARK: - Duration Timer
 
     private func startDurationTimer() {
-        durationTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self, self.isRecording else { return }
-            self.recordingDuration += 1
-
-            // Auto-stop at max duration
-            if self.recordingDuration >= AppConstants.maxRecordingDurationSeconds {
-                self.didReachMaxDuration = true
+        stopDurationTimer()
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.durationTimerFired()
             }
+        }
+        // `.common` keeps the clock running while the user scrolls the transcription.
+        RunLoop.main.add(timer, forMode: .common)
+        durationTimer = timer
+    }
+
+    private func durationTimerFired() {
+        guard isRecording else { return }
+        recordingDuration += 1
+
+        // Auto-stop at max duration
+        if recordingDuration >= AppConstants.maxRecordingDurationSeconds {
+            didReachMaxDuration = true
         }
     }
 

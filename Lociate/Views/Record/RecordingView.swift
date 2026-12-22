@@ -2,7 +2,6 @@ import CoreLocation
 import SwiftUI
 
 struct RecordingView: View {
-    @Environment(\.modelContext) private var modelContext
     @Bindable var viewModel: RecordViewModel
     let geocodingService: ReverseGeocodingService
     var householdName: String?
@@ -99,7 +98,6 @@ struct RecordingView: View {
                     householdName: householdName,
                     onSave: { category, shared in
                         showPostRecordingSheet = false
-                        viewModel.modelContext = modelContext
                         // US-180: Prefer the long-pressed pinned coordinate
                         // over the device's current location when it was set
                         // by the map gesture.
@@ -308,12 +306,15 @@ struct RecordingView: View {
 }
 
 #Preview {
-    RecordingView(
-        viewModel: RecordViewModel(
-            locationService: LocationService(),
-            audioService: AudioService(),
-            transcriptionService: TranscriptionService()
-        ),
-        geocodingService: ReverseGeocodingService()
-    )
+    if let container = try? ModelContainerConfiguration.preview() {
+        RecordingView(
+            viewModel: RecordViewModel(
+                modelContext: container.mainContext,
+                subscriptionService: SubscriptionService(),
+                locationService: LocationService()
+            ),
+            geocodingService: ReverseGeocodingService()
+        )
+        .modelContainer(container)
+    }
 }

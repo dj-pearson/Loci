@@ -6,6 +6,7 @@ import UIKit
 
 /// Detects compromised runtime environments (jailbreak indicators, debugger attachment,
 /// sandbox escape). Informational only — does not crash or block app per App Store guidelines.
+@MainActor
 @Observable
 final class IntegrityCheckService {
     static let shared = IntegrityCheckService()
@@ -48,13 +49,9 @@ final class IntegrityCheckService {
 
         if isCompromised {
             logger.warning("Integrity check failed: \(issues.map(\.rawValue).joined(separator: ", "))")
-            // Log to analytics (non-blocking)
             AnalyticsService.shared.track(
-                .appLaunch,
-                parameters: [
-                    "integrity_compromised": "true",
-                    "issues": issues.map(\.rawValue).joined(separator: "|"),
-                ]
+                .integrityCheckFailed,
+                parameters: ["issues": issues.map(\.rawValue).joined(separator: "|")]
             )
         } else {
             logger.info("Integrity check passed")

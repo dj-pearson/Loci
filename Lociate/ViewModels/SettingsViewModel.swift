@@ -1,30 +1,48 @@
 import Foundation
-import MapKit
 import SwiftData
 
+@MainActor
 @Observable
 final class SettingsViewModel {
-    // MARK: - User Preferences (AppStorage-backed)
+    // MARK: - User Preferences
+
+    // Stored properties that write through to UserDefaults. `@Observable` does not track
+    // a property computed from UserDefaults, so rows that depend on one never refresh.
+    //
+    // Account state is deliberately absent: `AuthService` and `SubscriptionService` own
+    // it, and a second copy here is how Settings came to show "Sign In" to signed-in users.
 
     var notificationsEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "loci_notifications_enabled") }
-        set { UserDefaults.standard.set(newValue, forKey: "loci_notifications_enabled") }
+        didSet { defaults.set(notificationsEnabled, forKey: Keys.notificationsEnabled) }
     }
 
     var quietHoursStart: Date {
-        get {
-            UserDefaults.standard.object(forKey: "loci_quiet_hours_start") as? Date
-                ?? Self.todayAt(hour: 22)
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "loci_quiet_hours_start") }
+        didSet { defaults.set(quietHoursStart, forKey: Keys.quietHoursStart) }
     }
 
     var quietHoursEnd: Date {
-        get {
-            UserDefaults.standard.object(forKey: "loci_quiet_hours_end") as? Date
-                ?? Self.todayAt(hour: 7)
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "loci_quiet_hours_end") }
+        didSet { defaults.set(quietHoursEnd, forKey: Keys.quietHoursEnd) }
+    }
+
+    var lastSyncTimestamp: Date? {
+        didSet { defaults.set(lastSyncTimestamp, forKey: Keys.lastSyncTimestamp) }
+    }
+
+    private enum Keys {
+        static let notificationsEnabled = "loci_notifications_enabled"
+        static let quietHoursStart = "loci_quiet_hours_start"
+        static let quietHoursEnd = "loci_quiet_hours_end"
+        static let lastSyncTimestamp = "loci_last_sync_timestamp"
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        notificationsEnabled = defaults.bool(forKey: Keys.notificationsEnabled)
+        quietHoursStart = defaults.object(forKey: Keys.quietHoursStart) as? Date ?? Self.todayAt(hour: 22)
+        quietHoursEnd = defaults.object(forKey: Keys.quietHoursEnd) as? Date ?? Self.todayAt(hour: 7)
+        lastSyncTimestamp = defaults.object(forKey: Keys.lastSyncTimestamp) as? Date
     }
 
     /// Today's date at `hour`:00 local time.
@@ -38,35 +56,6 @@ final class SettingsViewModel {
         components.hour = hour
         components.minute = 0
         return calendar.date(from: components) ?? calendar.startOfDay(for: Date())
-    }
-
-    var defaultRadius: Double {
-        get {
-            let value = UserDefaults.standard.double(forKey: "loci_default_radius")
-            return value > 0 ? value : AppConstants.geofenceRadius
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "loci_default_radius") }
-    }
-
-    var mapType: MKMapType {
-        get {
-            let raw = UserDefaults.standard.integer(forKey: "loci_map_type")
-            return MKMapType(rawValue: UInt(raw)) ?? .standard
-        }
-        set { UserDefaults.standard.set(Int(newValue.rawValue), forKey: "loci_map_type") }
-    }
-
-    var lastSyncTimestamp: Date? {
-        get { UserDefaults.standard.object(forKey: "loci_last_sync_timestamp") as? Date }
-        set { UserDefaults.standard.set(newValue, forKey: "loci_last_sync_timestamp") }
-    }
-
-    // MARK: - Account State
-
-    var isSignedIn = false
-    var currentUser: UserProfile?
-    var subscriptionTier: SubscriptionTier {
-        currentUser?.subscriptionTier ?? .free
     }
 
     // MARK: - Storage
@@ -111,17 +100,16 @@ final class SettingsViewModel {
 
     /// Deletes audio files for all archived loci.
     func deleteArchivedAudio(modelContext: ModelContext) -> Int {
-        let archivedPredicate = #Predicate<Locus> { $0.isArchived }
+        let archivedPredicate = #Predicate<Locus> { $0.isArchived && $0.deletedAt == nil }
         let descriptor = FetchDescriptor<Locus>(predicate: archivedPredicate)
         guard let archivedLoci = try? modelContext.fetch(descriptor) else { return 0 }
 
-        let documentsURL = URL.documentsDirectory
         var deletedCount = 0
 
         for locus in archivedLoci {
-            let fileURL = documentsURL.appendingPathComponent(locus.audioFileURL)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try? FileManager.default.removeItem(at: fileURL)
+            guard let fileURL = LocusRepository.audioURL(for: locus.audioFileURL),
+                  FileManager.default.fileExists(atPath: fileURL.path) else { continue }
+            if (try? FileManager.default.removeItem(at: fileURL)) != nil {
                 deletedCount += 1
             }
         }
@@ -129,30 +117,25 @@ final class SettingsViewModel {
         return deletedCount
     }
 
-    func clearCache(modelContext: ModelContext) {
-        let documentsURL = URL.documentsDirectory
-        let fileManager = FileManager.default
-
-        // Fetch all known audio file names from SwiftData
-        let descriptor = FetchDescriptor<Locus>()
-        let knownFiles = Set((try? modelContext.fetch(descriptor))?.map(\.audioFileURL) ?? [])
-
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: documentsURL,
-            includingPropertiesForKeys: nil
-        ) else { return }
-
-        for fileURL in contents {
-            guard fileURL.pathExtension == AppConstants.Audio.fileExtension else { continue }
-            let fileName = fileURL.lastPathComponent
-            if !knownFiles.contains(fileName) {
-                try? fileManager.removeItem(at: fileURL)
-            }
+    /// Deletes recordings that no note refers to and that are at least a day old.
+    /// Throws without deleting anything if the notes cannot be read.
+    func clearCache(modelContext: ModelContext) throws -> Int {
+        try StoreFiles.deleteOrphanedRecordings(
+            in: URL.documentsDirectory,
+            fileExtension: AppConstants.Audio.fileExtension
+        ) {
+            let loci = try modelContext.fetch(FetchDescriptor<Locus>())
+            return Set(loci.map { ($0.audioFileURL as NSString).lastPathComponent })
         }
     }
 
-    func signOut() {
-        isSignedIn = false
-        currentUser = nil
+    /// Runs `clearCache` and says what happened, for an alert.
+    func clearCacheMessage(modelContext: ModelContext) -> String {
+        do {
+            let count = try clearCache(modelContext: modelContext)
+            return String(localized: "\(count) audio file(s) deleted.")
+        } catch {
+            return String(localized: "Your notes could not be read, so nothing was deleted.")
+        }
     }
 }

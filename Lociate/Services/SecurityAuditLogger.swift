@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import os.log
 import SwiftData
-import UIKit
 
 // `SecurityAuditEvent` and the `AuditLogEntry` @Model live in
 // Models/AuditLogEntry.swift so the widget extension can build the SwiftData
@@ -10,6 +9,11 @@ import UIKit
 
 // MARK: - Security Audit Logger (US-149)
 
+/// Records sign-ins, sign-outs and unlocks for the user to review in Settings.
+///
+/// Entries stay on the device. They are not analytics events: who signed in, and a
+/// digest of their address, is nobody else's business.
+@MainActor
 @Observable
 final class SecurityAuditLogger {
     static let shared = SecurityAuditLogger()
@@ -17,40 +21,45 @@ final class SecurityAuditLogger {
     private let logger = Logger(subsystem: "app.lociate.ios", category: "SecurityAudit")
     private let maxEntries = 1000
 
+    @ObservationIgnored private var modelContext: ModelContext?
+    /// Events logged before the store was open.
+    @ObservationIgnored private var pending: [AuditLogEntry] = []
+
     // MARK: - Public API
 
-    /// Log a security audit event with the user's email (hashed for privacy).
-    func log(
-        event: SecurityAuditEvent,
-        email: String? = nil,
-        modelContext: ModelContext? = nil
-    ) {
-        let hashedEmail = email.map { hashEmail($0) } ?? "anonymous"
-
-        // 1. Log to local SwiftData store
-        if let context = modelContext {
-            let entry = AuditLogEntry(eventType: event, emailHash: hashedEmail)
-            context.insert(entry)
-
-            // FIFO cleanup: cap at maxEntries
-            cleanupOldEntries(context: context)
-
-            try? context.save()
+    /// Connects the store. Called once at launch.
+    func attach(modelContext: ModelContext) {
+        self.modelContext = modelContext
+        let waiting = pending
+        pending = []
+        for entry in waiting {
+            store(entry, in: modelContext)
         }
+    }
 
-        // 2. Log to TelemetryDeck for server-side analytics
-        AnalyticsService.shared.track(
-            AnalyticsEvent(rawValue: "security_\(event.rawValue)") ?? .appLaunch,
-            parameters: [
-                "event_type": event.rawValue,
-                "email_hash": hashedEmail,
-                "device_info": AuditLogEntry.currentDeviceInfo,
-                "app_version": AuditLogEntry.currentAppVersion,
-            ]
+    /// Log a security audit event with the user's email (hashed for privacy).
+    func log(event: SecurityAuditEvent, email: String? = nil) {
+        let entry = AuditLogEntry(
+            eventType: event,
+            emailHash: email.map { hashEmail($0) } ?? "anonymous"
         )
+        if let modelContext {
+            store(entry, in: modelContext)
+        } else {
+            pending.append(entry)
+        }
+        logger.info("Security event: \(event.rawValue, privacy: .public)")
+    }
 
-        // 3. Local os.log for development
-        logger.info("Security event: \(event.rawValue) | email: \(hashedEmail)")
+    private func store(_ entry: AuditLogEntry, in context: ModelContext) {
+        context.insert(entry)
+        // FIFO cleanup: cap at maxEntries
+        cleanupOldEntries(context: context)
+        do {
+            try context.save()
+        } catch {
+            logger.error("Could not store security event: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     // MARK: - Query

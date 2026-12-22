@@ -9,16 +9,24 @@ enum OnboardingStep: Int, CaseIterable {
     case complete
 }
 
+@MainActor
 @Observable
 final class OnboardingViewModel {
     var currentStep: OnboardingStep = .welcome
 
+    /// Stored, not computed from UserDefaults: `@Observable` only tracks stored
+    /// properties, and ContentView has to notice when this flips.
     var hasCompletedOnboarding: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.onboardingCompletedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.onboardingCompletedKey) }
+        didSet { defaults.set(hasCompletedOnboarding, forKey: Self.onboardingCompletedKey) }
     }
 
     private static let onboardingCompletedKey = "loci_has_completed_onboarding"
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        hasCompletedOnboarding = defaults.bool(forKey: Self.onboardingCompletedKey)
+    }
 
     private var allSteps: [OnboardingStep] {
         OnboardingStep.allCases

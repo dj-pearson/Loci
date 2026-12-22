@@ -1,6 +1,44 @@
 import MapKit
+import SwiftData
 import SwiftUI
 import UIKit
+
+/// Shows the note with `locusId`, for deep links, notifications, and the map and list.
+struct LocusDeepLinkView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query private var matches: [Locus]
+
+    init(locusId: UUID) {
+        _matches = Query(filter: #Predicate<Locus> { $0.id == locusId && $0.deletedAt == nil })
+    }
+
+    var body: some View {
+        if let locus = matches.first {
+            LocusDetailScreen(locus: locus, modelContext: modelContext)
+                .id(locus.id)
+        } else {
+            ContentUnavailableView(
+                String(localized: "Locus Not Found"),
+                systemImage: "mappin.slash",
+                description: Text(String(localized: "This note may have been deleted."))
+            )
+        }
+    }
+}
+
+/// Owns the view model, so a refresh of the query above does not replace it and stop
+/// playback half way.
+private struct LocusDetailScreen: View {
+    @State private var viewModel: LocusDetailViewModel
+
+    init(locus: Locus, modelContext: ModelContext) {
+        _viewModel = State(initialValue: LocusDetailViewModel(locus: locus, modelContext: modelContext))
+    }
+
+    var body: some View {
+        LocusDetailView(viewModel: viewModel)
+    }
+}
 
 struct LocusDetailView: View {
     @Bindable var viewModel: LocusDetailViewModel
@@ -46,6 +84,9 @@ struct LocusDetailView: View {
         }
         .navigationTitle(locus.category.displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            AnalyticsService.shared.trackLocusViewed()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // US-182: Share transcription, location, and audio outside
@@ -70,9 +111,8 @@ struct LocusDetailView: View {
 
                 Button {
                     if locus.isArchived {
-                        viewModel.unarchiveLocus()
-                    } else {
-                        viewModel.archiveLocus()
+                        _ = viewModel.unarchiveLocus()
+                    } else if viewModel.archiveLocus() {
                         dismiss()
                     }
                 } label: {
@@ -106,8 +146,9 @@ struct LocusDetailView: View {
             titleVisibility: .visible
         ) {
             Button(String(localized: "Delete"), role: .destructive) {
-                viewModel.deleteLocus()
-                dismiss()
+                if viewModel.deleteLocus() {
+                    dismiss()
+                }
             }
         } message: {
             Text(String(localized: "This will permanently delete the voice note and its audio recording."))
@@ -115,7 +156,8 @@ struct LocusDetailView: View {
         .alert(
             String(localized: "Error"),
             isPresented: .init(
-                get: { viewModel.errorMessage != nil },
+                // The edit sheet shows its own errors; only one alert can be up.
+                get: { viewModel.errorMessage != nil && !showEditSheet },
                 set: { if !$0 { viewModel.clearError() } }
             )
         ) {

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 
+@MainActor
 @Observable
 final class NavigationRouter {
     // MARK: - Deep-Link State
@@ -14,7 +15,7 @@ final class NavigationRouter {
 
     // MARK: - Notification Observers
 
-    private var notificationObservers: [Any] = []
+    @ObservationIgnored private var notificationObservers: [Any] = []
 
     // MARK: - Initialization
 
@@ -60,9 +61,10 @@ final class NavigationRouter {
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let self,
-                  let locusId = notification.userInfo?["locusId"] as? String else { return }
-            self.handleDeepLink(locusIdString: locusId)
+            guard let locusId = notification.userInfo?["locusId"] as? String else { return }
+            MainActor.assumeIsolated {
+                self?.handleDeepLink(locusIdString: locusId)
+            }
         }
 
         // Add Note action — navigate to locus first, then the view can handle add-note mode
@@ -71,9 +73,10 @@ final class NavigationRouter {
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let self,
-                  let locusId = notification.userInfo?["locusId"] as? String else { return }
-            self.handleDeepLink(locusIdString: locusId)
+            guard let locusId = notification.userInfo?["locusId"] as? String else { return }
+            MainActor.assumeIsolated {
+                self?.handleDeepLink(locusIdString: locusId)
+            }
         }
 
         notificationObservers = [viewObserver, addNoteObserver]

@@ -78,7 +78,7 @@ struct NearbyLociTimelineProvider: TimelineProvider {
             return []
         }
 
-        guard let container = try? Self.createModelContainer() else {
+        guard let container = try? ModelContainerConfiguration.forWidget() else {
             return []
         }
 
@@ -109,7 +109,9 @@ struct NearbyLociTimelineProvider: TimelineProvider {
             return []
         }
 
-        let sorted = nearby.sortedByDistance(from: coordinate)
+        // Deleted notes wait here for sync. Checked outside the predicate, which is
+        // already as long as the compiler handles comfortably.
+        let sorted = nearby.filter { $0.deletedAt == nil }.sortedByDistance(from: coordinate)
         return Array(sorted.prefix(3)).map { locus in
             NearbyLocusData(
                 id: locus.id,
@@ -132,17 +134,6 @@ struct NearbyLociTimelineProvider: TimelineProvider {
         let lon = defaults?.double(forKey: Self.lastLonKey) ?? 0
         guard lat != 0 || lon != 0 else { return nil }
         return CLLocationCoordinate2D(latitude: lat, longitude: lon)
-    }
-
-    private static func createModelContainer() throws -> ModelContainer {
-        let schema = ModelContainerConfiguration.schema
-        let configuration = ModelConfiguration(
-            "Lociate",
-            schema: schema,
-            isStoredInMemoryOnly: false,
-            groupContainer: .identifier(appGroupID)
-        )
-        return try ModelContainer(for: schema, configurations: [configuration])
     }
 
     // MARK: - Sample Data

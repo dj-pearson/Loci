@@ -3,7 +3,13 @@ import SwiftUI
 
 @main
 struct LociateApp: App {
-    let modelContainer: ModelContainer
+    /// Either the notes opened, or the recovery screen is shown.
+    private enum StoreState {
+        case ready(ModelContainer)
+        case failed
+    }
+
+    @State private var store: StoreState
 
     // US-195: required for the APNs device-token callbacks — SwiftUI exposes no
     // equivalent hook, so without this adaptor no push token is ever received.
@@ -26,34 +32,41 @@ struct LociateApp: App {
         // US-177: Only the minimum required to stand up the main actor + first
         // frame belongs here. Anything that can wait is deferred to `.task` on
         // ContentView so launch-to-interactive is not blocked by SDK network I/O.
-        do {
-            modelContainer = try ModelContainerConfiguration.production()
-        } catch {
-            fatalError("Failed to initialize ModelContainer: \(error.localizedDescription)")
-        }
 
+        // US-199: first, so a store that will not open is reported, and so is a crash
+        // in the deferred launch work. Cheap: no network I/O on this path.
+        CrashReportingService.configure()
         BuildSecretsValidator.validate()
 
-        // US-199: earliest safe point, so a crash in the deferred launch work below
-        // is still reported. Cheap — no network I/O on this path.
-        CrashReportingService.configure()
+        _store = State(initialValue: Self.openStore())
+    }
+
+    private static func openStore() -> StoreState {
+        do {
+            return .ready(try ModelContainerConfiguration.production())
+        } catch {
+            CrashReportingService.capture(error, context: ["operation": "open_store"])
+            return .failed
+        }
     }
 
     var body: some Scene {
         WindowGroup {
             ZStack {
-                ContentView()
-                    .environment(navigationRouter)
-                    .environment(notificationService)
-                    .environment(locationService)
-                    .environment(biometricService)
-                    .environment(networkMonitor)
-                    .environment(authService)
-                    .environment(subscriptionService)
-                    .onOpenURL { url in
-                        navigationRouter.handleURL(url)
-                    }
+                switch store {
+                case .ready(let container):
+                    mainView(container: container)
+                case .failed:
+                    StoreRecoveryView(
+                        onRetry: { store = Self.openStore() },
+                        onStartOver: {
+                            try ModelContainerConfiguration.setStoreAside()
+                            store = Self.openStore()
+                        }
+                    )
+                }
 
+                // Over both, because the recovery screen can hand out recordings.
                 if biometricService.isLocked {
                     BiometricLockView(biometricService: biometricService)
                         .transition(.opacity)
@@ -72,29 +85,72 @@ struct LociateApp: App {
             .animation(.easeInOut(duration: 0.15), value: biometricService.isLocked)
             .animation(.easeInOut(duration: 0.15), value: scenePhase)
             .onChange(of: scenePhase) { _, newPhase in
-                switch newPhase {
-                case .active:
-                    biometricService.lockIfNeeded()
-                    Task {
-                        await notificationService.checkAuthorizationStatus()
-                        // US-195: register once permission exists, and flush any
-                        // token that could not be persisted earlier (offline, or
-                        // obtained before the user signed in).
-                        PushRegistrationService.shared
-                            .registerIfAuthorized(isAuthorized: notificationService.isAuthorized)
-                        await PushRegistrationService.shared.syncPendingToken()
-                    }
-                    notificationService.deliverQueuedNotifications()
-                case .background:
-                    biometricService.recordBackgroundTransition()
-                    // US-178: Purge any plaintext decrypted audio left in /tmp.
-                    AudioEncryptionService.cleanupTempFiles()
-                default:
-                    break
-                }
+                scenePhaseDidChange(to: newPhase)
+            }
+            .onChange(of: authService.accountState, initial: true) { _, account in
+                accountDidChange(to: account)
             }
         }
-        .modelContainer(modelContainer)
+    }
+
+    private func mainView(container: ModelContainer) -> some View {
+        ContentView()
+            .environment(navigationRouter)
+            .environment(notificationService)
+            .environment(locationService)
+            .environment(biometricService)
+            .environment(networkMonitor)
+            .environment(authService)
+            .environment(subscriptionService)
+            .onOpenURL { url in
+                navigationRouter.handleURL(url)
+            }
+            .onAppear {
+                // The audit log first: the profile sync can log to it.
+                SecurityAuditLogger.shared.attach(modelContext: container.mainContext)
+                authService.attach(modelContext: container.mainContext)
+            }
+            .modelContainer(container)
+    }
+
+    /// Purchases, analytics and crash reports all follow the signed-in account.
+    private func accountDidChange(to account: AuthService.AccountState) {
+        subscriptionService.setAccount(account)
+        switch account {
+        case .unknown:
+            break
+        case .signedOut:
+            AnalyticsService.shared.clearUser()
+        case .signedIn(let authId):
+            AnalyticsService.shared.setUser(id: authId.uuidString)
+        }
+    }
+
+    private func scenePhaseDidChange(to newPhase: ScenePhase) {
+        switch newPhase {
+        case .active:
+            biometricService.lockIfNeeded()
+            // The phone is unlocked now, so items from older versions can move.
+            KeychainService.migrateBackgroundItemsIfNeeded()
+            subscriptionService.syncIdentity()
+            Task { await authService.handleForeground() }
+            Task {
+                await notificationService.checkAuthorizationStatus()
+                // US-195: register once permission exists, and flush any
+                // token that could not be persisted earlier (offline, or
+                // obtained before the user signed in).
+                PushRegistrationService.shared
+                    .registerIfAuthorized(isAuthorized: notificationService.isAuthorized)
+                await PushRegistrationService.shared.syncPendingToken()
+            }
+            notificationService.deliverQueuedNotifications()
+        case .background:
+            biometricService.recordBackgroundTransition()
+            // US-178: Purge any plaintext decrypted audio left in /tmp.
+            AudioEncryptionService.cleanupTempFiles()
+        default:
+            break
+        }
     }
 }
 
@@ -127,7 +183,7 @@ struct ContentView: View {
     // Needed by the deferred launch task, which calls start() once RevenueCat is
     // configured. LociateApp owns the instance and injects it above.
     @Environment(SubscriptionService.self) private var subscriptionService
-    @Query(filter: #Predicate<Locus> { !$0.isArchived }) private var loci: [Locus]
+    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil }) private var loci: [Locus]
     @Query private var householdMembers: [HouseholdMember]
 
     @State private var selectedTab: AppTab = .map
@@ -264,30 +320,4 @@ enum AppTab: Hashable {
     case map
     case list
     case settings
-}
-
-/// Resolves a locus ID from deep-link/notification into the full LocusDetailView.
-struct LocusDeepLinkView: View {
-    let locusId: UUID
-
-    @Environment(\.modelContext) private var modelContext
-    @Query private var allLoci: [Locus]
-
-    private var locus: Locus? {
-        allLoci.first { $0.id == locusId }
-    }
-
-    var body: some View {
-        if let locus {
-            LocusDetailView(
-                viewModel: LocusDetailViewModel(locus: locus)
-            )
-        } else {
-            ContentUnavailableView(
-                String(localized: "Locus Not Found"),
-                systemImage: "mappin.slash",
-                description: Text(String(localized: "This note may have been deleted."))
-            )
-        }
-    }
 }

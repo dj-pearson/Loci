@@ -7,6 +7,7 @@ extension Notification.Name {
     static let locusDidCreate = Notification.Name("LocusDidCreate")
 }
 
+@MainActor
 @Observable
 final class GeofenceManager {
     // MARK: - Singleton
@@ -20,22 +21,22 @@ final class GeofenceManager {
     private let logger = Logger(subsystem: "app.lociate.ios", category: "Geofence")
 
     private var monitor: CLMonitor?
-    private var initTask: Task<Void, Never>?
-    private var refreshTask: Task<Void, Never>?
-    private var notificationObservers: [Any] = []
+    @ObservationIgnored private var initTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var notificationObservers: [Any] = []
 
     /// The last location used for a geofence refresh, to avoid redundant recalculations.
     private var lastRefreshLocation: CLLocation?
 
     /// Loci supplier closure — set by the app to provide current loci for rotation.
     /// This avoids GeofenceManager needing direct SwiftData access.
-    var lociProvider: (() -> [Locus])?
+    var lociProvider: (@MainActor () -> [Locus])?
 
     /// Called when a geofence entry event is detected for a locus.
     /// Set by the app to trigger notification delivery via NotificationService.
-    var onGeofenceEntry: ((Locus) -> Void)?
+    var onGeofenceEntry: (@MainActor (Locus) -> Void)?
 
-    private var eventTask: Task<Void, Never>?
+    @ObservationIgnored private var eventTask: Task<Void, Never>?
 
     // MARK: - Initialization
 
@@ -117,30 +118,38 @@ final class GeofenceManager {
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let self,
-                  let location = notification.userInfo?["location"] as? CLLocation else { return }
-            self.scheduleRefresh(from: location.coordinate)
+            guard let location = notification.userInfo?["location"] as? CLLocation else { return }
+            MainActor.assumeIsolated {
+                self?.scheduleRefresh(from: location.coordinate)
+            }
         }
         let locusObserver = NotificationCenter.default.addObserver(
             forName: .locusDidCreate,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, let location = self.lastRefreshLocation else { return }
-            self.scheduleRefresh(from: location.coordinate)
+            MainActor.assumeIsolated {
+                self?.refreshFromLastLocation()
+            }
         }
         let foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, let location = self.lastRefreshLocation else { return }
-            self.scheduleRefresh(from: location.coordinate)
+            MainActor.assumeIsolated {
+                self?.refreshFromLastLocation()
+            }
         }
         notificationObservers = [locationObserver, locusObserver, foregroundObserver]
     }
 
     // MARK: - Geofence Rotation
+
+    private func refreshFromLastLocation() {
+        guard let location = lastRefreshLocation else { return }
+        scheduleRefresh(from: location.coordinate)
+    }
 
     /// Schedules an async geofence refresh, cancelling any in-flight refresh.
     private func scheduleRefresh(from coordinate: CLLocationCoordinate2D) {
@@ -159,7 +168,7 @@ final class GeofenceManager {
         lastRefreshLocation = CLLocation(latitude: location.latitude, longitude: location.longitude)
 
         // Filter to non-archived loci only (personal + shared)
-        let activeLoci = loci.filter { !$0.isArchived }
+        let activeLoci = loci.filter { !$0.isArchived && $0.deletedAt == nil }
 
         // Get nearest N loci sorted by Haversine distance
         let nearest = activeLoci.nearest(AppConstants.maxGeofences, to: location)

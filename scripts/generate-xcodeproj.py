@@ -50,6 +50,7 @@ WIDGET_SHARED_SOURCES = [
     "Models/AuditLogEntry.swift",
     "Models/Household.swift",
     "Models/HouseholdMember.swift",
+    "Models/LociateSchema.swift",
     "Models/Locus.swift",
     "Models/LocusCategory.swift",
     "Models/UserProfile.swift",
@@ -57,6 +58,7 @@ WIDGET_SHARED_SOURCES = [
     "Utilities/DesignSystem.swift",
     "Utilities/HaversineDistance.swift",
     "Utilities/ModelContainerConfiguration.swift",
+    "Utilities/StoreFiles.swift",
     "Utilities/Theme.swift",
 ]
 

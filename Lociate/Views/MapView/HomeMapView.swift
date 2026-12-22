@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 struct HomeMapView: View {
-    @Query(filter: #Predicate<Locus> { !$0.isArchived },
+    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil },
            sort: \Locus.createdAt, order: .reverse)
     private var allLoci: [Locus]
 
@@ -14,6 +14,8 @@ struct HomeMapView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
     @Environment(NetworkMonitor.self) private var networkMonitor
+    @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(AuthService.self) private var authService
 
     @Bindable var viewModel: HomeMapViewModel
     let navigationRouter: NavigationRouter
@@ -27,6 +29,7 @@ struct HomeMapView: View {
     @State private var showDeleteConfirmation = false
     @State private var archivedLocus: Locus?
     @State private var showUndoSnackbar = false
+    @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
     @State private var recordViewModel: RecordViewModel?
     @State private var showMapStylePicker = false
@@ -171,13 +174,11 @@ struct HomeMapView: View {
                         locusToEdit = locus
                         selectedLocus = nil
                     },
+                    onToggleSharing: {
+                        toggleSharing(locus)
+                    },
                     onArchive: {
-                        LocusActions.archive(locus, modelContext: modelContext) { _ in
-                            archivedLocus = locus
-                            withAnimation {
-                                showUndoSnackbar = true
-                            }
-                        }
+                        archive(locus)
                         selectedLocus = nil
                     },
                     onDelete: {
@@ -237,43 +238,34 @@ struct HomeMapView: View {
                     geocodingService: ReverseGeocodingService(),
                     householdName: currentHousehold?.name,
                     householdId: currentHousehold?.id,
+                    createdByName: authService.currentUser?.displayName,
                     pinnedCoordinate: pinnedCoordinate,
                     onDismiss: {
                         showRecordingView = false
                     }
                 )
-                .onAppear {
-                    vm.modelContext = modelContext
-                }
             }
         })
         .onChange(of: showRecordingView) { _, show in
             if show {
                 recordViewModel = RecordViewModel(
-                    locationService: locationService,
-                    audioService: AudioService(),
-                    transcriptionService: TranscriptionService()
+                    modelContext: modelContext,
+                    subscriptionService: subscriptionService,
+                    locationService: locationService
                 )
             }
         }
         .sheet(item: $locusToEdit) { locus in
-            let editViewModel = LocusDetailViewModel(locus: locus)
-            EditLocusSheet(viewModel: editViewModel)
-                .onAppear {
-                    editViewModel.modelContext = modelContext
-                }
+            EditLocusScreen(locus: locus, modelContext: modelContext)
         }
         .overlay(alignment: .bottom) {
             if showUndoSnackbar, let locus = archivedLocus {
                 UndoSnackbar(
                     message: String(localized: "Voice note archived"),
                     onUndo: {
-                        locus.isArchived = false
-                        locus.updatedAt = Date()
-                        try? modelContext.save()
-                        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-                        let generator = UINotificationFeedbackGenerator()
-                        generator.notificationOccurred(.success)
+                        if attempt({ try repository.setArchived(false, for: [locus]) }) {
+                            HapticManager.saveSuccess()
+                        }
                         withAnimation {
                             showUndoSnackbar = false
                             archivedLocus = nil
@@ -293,7 +285,9 @@ struct HomeMapView: View {
             presenting: locusToDelete
         ) { locus in
             Button(String(localized: "Delete"), role: .destructive) {
-                LocusActions.delete(locus, modelContext: modelContext)
+                if attempt({ try repository.delete([locus]) }) {
+                    HapticManager.delete()
+                }
                 locusToDelete = nil
             }
             Button(String(localized: "Cancel"), role: .cancel) {
@@ -302,6 +296,42 @@ struct HomeMapView: View {
         } message: { _ in
             Text(String(localized: "This will permanently delete the voice note and its audio recording."))
         }
+        .saveFailureAlert(isPresented: $showSaveFailure)
+    }
+
+    // MARK: - Note Actions
+
+    private var repository: LocusRepository {
+        LocusRepository(modelContext: modelContext)
+    }
+
+    /// Runs a change and shows an alert if it could not be saved.
+    private func attempt(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            showSaveFailure = true
+            return false
+        }
+    }
+
+    private func archive(_ locus: Locus) {
+        guard attempt({ try repository.setArchived(true, for: [locus]) }) else { return }
+        HapticManager.archive()
+        archivedLocus = locus
+        withAnimation {
+            showUndoSnackbar = true
+        }
+    }
+
+    private func toggleSharing(_ locus: Locus) {
+        guard let sharing = LocusRepository.Sharing(
+            isShared: !locus.isShared,
+            household: currentHousehold,
+            author: authService.currentUser
+        ) else { return }
+        _ = attempt { try repository.setSharing(sharing, for: locus) }
     }
 
     // MARK: - Map Style
@@ -398,9 +428,9 @@ struct HomeMapView: View {
         // open immediately on long-press).
         if recordViewModel == nil {
             recordViewModel = RecordViewModel(
-                locationService: locationService,
-                audioService: AudioService(),
-                transcriptionService: TranscriptionService()
+                modelContext: modelContext,
+                subscriptionService: subscriptionService,
+                locationService: locationService
             )
         }
 

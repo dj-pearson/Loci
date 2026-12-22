@@ -1,6 +1,4 @@
-import SwiftData
 import SwiftUI
-import UIKit
 
 struct UndoSnackbar: View {
     let message: String
@@ -48,52 +46,6 @@ struct UndoSnackbar: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Archive/Delete Action Helpers
-
-enum LocusActions {
-    static func archive(
-        _ locus: Locus,
-        modelContext: ModelContext?,
-        onComplete: @escaping (_ undo: @escaping () -> Void) -> Void
-    ) {
-        locus.isArchived = true
-        locus.updatedAt = Date()
-        try? modelContext?.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.warning)
-
-        onComplete {
-            locus.isArchived = false
-            locus.updatedAt = Date()
-            try? modelContext?.save()
-            NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-        }
-    }
-
-    static func delete(
-        _ locus: Locus,
-        modelContext: ModelContext?
-    ) {
-        // Delete audio file
-        let documentsDirectory = FileManager.default.urls(
-            for: .documentDirectory,
-            in: .userDomainMask
-        ).first
-        if let audioURL = documentsDirectory?.appendingPathComponent(locus.audioFileURL) {
-            try? FileManager.default.removeItem(at: audioURL)
-        }
-
-        modelContext?.delete(locus)
-        try? modelContext?.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.error)
     }
 }
 

@@ -154,6 +154,9 @@
     "Copy Transcription": {
       "extractionState": "manual"
     },
+    "Could not sign out. Please try again.": {
+      "extractionState": "manual"
+    },
     "Could not start recording. Check microphone access.": {
       "extractionState": "manual"
     },
@@ -577,6 +580,9 @@
     "Loci limit": {
       "extractionState": "manual"
     },
+    "Lociate could not start over. Please restart your phone and try again.": {
+      "extractionState": "manual"
+    },
     "Lociate is Locked": {
       "extractionState": "manual"
     },
@@ -682,6 +688,9 @@
     "No nearby loci": {
       "extractionState": "manual"
     },
+    "No recordings could be read.": {
+      "extractionState": "manual"
+    },
     "No transcription available": {
       "extractionState": "manual"
     },
@@ -716,6 +725,9 @@
       "extractionState": "manual"
     },
     "Open Settings": {
+      "extractionState": "manual"
+    },
+    "Opens Lociate with no notes. The old file is kept in case it can be repaired.": {
       "extractionState": "manual"
     },
     "Opens account settings": {
@@ -806,6 +818,9 @@
       "extractionState": "manual"
     },
     "Premium for up to 6 household members.": {
+      "extractionState": "manual"
+    },
+    "Prepare Recordings to Save": {
       "extractionState": "manual"
     },
     "Preparing...": {
@@ -904,6 +919,9 @@
     "Recording stopped": {
       "extractionState": "manual"
     },
+    "Recordings": {
+      "extractionState": "manual"
+    },
     "Regenerate Code": {
       "extractionState": "manual"
     },
@@ -950,6 +968,9 @@
       "extractionState": "manual"
     },
     "Save \\(Int(savings.rounded()))%": {
+      "extractionState": "manual"
+    },
+    "Save \\(export.files.count) recordings": {
       "extractionState": "manual"
     },
     "Search": {
@@ -1064,6 +1085,9 @@
       "extractionState": "manual"
     },
     "Start Free Trial": {
+      "extractionState": "manual"
+    },
+    "Start Over": {
       "extractionState": "manual"
     },
     "Stay in the Loop": {
@@ -1189,6 +1213,9 @@
     "Travel": {
       "extractionState": "manual"
     },
+    "Try Again": {
+      "extractionState": "manual"
+    },
     "Try again in \\(tracker.formattedTime(tracker.remainingLockoutSeconds))": {
       "extractionState": "manual"
     },
@@ -1199,9 +1226,6 @@
       "extractionState": "manual"
     },
     "Unable to determine your location. The voice note was saved but may not have an accurate position.": {
-      "extractionState": "manual"
-    },
-    "Unable to save. Please try again.": {
       "extractionState": "manual"
     },
     "Unable to verify. Please sign in again.": {
@@ -1318,9 +1342,6 @@
     "You can invite up to 5 other family members to share voice notes at your favorite places.": {
       "extractionState": "manual"
     },
-    "You have been signed out.": {
-      "extractionState": "manual"
-    },
     "You left a note here": {
       "extractionState": "manual"
     },
@@ -1348,6 +1369,18 @@
     "Your local data will be kept, but cloud sync will stop.": {
       "extractionState": "manual"
     },
+    "Your notes and recordings are still on this device. Restarting your phone or updating Lociate may fix this.": {
+      "extractionState": "manual"
+    },
+    "Your notes could not be opened": {
+      "extractionState": "manual"
+    },
+    "Your notes could not be read, so nothing was deleted.": {
+      "extractionState": "manual"
+    },
+    "Your notes will no longer appear in Lociate. Save your recordings first if you want to keep listening to them.": {
+      "extractionState": "manual"
+    },
     "Your session could not be refreshed. Please sign in again.": {
       "extractionState": "manual"
     },
@@ -1357,7 +1390,7 @@
     "Your voice notes will appear here once you start recording.": {
       "extractionState": "manual"
     },
-    "\\(accountDisplayName), \\(viewModel.subscriptionTier.displayName) tier": {
+    "\\(account.displayName), \\(account.tier.displayName) tier": {
       "extractionState": "manual"
     },
     "\\(bulkArchivedLoci.count) voice notes archived": {
@@ -1370,6 +1403,9 @@
       "extractionState": "manual"
     },
     "\\(cluster.loci.count) notes clustered": {
+      "extractionState": "manual"
+    },
+    "\\(count) audio file(s) deleted.": {
       "extractionState": "manual"
     },
     "\\(creatorName) left a note here:": {
@@ -1385,6 +1421,9 @@
       "extractionState": "manual"
     },
     "\\(deletedArchivedCount) audio file(s) deleted.": {
+      "extractionState": "manual"
+    },
+    "\\(export.failedCount) recordings could not be read.": {
       "extractionState": "manual"
     },
     "\\(formatTime(playerService.currentTime)) of \\(formatTime(playerService.duration))": {

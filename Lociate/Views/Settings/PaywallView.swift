@@ -99,7 +99,10 @@ struct PaywallView: View {
                     .padding(.horizontal, DesignSystem.Space.sm)
             }
         }
-        .onAppear { heroPulse = true }
+        .onAppear {
+            heroPulse = true
+            AnalyticsService.shared.trackPaywallShown()
+        }
     }
 
     // MARK: - Billing Toggle
