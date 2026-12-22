@@ -10,6 +10,7 @@ export function checkConfig(): void {
   const missing = (...names: string[]) => names.filter((name) => !process.env[name]);
   const off: Array<[string, string[]]> = [
     ['subscription webhook', missing('REVENUECAT_WEBHOOK_SECRET')],
+    ['subscription lookup', missing('REVENUECAT_SECRET_API_KEY')],
     ['iOS push', readApnsConfig() ? [] : missing('APNS_KEY_P8', 'APNS_KEY_ID', 'APNS_TEAM_ID')],
     ['Android push', readFcmConfig() ? [] : ['FCM_SERVICE_ACCOUNT_JSON']],
     ['Apple grant revocation', missing('APPLE_CLIENT_ID', 'APPLE_SECRET')],

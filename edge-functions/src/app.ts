@@ -6,6 +6,7 @@ import {
 } from './middleware/rate-limit.js';
 import householdInvite from './routes/household-invite.js';
 import notifyShare from './routes/notify-share.js';
+import subscriptionRefresh from './routes/subscription-refresh.js';
 import syncSubscription from './routes/sync-subscription.js';
 import pushDigest from './routes/push-digest.js';
 import health from './routes/health.js';
@@ -42,6 +43,7 @@ export function createApp() {
   app.route('/api/household/invite', householdInvite);
   app.route('/api/household/notify-share', notifyShare);
   app.route('/api/webhook/revenuecat', syncSubscription);
+  app.route('/api/subscription/refresh', subscriptionRefresh);
   app.route('/api/digest', pushDigest);
   app.route('/api/account', accountDelete);
   app.route('/api/health', health);

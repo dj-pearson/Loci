@@ -2,7 +2,6 @@ import { getSupabaseAdmin } from '../middleware/auth.js';
 import { log } from './logger.js';
 import {
   dispatchPush,
-  tokenColumnFor,
   type DispatchOptions,
   type PushDeliveryResult,
   type PushMessage,
@@ -10,8 +9,8 @@ import {
 } from './push.js';
 
 /**
- * Sends to one person and clears any token the platform says is dead. A dead token
- * left in place would be tried again on every later send.
+ * Sends to all of one person's phones and forgets any the platform says are gone. A
+ * dead token left in place would be tried again on every later send.
  */
 export async function pushAndPrune(
   recipient: PushRecipient,
@@ -20,19 +19,14 @@ export async function pushAndPrune(
 ): Promise<PushDeliveryResult> {
   const outcome = await dispatchPush(recipient, message, options);
 
-  for (const platform of outcome.invalid) {
-    const column = tokenColumnFor(platform);
-    const token = platform === 'ios' ? recipient.apnsToken : recipient.fcmToken;
-    // Matching the token too: the app may have registered a new one meanwhile.
+  if (outcome.invalid.length) {
     const { error } = await getSupabaseAdmin()
-      .from('users')
-      .update({ [column]: null })
-      .eq('id', recipient.userId)
-      .eq(column, token);
+      .from('push_devices')
+      .delete()
+      .in('token', outcome.invalid.map((device) => device.token));
     if (error) {
-      log.error('failed to clear dead push token', {
+      log.error('failed to forget dead push tokens', {
         userId: recipient.userId,
-        column,
         error: error.message,
       });
     }

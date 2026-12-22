@@ -21,6 +21,14 @@ CREATE TABLE IF NOT EXISTS auth.users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- payload is JSON, not JSONB, as in GoTrue's own migration.
+CREATE TABLE IF NOT EXISTS auth.audit_log_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payload JSON,
+    created_at TIMESTAMPTZ,
+    ip_address VARCHAR(64) NOT NULL DEFAULT ''
+);
+
 -- Mirrors Supabase's implementation: reads the JWT subject out of the request
 -- GUCs that PostgREST sets per request.
 CREATE OR REPLACE FUNCTION auth.uid()

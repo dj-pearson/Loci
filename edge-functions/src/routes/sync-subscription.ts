@@ -10,10 +10,9 @@ import {
   secretsMatch,
 } from '../lib/http.js';
 import { log } from '../lib/logger.js';
+import { higherTier, lookUpTier, tierFor, type Tier } from '../lib/revenuecat.js';
 
 const syncSubscription = new Hono();
-
-type Tier = 'free' | 'premium' | 'family';
 
 /**
  * RevenueCat signs each delivery attempt afresh, so this covers clock skew and
@@ -54,35 +53,22 @@ function signatureIsValid(header: string | undefined, body: string, secret: stri
   return secretsMatch(fields.get('v1'), expected);
 }
 
-/** The tier the entitlements name, or null when they name none we sell. */
-function tierFor(entitlementIds: unknown): Exclude<Tier, 'free'> | null {
-  if (!Array.isArray(entitlementIds)) return null;
-  if (entitlementIds.includes('family')) return 'family';
-  if (entitlementIds.includes('premium')) return 'premium';
-  return null;
-}
-
 /** Lowercase auth uids in order. RevenueCat's own `$RCAnonymousID:` values drop out. */
 function authIds(...candidates: unknown[]): string[] {
   return [...new Set(candidates.flat().filter(isValidUUID).map((id) => id.toLowerCase()))];
 }
 
-/**
- * True when what ended is a different paid plan from the one the customer has now,
- * as when someone moved from Premium to Family and the Premium purchase then lapses.
- */
-async function hasOtherPaidPlan(ids: string[], ended: Tier | null): Promise<boolean> {
-  if (!ended) return false;
+/** The plan stored for the first of these logins that has a profile. */
+async function storedTier(ids: string[]): Promise<Tier | undefined> {
   const { data, error } = await getSupabaseAdmin()
     .from('users')
     .select('auth_id, subscription_tier')
     .in('auth_id', ids);
   if (error) throw new Error(error.message);
   const users = (data ?? []) as Array<{ auth_id: string; subscription_tier: Tier }>;
-  const current = ids
+  return ids
     .map((id) => users.find((user) => user.auth_id === id))
     .find((user) => user !== undefined)?.subscription_tier;
-  return current !== undefined && current !== 'free' && current !== ended;
 }
 
 // POST /api/webhook/revenuecat
@@ -129,6 +115,12 @@ syncSubscription.post('/', async (c) => {
       const from = authIds(event.transferred_from);
       const to = authIds(event.transferred_to);
       if (!from.length && !to.length) return respond('unmatched');
+      // Purchases can move from an anonymous customer, and either side can hold others,
+      // so what each has now is asked. First, so a failure leaves the event unrecorded.
+      const askedAt = new Date().toISOString();
+      const tiers = await Promise.all(
+        [...from, ...to].map(async (authId) => ({ authId, tier: await lookUpTier(authId) }))
+      );
       const { data, error } = await supabase.rpc('apply_revenuecat_transfer', {
         p_event_id: id,
         p_from: from,
@@ -136,6 +128,14 @@ syncSubscription.post('/', async (c) => {
         p_event_timestamp_ms: timestampMs,
       });
       if (error) throw new Error(error.message);
+      for (const { authId, tier } of tiers) {
+        const { error: syncError } = await supabase.rpc('sync_subscription_tier', {
+          p_auth_id: authId,
+          p_tier: tier,
+          p_checked_at: askedAt,
+        });
+        if (syncError) throw new Error(syncError.message);
+      }
       return respond((data as { status: string }).status);
     }
 
@@ -144,6 +144,7 @@ syncSubscription.post('/', async (c) => {
     const ids = authIds(event.app_user_id, event.original_app_user_id, event.aliases);
     if (!ids.length) return respond('unmatched');
 
+    const customer = typeof event.app_user_id === 'string' ? event.app_user_id : ids[0];
     const named = tierFor(event.entitlement_ids);
     let tier: Tier;
     if (ENDINGS.has(type)) {
@@ -153,12 +154,14 @@ syncSubscription.post('/', async (c) => {
         // Only auto-renew was turned off. EXPIRATION follows when the period ends.
         return respond('ignored', { reason: 'paid until expiration' });
       }
-      if (await hasOtherPaidPlan(ids, named)) {
-        return respond('ignored', { reason: 'another plan is active' });
-      }
-      tier = 'free';
+      // One purchase ended. A lifetime plan, or one from the other store, may remain.
+      tier = await lookUpTier(customer);
     } else if (named) {
-      tier = named;
+      // A Premium renewal says nothing about a Family purchase next to it.
+      tier =
+        named === 'premium' && (await storedTier(ids)) === 'family'
+          ? higherTier(named, await lookUpTier(customer))
+          : named;
     } else {
       // Granting nothing must not take away what the customer already has.
       log.error('revenuecat grant names no known entitlement', { eventId: id, type });

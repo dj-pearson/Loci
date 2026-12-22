@@ -1,15 +1,18 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureLog, loadApp } from './helpers/app.js';
-import { createSupabaseFake, type SupabaseFake } from './helpers/supabase-fake.js';
+import { stubRevenueCat } from './helpers/revenuecat.js';
+import { createSupabaseFake, fakeJwt, type SupabaseFake } from './helpers/supabase-fake.js';
 
 const SECRET = 'webhook-secret';
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const HOUR = 3_600_000;
+const ALICE_TOKEN = fakeJwt({ sub: ALICE });
 
 let fake: SupabaseFake;
 let logs: string[];
+let store: ReturnType<typeof stubRevenueCat>;
 let post: Awaited<ReturnType<typeof loadApp>>['post'];
 
 /** apply_revenuecat_event as 016 defines it, so ordering can be tested end to end here too. */
@@ -28,20 +31,41 @@ function applyEvent(tables: SupabaseFake['tables']) {
   };
 }
 
+/** sync_subscription_tier as 017 defines it. */
+function syncTier(tables: SupabaseFake['tables']) {
+  return ({ p_auth_id, p_tier, p_checked_at }: Record<string, unknown>) => {
+    const user = tables.users.find((u) => u.auth_id === p_auth_id);
+    if (!user) return null;
+    const at = Date.parse(p_checked_at as string);
+    if (user.subscription_tier !== p_tier && at >= ((user.at as number) ?? 0)) {
+      Object.assign(user, { subscription_tier: p_tier, at });
+    }
+    return user.subscription_tier;
+  };
+}
+
+const LIFETIME = { expires_date: null };
+const UNTIL_NEXT_MONTH = { expires_date: new Date(Date.now() + 720 * HOUR).toISOString() };
+const ENDED = { expires_date: new Date(Date.now() - HOUR).toISOString() };
+
 beforeEach(async () => {
   process.env.REVENUECAT_WEBHOOK_SECRET = SECRET;
+  process.env.REVENUECAT_SECRET_API_KEY = 'sk_test';
+  store = stubRevenueCat();
   logs = captureLog();
   const tables: SupabaseFake['tables'] = {
     users: [
-      { auth_id: ALICE, subscription_tier: 'free' },
-      { auth_id: BOB, subscription_tier: 'free' },
+      { id: 'alice', auth_id: ALICE, subscription_tier: 'free' },
+      { id: 'bob', auth_id: BOB, subscription_tier: 'free' },
     ],
   };
   fake = createSupabaseFake({
     tables,
+    tokens: { [ALICE_TOKEN]: { id: ALICE } },
     rpc: {
       apply_revenuecat_event: applyEvent(tables),
       apply_revenuecat_transfer: () => ({ status: 'applied' }),
+      sync_subscription_tier: syncTier(tables),
     },
   });
   ({ post } = await loadApp(fake));
@@ -50,6 +74,8 @@ beforeEach(async () => {
 afterEach(() => {
   delete process.env.REVENUECAT_WEBHOOK_SECRET;
   delete process.env.REVENUECAT_WEBHOOK_SIGNING_SECRET;
+  delete process.env.REVENUECAT_SECRET_API_KEY;
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -193,8 +219,53 @@ describe('tiers', () => {
 
   it('keeps Family when an earlier Premium purchase lapses', async () => {
     await statusOf(event({ entitlement_ids: ['family'] }));
-    expect(await statusOf(event({ type: 'EXPIRATION' }))).toBe('ignored');
+    store.customers[ALICE] = { premium: ENDED, family: UNTIL_NEXT_MONTH };
+    expect(await statusOf(event({ type: 'EXPIRATION' }))).toBe('applied');
     expect(tierOf(ALICE)).toBe('family');
+  });
+
+  it.each(['premium', 'family'])(
+    'keeps %s for life when the subscription to the same plan runs out',
+    async (plan) => {
+      await statusOf(event({ entitlement_ids: [plan] }));
+      await statusOf(event({ type: 'NON_RENEWING_PURCHASE', entitlement_ids: [plan] }));
+      store.customers[ALICE] = { [plan]: LIFETIME };
+      await statusOf(event({ type: 'EXPIRATION', entitlement_ids: [plan] }));
+      expect(tierOf(ALICE)).toBe(plan);
+    }
+  );
+
+  it('falls back to Premium when Family ends and Premium is still paid', async () => {
+    await statusOf(event({ entitlement_ids: ['family'] }));
+    store.customers[ALICE] = { premium: UNTIL_NEXT_MONTH, family: ENDED };
+    await statusOf(event({ type: 'EXPIRATION', entitlement_ids: ['family'] }));
+    expect(tierOf(ALICE)).toBe('premium');
+  });
+
+  it('does not lower Family for life when a Premium subscription renews', async () => {
+    await statusOf(event({ entitlement_ids: ['family'] }));
+    store.customers[ALICE] = { premium: UNTIL_NEXT_MONTH, family: LIFETIME };
+    await statusOf(event({ type: 'RENEWAL' }));
+    expect(tierOf(ALICE)).toBe('family');
+  });
+
+  it('lowers Family once it has ended and a Premium renewal follows', async () => {
+    await statusOf(event({ entitlement_ids: ['family'] }));
+    store.customers[ALICE] = { premium: UNTIL_NEXT_MONTH, family: ENDED };
+    await statusOf(event({ type: 'RENEWAL' }));
+    expect(tierOf(ALICE)).toBe('premium');
+  });
+
+  it('counts a billing grace period, and what App Review buys in the sandbox', async () => {
+    await statusOf(event());
+    store.sandboxCustomers[ALICE] = {
+      premium: {
+        ...ENDED,
+        grace_period_expires_date: UNTIL_NEXT_MONTH.expires_date,
+      },
+    };
+    await statusOf(event({ type: 'EXPIRATION' }));
+    expect(tierOf(ALICE)).toBe('premium');
   });
 
   it.each([[null], [[]], [['mystery']]])(
@@ -236,6 +307,19 @@ describe('matching a customer', () => {
     expect(await statusOf(body)).toBe('applied');
     expect(fake.rpcCalls[0].args).toMatchObject({ p_from: [ALICE], p_to: [BOB] });
   });
+
+  it('gives a plan that comes from an anonymous customer', async () => {
+    store.customers[BOB] = { family: LIFETIME };
+    await statusOf(
+      event({
+        type: 'TRANSFER',
+        app_user_id: undefined,
+        transferred_from: ['$RCAnonymousID:1'],
+        transferred_to: [BOB],
+      })
+    );
+    expect(tierOf(BOB)).toBe('family');
+  });
 });
 
 describe('failures', () => {
@@ -253,6 +337,21 @@ describe('failures', () => {
     await expect(response.json()).resolves.toMatchObject({ error: 'invalid_request' });
   });
 
+  it.each([
+    ['RevenueCat fails', () => void (store.state.status = 503)],
+    ['the answer has another shape', () => void (store.state.body = { message: 'hello' })],
+    ['no key is set', () => void delete process.env.REVENUECAT_SECRET_API_KEY],
+  ])('takes nothing away when %s, and asks for redelivery', async (_name, breakIt) => {
+    await statusOf(event());
+    breakIt();
+    for (const type of ['EXPIRATION', 'TRANSFER']) {
+      const response = await send(event({ type, transferred_from: [ALICE], transferred_to: [BOB] }));
+      expect(response.status).toBe(500);
+    }
+    expect(tierOf(ALICE)).toBe('premium');
+    expect(fake.rpcCalls).toHaveLength(1);
+  });
+
   it('answers 500 when the database fails, so RevenueCat retries', async () => {
     fake.fail('rpc.apply_revenuecat_event', { message: 'connection refused' });
     const body = event();
@@ -260,5 +359,45 @@ describe('failures', () => {
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain('refused');
     expect(await statusOf(body)).toBe('applied');
+  });
+});
+
+describe('POST /api/subscription/refresh', () => {
+  const refresh = (headers: Record<string, string> = { authorization: `Bearer ${ALICE_TOKEN}` }) =>
+    post('/api/subscription/refresh', undefined, headers);
+
+  it('stores a plan that was bought before the account existed', async () => {
+    const bought = event({ app_user_id: '$RCAnonymousID:1', entitlement_ids: ['family'] });
+    expect(await statusOf(bought)).toBe('unmatched');
+    expect(tierOf(ALICE)).toBe('free');
+
+    // Signing in attached the anonymous customer to the account.
+    store.customers[ALICE] = { family: LIFETIME };
+    const response = await refresh();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ tier: 'family' });
+    expect(tierOf(ALICE)).toBe('family');
+    expect(store.state.asked).toEqual([ALICE]);
+  });
+
+  it('stores free when nothing is active', async () => {
+    await statusOf(event());
+    fake.tables.users[0].at = 0;
+    store.customers[ALICE] = { premium: ENDED };
+    await expect((await refresh()).json()).resolves.toEqual({ tier: 'free' });
+  });
+
+  it('needs a session', async () => {
+    expect((await refresh({})).status).toBe(401);
+    expect(store.state.asked).toEqual([]);
+  });
+
+  it('answers 503 and keeps the plan when RevenueCat cannot say', async () => {
+    await statusOf(event());
+    store.state.status = 500;
+    const response = await refresh();
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'store_unavailable' });
+    expect(tierOf(ALICE)).toBe('premium');
   });
 });

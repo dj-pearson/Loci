@@ -166,6 +166,14 @@ from Premium to Family replaces the first. With two groups they would pay for bo
 These are the prices the website quotes too (`web/src/config.ts`), so change them together.
 The apps show whatever the store returns.
 
+### 4.0 Paid Apps agreement, tax and banking
+
+Do this first. App Store Connect → **Business** → Agreements: the account holder accepts the
+**Paid Apps Agreement**, then fills in the bank account and the tax forms. Wait until the
+agreement shows **Active**, which can take a day or two. Until then the App Store returns no
+products to any build, sandbox included: the paywall stays empty and nothing in the app or
+in RevenueCat says why.
+
 ### 4.1 Shared Secret (for RevenueCat)
 
 Before creating products, grab the App-Specific Shared Secret:
@@ -335,6 +343,12 @@ Mark this offering as **current**. The app reads no other.
 
 Project Settings → API Keys → copy the **Public iOS SDK Key** (starts `appl_...`). This is `REVENUECAT_API_KEY` for GitHub Actions. Add a Google Play app to the same project, with the package `app.lociate.android` and the Play service account, and copy its **Public Google SDK Key** (`goog_...`) as `REVENUECAT_ANDROID_API_KEY`. Attach the Play products to the same entitlements and packages.
 
+Then make a **secret** key for the server: `+ New secret API key`, API version **V1**. It starts
+with `sk_...` and goes in Coolify as `REVENUECAT_SECRET_API_KEY` (§8.3), never in an app or in
+GitHub. When a plan ends, the server asks RevenueCat with it what else the customer has, so
+someone with a lifetime plan keeps it when an old subscription runs out. The server also uses
+it for a plan that was bought before the account existed.
+
 ### 5.7 Configure Webhook → Your Edge Functions
 
 Project Settings → Integrations → Webhooks → `+`:
@@ -423,12 +437,35 @@ lets anyone register an address without confirming it.
 2. Source: Public Repository → `https://github.com/dj-pearson/Loci`
 3. Branch: `master`; base directory: `/backend`
 4. Compose file: `docker-compose.prod.yml`
-5. Set `KONG_DOMAIN=api.lociate.app` and `EDGE_DOMAIN=edge.lociate.app`. The Traefik labels
-   in the compose file do the routing and the certificates, so no domain mapping is needed
-   in the Coolify UI. The external Docker network `proxy` has to exist.
-6. Set the variables in §8.3 and deploy. The first start takes a few minutes: the database
+5. Set `KONG_DOMAIN=api.lociate.app` and `EDGE_DOMAIN=edge.lociate.app`, and point both names
+   at the server in DNS. The Traefik labels in the compose file do the routing and the
+   certificates, so leave the domain fields in the Coolify UI empty.
+6. In the resource's configuration, turn **off** "Escape special characters in labels". It is
+   on by default, and Traefik then sees the text `${KONG_DOMAIN}` instead of the hostname.
+7. Set the variables in §8.3 and deploy. The first start takes a few minutes: the database
    is prepared, the services create their own tables, `migrate` applies the migrations, and
    the sidecar starts last. `migrate` then shows as exited, which is how it should look.
+8. Check that both names get through, before you go on:
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code}\n' https://api.lociate.app/rest/v1/   # 401, from Kong
+   curl -sS -w '\n%{http_code}\n' https://edge.lociate.app/api/health          # 200
+   ```
+
+   A 404 with the text `404 page not found` comes from the proxy and means it has no route.
+   Look at the labels and the networks it sees:
+
+   ```bash
+   docker inspect -f '{{json .Config.Labels}}' <kong container> | tr ',' '\n' | grep traefik
+   docker network inspect coolify -f '{{range .Containers}}{{.Name}} {{end}}'
+   ```
+
+   The first has to show `Host(`api.lociate.app`)` with no `$`. The second has to list
+   `coolify-proxy`, the Kong container and the edge-functions container. A certificate error
+   means that Let's Encrypt could not reach port 80; `docker logs coolify-proxy` says why.
+
+The defaults fit the proxy that Coolify installs: entry point `https`, network `coolify`. For
+another Traefik, set `TRAEFIK_ENTRYPOINT` and `PROXY_NETWORK`.
 
 **Option B — Coolify-native Supabase template:**
 
@@ -464,6 +501,7 @@ SPF and DKIM records to the DNS of the sender's domain, or the messages land in 
 | `ANON_KEY` | JWT, role `anon` | Public. The same value is the `SUPABASE_ANON_KEY` GitHub secret |
 | `SERVICE_ROLE_KEY` | JWT, role `service_role` | **Secret**. Bypasses every access rule |
 | `KONG_DOMAIN`, `EDGE_DOMAIN` | `api.lociate.app`, `edge.lociate.app` | Hostnames without `https://` |
+| `TRAEFIK_ENTRYPOINT`, `PROXY_NETWORK` | `https`, `coolify` | Optional. The names Coolify's proxy uses; see §8.2 |
 | `API_EXTERNAL_URL` | `https://api.lociate.app` | Also the `SUPABASE_URL` GitHub secret |
 | `SITE_URL` | `https://lociate.app` | |
 | `ADDITIONAL_REDIRECT_URLS` | `lociate://auth-callback` | Lets the links in emails open the app |
@@ -474,6 +512,7 @@ SPF and DKIM records to the DNS of the sender's domain, or the messages land in 
 | `RATE_LIMIT_TOKEN`, `RATE_LIMIT_VERIFY` | `150`, `30` | Optional. Requests per address in 5 minutes |
 | `RATE_LIMIT_EMAIL_SENT` | `100` | Optional. Emails per hour for the whole server. Raise it if sign-ups fail with 429 |
 | `REVENUECAT_WEBHOOK_SECRET` | from §5.7 | **Secret** |
+| `REVENUECAT_SECRET_API_KEY` | from §5.6, `sk_...` | **Secret** |
 | `REVENUECAT_WEBHOOK_SIGNING_SECRET` | RevenueCat, if signing is on there | Optional. **Secret** |
 | `INTERNAL_JOB_TOKEN` | generated | **Secret**. Lets you start the digest by hand; leave it unset to disable that route |
 | `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | from §2.4; the topic is `app.lociate.ios` | iOS push. **Secret** (the first) |
@@ -535,6 +574,16 @@ GET https://api.lociate.app/auth/v1/settings
 ```
 
 Should return JSON listing `apple` in `external` providers.
+
+If a server ever ran an image older than `supabase/gotrue:v2.185.0`, check once after the
+update that every Apple sign-in was issued by Apple:
+
+```sql
+SELECT user_id, identity_data->>'iss' AS issuer FROM auth.identities
+WHERE provider = 'apple' AND identity_data->>'iss' NOT LIKE 'https://appleid.apple.com%';
+```
+
+It has to return no rows. Treat an account it lists as taken over (`DEPLOYMENT.md` §11).
 
 ### 8.7 Backups
 
@@ -631,6 +680,7 @@ The apps call these through Kong as `https://api.lociate.app/functions/v1/api/..
 |---|---|
 | `POST /api/household/invite/generate`, `/validate`, `/accept`, `/revoke` | Apps |
 | `POST /api/household/notify-share` | Apps |
+| `POST /api/subscription/refresh` | Apps, after signing in and after a restore |
 | `POST /api/account/delete` | Apps |
 | `POST /api/webhook/revenuecat` | RevenueCat, on `edge.lociate.app` |
 | `POST /api/digest/run` | You, with `INTERNAL_JOB_TOKEN` |
@@ -643,6 +693,7 @@ They run inside the container, so there is no external scheduler to set up:
 
 - the weekly digest, checked every hour and sent at 10:00 on Sunday in each user's time zone
 - clean-up of old login attempts, daily
+- clean-up of GoTrue's sign-in records (email and IP address) after 30 days, daily
 - final removal of notes deleted more than 30 days ago, with their audio, daily
 
 Each run logs `cron completed` with the job name.
@@ -664,6 +715,7 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 - [ ] `https://api.lociate.app/auth/v1/settings` returns 200 with `apple` provider
 - [ ] `https://api.lociate.app/rest/v1/loci?select=id` with only the `apikey` header is refused, because `anon` has no table access
 - [ ] `https://edge.lociate.app/api/health` returns 200
+- [ ] The image versions in `backend/docker-compose.prod.yml` have no open security advisory: look at the releases of `supabase/auth`, `supabase/storage`, PostgREST and Kong on GitHub, and merge what Dependabot proposes for `/backend`. These tags decide which known holes the server has
 - [ ] `scripts/apply-migrations.sh --status` lists every file in `backend/migrations/` as applied
 - [ ] Storage bucket `loci-audio` exists and is **private**
 - [ ] RLS enabled on every table (`SELECT tablename FROM pg_tables WHERE schemaname='public' AND rowsecurity=false;` returns only `spatial_ref_sys`, which belongs to PostGIS)
@@ -680,6 +732,7 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
   - [ ] A purchase with a sandbox tester (App Store Connect → Users and Access → Sandbox) completes; RevenueCat shows the event, the webhook answers 200, and `users.subscription_tier` changes
 
 ### App Store Connect
+- [ ] Paid Apps Agreement **Active**, with bank and tax details (§4.0)
 - [ ] All 6 subscription/IAP products: **Ready to Submit**
 - [ ] Subscription review screenshots uploaded
 - [ ] App Privacy questionnaire complete ([Appendix C](#appendix-c--privacy-questionnaire-answers))
@@ -689,7 +742,7 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 - [ ] Privacy policy + support URLs live and reachable
 - [ ] Demo account credentials entered in Review Information
 - [ ] Reviewer notes explain geofence testing ("Use Simulator → Features → Location → Custom to trigger geofences")
-- [ ] Build selected
+- [ ] Version `1.0.0` exists under the app's iOS versions, and all six products are selected on its page under **In-App Purchases and Subscriptions**. Apple reviews first products only together with a version; without this step the reviewer gets a paywall that can't sell. Don't select a build, because the release workflow uploads its own and picks it
 - [ ] Export compliance answered (ITSAppUsesNonExemptEncryption = false matches `Info.plist`)
 
 ### Android
@@ -699,6 +752,12 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 ### Submit
 - [ ] Run **Release - App Store** with version `1.0.0` and `first_release` ticked, and approve it. This submits the build for review, so leave it until everything above is done
 - [ ] After approval, press **Release this version** in App Store Connect. Nothing goes live before you do
+
+### After the release
+The website says that the app isn't in either store until you tell it otherwise.
+- [ ] Set `PUBLIC_APP_STORE_ID` (the number in the App Store address, without `id`) and `PUBLIC_PLAY_STORE_URL` (the full Play address) in `web/wrangler.toml` and push. Set each one when that store is live; one alone works
+- [ ] On `https://lociate.app`, the store buttons have replaced "Email me at launch" and open the right listing. Safari on an iPhone shows the app banner
+- [ ] On a phone without the app, `https://lociate.app/open/3f2504e0-4f89-41d3-9a0c-0305e82c3301` offers the store
 
 ---
 

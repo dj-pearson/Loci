@@ -62,10 +62,14 @@ overwritten by a trigger. `anon` has no table access.
 | auth_id | uuid | read |
 | display_name | text, 1-50 | read, write |
 | subscription_tier | `free`, `premium`, `family` | read |
-| apns_token, fcm_token | text, nullable | read, write |
+| apns_token, fcm_token | text, nullable | deprecated, use the calls in section 5 |
 | digest_enabled | boolean, default true | read, write |
 | timezone | text, nullable, IANA name | read, write |
 | created_at, updated_at, tier_event_at | timestamptz | read |
+
+`apns_token` and `fcm_token` hold one phone each. A value written there becomes the
+account's only phone on that platform, and NULL leaves none, so a second phone cuts off the
+first. They stay for older builds; `register_push_token` has no such limit.
 
 Only the caller's own row is visible. Rows are created by a trigger at sign-up; clients
 never insert or delete one.
@@ -145,6 +149,11 @@ and the response contains the stored row, so adopting the response is always rig
 A future `client_updated_at` is clamped to server time. Leaving the column out of a PATCH
 skips the check, so include it in every push.
 
+`audio_url` is the exception to "newest wins": NULL never replaces a stored path unless the
+row is deleted. A note is pushed before its recording, so a second device can hold the row
+without a path and would otherwise erase the recording with its next edit. The returned row
+has the path; adopt it.
+
 Set it to the later of the device clock and the note's stored `client_updated_at` plus 1 ms,
 with millisecond precision. Without that, an edit made on a device whose clock runs slow is
 older than the version it was based on and gets discarded.
@@ -207,7 +216,8 @@ Private bucket `loci-audio`, 10 MB per object, `audio/mp4`, `audio/x-m4a` or `au
 
 Object path: `<loci.user_id>/<loci.id>.m4a`, both lowercase. `audio_url` stores that path
 and never a device path or a full URL. Download using the path in `audio_url`; a shared
-note's folder belongs to its author, not to the caller.
+note's folder belongs to its author, not to the caller. A new path replaces the old one, and
+pushing NULL keeps it (section 3), so a client that has no file can send what it knows.
 
 A caller can write and delete only in their own folder. A caller can read their own
 objects, and another member's object while its note is shared with a household they are in
@@ -229,6 +239,19 @@ Failures are HTTP 400, code `P0001`, with a stable `hint`:
 | `already_in_household` | The caller owns or belongs to a household |
 | `invalid_name` | Name is empty or longer than 50 characters after trimming |
 | `profile_missing` | No `public.users` row for this login |
+
+### register_push_token, unregister_push_token
+
+`POST /rest/v1/rpc/register_push_token` with `{"p_platform": "ios" | "android", "p_token":
+"<APNs or FCM token>"}`. Answers 204. Call it with a session after every sign-in and app
+start, and whenever the system hands over a new token; repeating it is free. The phone then
+belongs to the caller, whoever used it before. Pushes go to every registered phone of an
+account, up to the 10 newest. An unknown platform or an empty token is a 400 `23514`.
+
+`POST /rest/v1/rpc/unregister_push_token` with `{"p_token"}`. Call it before signing out,
+while the session still works, and when the user turns notifications off. It removes only
+this phone and only from the caller's account. A token that Apple or Google reports as dead
+is removed by the server.
 
 ## 6. Edge routes for clients
 
@@ -277,6 +300,17 @@ Owner only. `{"householdId"}` returns 200 `{"status": "revoked"}`.
 `{"status": "sent" | "already_sent"}`, 403 `not_author`, 404 `not_found`, 409
 `not_shared`. The push names the author and carries no transcription or location.
 
+### POST /functions/v1/api/subscription/refresh
+
+Empty body. Asks RevenueCat which plan the customer with the caller's auth uid has, stores
+it, and returns 200 `{"tier": "free" | "premium" | "family"}`. 503 `store_unavailable` when
+RevenueCat can't be asked; nothing changes then, so try again later.
+
+Call it after RevenueCat's `logIn` has finished, after a restore, and whenever the store
+reports a higher plan than `subscription_tier`. A plan bought before signing in belongs to an
+anonymous customer: its purchase event names no account, and `logIn` sends no event. Don't
+use the call to poll.
+
 ### POST /functions/v1/api/account/delete
 
 Empty body, or `{"appleAuthorizationCode": "<code>"}` for someone who uses Sign in with
@@ -288,7 +322,8 @@ Needs a sign-in from the last 10 minutes, judged by `last_sign_in_at` or the
 newest JWT `amr` timestamp, never `iat` (a refresh renews that). 200 `{"success": true}`.
 403 `{"error": "reauth_required"}` means: do a real password or Apple sign-in, then retry.
 Works when the profile row is already gone, so a failed attempt can be repeated. After a
-500 nothing is lost but recordings; the `message` carries a reference for support.
+500 nothing is lost but recordings; the `message` carries a reference for support. The
+sign-in records with the email and IP address go too.
 
 ## 7. Server-to-server
 
@@ -297,7 +332,8 @@ Works when the profile row is already gone, so a failed attempt can be repeated.
 `Authorization` equals `REVENUECAT_WEBHOOK_SECRET` exactly, with no `Bearer ` in front
 unless the secret itself has it. When `REVENUECAT_WEBHOOK_SIGNING_SECRET` is set,
 `X-RevenueCat-Webhook-Signature` is checked too. 401 otherwise, 400 `invalid_request` for a
-malformed body, 500 when the database fails (RevenueCat then retries). 200
+malformed body, 500 when the database fails or RevenueCat's API can't be asked (RevenueCat
+then delivers the event again). 200
 `{"status": "applied" | "duplicate" | "stale" | "unmatched" | "ignored"}`.
 
 Events are ordered by `event_timestamp_ms` and never rejected for age. The customer is
@@ -305,10 +341,10 @@ looked up by `app_user_id`, `original_app_user_id`, then `aliases`, keeping only
 
 | Event | Effect |
 |---|---|
-| `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE`, `UNCANCELLATION`, `SUBSCRIPTION_EXTENDED`, `TEMPORARY_ENTITLEMENT_GRANT`, `REFUND_REVERSED` | Tier from `entitlement_ids`: `family`, else `premium`. With neither, ignored |
-| `CANCELLATION` | Ignored while paid time remains, else `free` |
-| `EXPIRATION` | `free`, unless the customer now has a different paid plan |
-| `TRANSFER` | Moves the tier from `transferred_from` to `transferred_to` |
+| `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE`, `UNCANCELLATION`, `SUBSCRIPTION_EXTENDED`, `TEMPORARY_ENTITLEMENT_GRANT`, `REFUND_REVERSED` | Tier from `entitlement_ids`: `family`, else `premium`. With neither, ignored. A `premium` event for a customer stored as `family` is looked up first, and the higher plan is kept |
+| `CANCELLATION` | Ignored while paid time remains, else as `EXPIRATION` |
+| `EXPIRATION` | The highest plan the customer still has, looked up in RevenueCat; `free` when there is none. A lifetime plan, or one from the other store, survives |
+| `TRANSFER` | Moves the tier from `transferred_from` to `transferred_to`, then stores what RevenueCat says each of them has |
 | Anything else, `PRODUCT_CHANGE` included | Ignored |
 
 ### POST /api/digest/run
@@ -334,15 +370,20 @@ through Kong.
 |---|---|
 | `accept_household_invite(p_code text, p_user_id uuid)` | jsonb `{status, household_id, household_name, role}`; `status` is `ok` or an accept error code from section 6, or `profile_missing` |
 | `apply_revenuecat_event(p_event_id text, p_type text, p_app_user_ids uuid[], p_tier text, p_event_timestamp_ms bigint)` | jsonb `{status, user_id}`; `status` is `applied`, `duplicate`, `stale` or `unmatched`. The ids are `app_user_id`, `original_app_user_id`, then aliases; the first one with a profile is used |
+| `sync_subscription_tier(p_auth_id uuid, p_tier text, p_checked_at timestamptz)` | The tier now stored, or NULL without a profile. Stores a plan looked up at `p_checked_at`, unless something newer has changed it |
 | `apply_revenuecat_transfer(p_event_id text, p_from uuid[], p_to uuid[], p_event_timestamp_ms bigint)` | Same shape. Moves the highest tier held by `p_from` to `p_to` and sets `p_from` to `free` |
-| `weekly_digest_batch(p_now timestamptz, p_after uuid, p_limit int, p_ignore_schedule boolean)` | Rows `user_id, apns_token, fcm_token, weekly_count, total_count, top_location` in `user_id` order. Only users with a token, `digest_enabled`, a note in the last 30 days, and a local time of Sunday 10:00-10:59 (UTC when `timezone` is unset or unknown). Run hourly; page by passing the last `user_id` as `p_after` |
-| `claim_share_notification(p_locus_id uuid, p_user_id uuid)` | jsonb `{status, author_name, recipients: [{user_id, apns_token, fcm_token}]}`; `status` is `claimed`, `already_sent`, `not_shared`, `not_author` or `not_found`. Claims once per note and household |
+| `weekly_digest_batch(p_now timestamptz, p_after uuid, p_limit int, p_ignore_schedule boolean)` | Rows `user_id, devices, weekly_count, total_count, top_location` in `user_id` order. `devices` is `[{platform, token}]`. Only users with a phone, `digest_enabled`, a note in the last 30 days, and a local time of Sunday 10:00-10:59 (UTC when `timezone` is unset or unknown). Run hourly; page by passing the last `user_id` as `p_after` |
+| `claim_share_notification(p_locus_id uuid, p_user_id uuid)` | jsonb `{status, author_name, recipients: [{user_id, devices}]}`; `status` is `claimed`, `already_sent`, `not_shared`, `not_author` or `not_found`. Claims once per note and household |
+| `push_devices_of(p_user_id uuid)` | jsonb `[{platform, token}]`, newest first. The sidecar deletes a dead token from the table `push_devices` |
 | `expired_deleted_loci(p_retention_days int, p_limit int)` | Rows `id, user_id, audio_paths` (text[], the objects that exist) of tombstones past retention |
 | `purge_deleted_loci(p_ids uuid[], p_retention_days int)` | Number of rows deleted. Skips any id that is not a tombstone past retention |
 | `cleanup_login_attempts(p_retention_days int)` | Number of rows deleted |
+| `delete_auth_audit_entries(p_auth_id uuid, p_email text)` | Number of rows deleted. Called after the account is gone, because GoTrue records the deletion with the address |
+| `cleanup_auth_audit_log(p_retention_days int)` | Number of rows deleted: old ones, and any of an account that no longer exists |
 | `health_check_ping()` | `true` |
 
-Scheduled jobs: digest hourly at minute 0; `cleanup_login_attempts(30)` daily; deleted-note
+Scheduled jobs: digest hourly at minute 0; `cleanup_login_attempts(30)` and
+`cleanup_auth_audit_log(30)` daily; deleted-note
 purge daily: read `expired_deleted_loci(30, 500)`, remove `audio_paths` from storage, pass
 the ids whose removal succeeded to `purge_deleted_loci`, log the count, and repeat until
 a batch comes back short or nothing could be removed.
@@ -354,5 +395,6 @@ not counted, so the lock always ends within 15 minutes.
 
 ## 9. Deep links
 
-`lociate://locus/<id>`, `lociate://paywall`, `lociate://auth-callback`,
+`lociate://locus/<id>`, `lociate://paywall`, `lociate://paywall/<feature>` (iOS names that
+feature on the paywall; Android ignores the last part), `lociate://auth-callback`,
 `https://lociate.app/open/<id>`.

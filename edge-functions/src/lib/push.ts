@@ -5,17 +5,20 @@ import { log } from './logger.js';
 /**
  * Platform-agnostic push dispatch (US-197).
  *
- * `push-digest` previously knew only about `apns_token`. Now every send goes
- * through here, which picks the transport per row — so a new caller cannot
- * accidentally reach iOS users only, which is exactly how Android ended up with
- * no notifications.
+ * Every send goes through here, which picks the transport per phone, so a new
+ * caller cannot accidentally reach iOS users only.
  */
 
+export interface PushDevice {
+  platform: 'ios' | 'android';
+  token: string;
+}
+
 export interface PushRecipient {
-  /** `public.users.id`, used to clear a dead token. */
+  /** `public.users.id`, for the log. */
   userId: string;
-  apnsToken?: string | null;
-  fcmToken?: string | null;
+  /** Every phone the person is signed in on. */
+  devices: PushDevice[];
 }
 
 export interface PushMessage {
@@ -29,14 +32,12 @@ export interface PushMessage {
 }
 
 export interface PushDeliveryResult {
-  /** Platforms that accepted the message. */
-  delivered: Array<'ios' | 'android'>;
-  /** Platforms whose token is permanently dead and must be cleared. */
-  invalid: Array<'ios' | 'android'>;
-  /** Platforms that failed transiently, or were not configured. */
-  failed: Array<'ios' | 'android'>;
-  /** True when the recipient had no token on any platform. */
-  noTokens: boolean;
+  /** Phones the platform accepted the message for. */
+  delivered: PushDevice[];
+  /** Phones whose token is permanently dead and must be forgotten. */
+  invalid: PushDevice[];
+  /** Phones that failed transiently, or whose platform is not configured. */
+  failed: PushDevice[];
 }
 
 export interface DispatchOptions {
@@ -49,81 +50,49 @@ export async function dispatchPush(
   message: PushMessage,
   options: DispatchOptions = {}
 ): Promise<PushDeliveryResult> {
-  const result: PushDeliveryResult = {
-    delivered: [],
-    invalid: [],
-    failed: [],
-    noTokens: !recipient.apnsToken && !recipient.fcmToken,
-  };
+  const result: PushDeliveryResult = { delivered: [], invalid: [], failed: [] };
 
-  if (result.noTokens) return result;
+  await Promise.all(
+    recipient.devices.map(async (device) => {
+      const outcome =
+        device.platform === 'ios'
+          ? await sendApnsPush(
+              device.token,
+              {
+                title: message.title,
+                body: message.body,
+                threadId: message.threadId,
+                collapseId: message.collapseId,
+                data: message.locusId ? { locusId: message.locusId } : undefined,
+              },
+              options.apns ?? {}
+            )
+          : await sendFcmPush(
+              device.token,
+              {
+                title: message.title,
+                body: message.body,
+                collapseKey: message.collapseId,
+                // Android reads locus_id from the data payload; the key is snake_case to
+                // match LociateMessagingService.
+                data: message.locusId ? { locus_id: message.locusId } : undefined,
+              },
+              options.fcm ?? {}
+            );
 
-  // A user with both an iPhone and an Android device should get the notification
-  // on both, so these run together rather than first-match-wins.
-  const sends: Array<Promise<void>> = [];
+      if (outcome.ok) result.delivered.push(device);
+      else if (outcome.invalidToken) result.invalid.push(device);
+      else result.failed.push(device);
 
-  if (recipient.apnsToken) {
-    sends.push(
-      sendApnsPush(
-        recipient.apnsToken,
-        {
-          title: message.title,
-          body: message.body,
-          threadId: message.threadId,
-          collapseId: message.collapseId,
-          data: message.locusId ? { locusId: message.locusId } : undefined,
-        },
-        options.apns ?? {}
-      ).then((outcome) => {
-        if (outcome.ok) result.delivered.push('ios');
-        else if (outcome.invalidToken) result.invalid.push('ios');
-        else result.failed.push('ios');
-
-        if (!outcome.ok && !outcome.skipped) {
-          log.warn('apns delivery failed', {
-            userId: recipient.userId,
-            status: outcome.status,
-            reason: outcome.reason,
-          });
-        }
-      })
-    );
-  }
-
-  if (recipient.fcmToken) {
-    sends.push(
-      sendFcmPush(
-        recipient.fcmToken,
-        {
-          title: message.title,
-          body: message.body,
-          collapseKey: message.collapseId,
-          // Android reads locus_id from the data payload; the key is snake_case to
-          // match LociateMessagingService.
-          data: message.locusId ? { locus_id: message.locusId } : undefined,
-        },
-        options.fcm ?? {}
-      ).then((outcome) => {
-        if (outcome.ok) result.delivered.push('android');
-        else if (outcome.invalidToken) result.invalid.push('android');
-        else result.failed.push('android');
-
-        if (!outcome.ok && !outcome.skipped) {
-          log.warn('fcm delivery failed', {
-            userId: recipient.userId,
-            status: outcome.status,
-            reason: outcome.reason,
-          });
-        }
-      })
-    );
-  }
-
-  await Promise.all(sends);
+      if (!outcome.ok && !outcome.skipped) {
+        log.warn('push delivery failed', {
+          platform: device.platform,
+          userId: recipient.userId,
+          status: outcome.status,
+          reason: outcome.reason,
+        });
+      }
+    })
+  );
   return result;
-}
-
-/** Column name to null out for a platform whose token is dead. */
-export function tokenColumnFor(platform: 'ios' | 'android'): 'apns_token' | 'fcm_token' {
-  return platform === 'ios' ? 'apns_token' : 'fcm_token';
 }

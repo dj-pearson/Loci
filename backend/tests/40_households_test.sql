@@ -205,8 +205,9 @@ BEGIN
     PERFORM tests.assert_equals(r - 'recipients', '{"status": "claimed", "author_name": "Max"}'::jsonb,
         'the first call claims it');
     PERFORM tests.assert_equals(
-        (SELECT string_agg(x->>'apns_token', ',') FROM jsonb_array_elements(r->'recipients') x),
-        'tok-olga', 'recipients are the other members with a token');
+        r->'recipients', jsonb_build_array(jsonb_build_object('user_id', v.olga,
+            'devices', '[{"platform": "ios", "token": "tok-olga"}]'::jsonb)),
+        'recipients are the other members with a phone');
     PERFORM tests.assert_equals(public.claim_share_notification(shared_id, v.max)->>'status',
         'already_sent', 'a repeat call sends nothing');
 END

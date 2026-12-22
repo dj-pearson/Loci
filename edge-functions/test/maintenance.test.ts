@@ -32,6 +32,7 @@ async function setup(count: number) {
         return before - expired.length;
       },
       cleanup_login_attempts: () => 4,
+      cleanup_auth_audit_log: () => 9,
     },
   });
   await loadApp(fake);
@@ -82,4 +83,15 @@ it('cleans up login attempts and returns the count', async () => {
   const { fake, jobs } = await setup(0);
   await expect(jobs.cleanupLoginAttempts()).resolves.toEqual({ recordsDeleted: 4 });
   expect(fake.rpcCalls[0].args).toEqual({ p_retention_days: 30 });
+});
+
+it('cleans up sign-in records after 30 days, and fails loudly', async () => {
+  const { fake, jobs } = await setup(0);
+  await expect(jobs.cleanupAuditLog()).resolves.toEqual({ recordsDeleted: 9 });
+  expect(fake.rpcCalls[0]).toEqual({
+    name: 'cleanup_auth_audit_log',
+    args: { p_retention_days: 30 },
+  });
+  fake.fail('rpc.cleanup_auth_audit_log', { message: 'timeout' });
+  await expect(jobs.cleanupAuditLog()).rejects.toThrow('timeout');
 });

@@ -54,6 +54,20 @@ SELECT tests.assert_equals(
      WHERE id = 'eeeeeeee-0000-0000-0000-000000000001'),
     'edited -122.4194', 'an older edit does not replace a newer one');
 
+-- ---- A recording survives an edit from a device that has not seen it --------
+
+UPDATE public.loci SET audio_url = 'a/1.m4a', client_updated_at = clock_timestamp()
+WHERE id = 'eeeeeeee-0000-0000-0000-000000000001';
+UPDATE public.loci SET audio_url = NULL, transcription = 'typo fixed', client_updated_at = clock_timestamp()
+WHERE id = 'eeeeeeee-0000-0000-0000-000000000001';
+SELECT tests.assert_equals(
+    (SELECT transcription || ' ' || audio_url FROM public.loci
+     WHERE id = 'eeeeeeee-0000-0000-0000-000000000001'),
+    'typo fixed a/1.m4a', 'an edit without a path keeps the recording');
+UPDATE public.loci SET audio_url = 'a/2.m4a', client_updated_at = clock_timestamp()
+WHERE id = 'eeeeeeee-0000-0000-0000-000000000001';
+SELECT tests.assert_equals((SELECT audio_url FROM public.loci), 'a/2.m4a', 'a new path replaces the old one');
+
 -- ---- Delete on device A, sync on device B ----------------------------------
 
 CREATE TEMP TABLE cursor_b AS SELECT max(updated_at) AS at FROM public.loci;

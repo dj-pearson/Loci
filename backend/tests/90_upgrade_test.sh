@@ -34,6 +34,10 @@ INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
     ('aaaaaaaa-0000-0000-0000-000000000093', 'cat@example.com', '{"full_name": "Cat"}');
 UPDATE public.users SET subscription_tier = 'Family' WHERE display_name = 'ann@example.com';
 UPDATE public.users SET subscription_tier = 'gold' WHERE display_name = 'ben@example.com';
+-- A phone handed from Ann to Ben: both rows name it.
+UPDATE public.users SET apns_token = 'phone', updated_at = '2026-01-01' WHERE display_name = 'ann@example.com';
+UPDATE public.users SET apns_token = 'phone', fcm_token = 'pixel', updated_at = '2026-02-01'
+WHERE display_name = 'ben@example.com';
 
 INSERT INTO public.households (id, name, owner_id)
 SELECT 'dddddddd-0000-0000-0000-000000000091', '  ' || repeat('h', 60), id
@@ -75,6 +79,10 @@ SELECT tests.assert_equals(
     '1:food:t:t:Ann:f:ok:37:-122 2:general:f:f:User:f:orphan share:37:-122 '
         '3:general:f:f:Cat:f:not a member:37:-122 4:general:f:f:Cat:t::37:-122',
     'loci are normalized, wrongly shared notes are private, the generated summary is retired');
+SELECT tests.assert_equals(
+    (SELECT string_agg(u.display_name || ':' || p.platform || ':' || p.token, ',' ORDER BY p.token)
+     FROM public.push_devices p JOIN public.users u ON u.id = p.user_id),
+    'User:ios:phone,User:android:pixel', 'registered phones move to their own table, once each');
 SELECT tests.assert_equals((SELECT max(updated_at) <= clock_timestamp() FROM public.loci), true,
     'no cursor value is in the future');
 SQL

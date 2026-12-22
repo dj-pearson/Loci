@@ -4,6 +4,7 @@ import { rateLimitDefault } from '../middleware/rate-limit.js';
 import { isValidUUID } from '../middleware/validate.js';
 import { apiError, internalError, invalidRequest, readJsonObject } from '../lib/http.js';
 import { log } from '../lib/logger.js';
+import type { PushDevice } from '../lib/push.js';
 import { pushAndPrune } from '../lib/push-tokens.js';
 
 const notifyShare = new Hono<AuthEnv>();
@@ -11,7 +12,7 @@ const notifyShare = new Hono<AuthEnv>();
 interface Claim {
   status: 'claimed' | 'already_sent' | 'not_shared' | 'not_author' | 'not_found';
   author_name?: string;
-  recipients?: Array<{ user_id: string; apns_token: string | null; fcm_token: string | null }>;
+  recipients?: Array<{ user_id: string; devices: PushDevice[] }>;
 }
 
 // POST /api/household/notify-share
@@ -55,14 +56,7 @@ notifyShare.post('/', authMiddleware, rateLimitDefault, async (c) => {
   };
   await Promise.all(
     (claim.recipients ?? []).map((recipient) =>
-      pushAndPrune(
-        {
-          userId: recipient.user_id,
-          apnsToken: recipient.apns_token,
-          fcmToken: recipient.fcm_token,
-        },
-        message
-      )
+      pushAndPrune({ userId: recipient.user_id, devices: recipient.devices }, message)
     )
   );
   return c.json({ status: 'sent' });

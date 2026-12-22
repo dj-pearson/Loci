@@ -17,11 +17,11 @@ it('finishes the request in flight after SIGTERM, then exits 0', async () => {
   // A database that takes a while, so the webhook is still open when the signal lands.
   let reached!: () => void;
   const databaseReached = new Promise<void>((resolve) => (reached = resolve));
-  const database = createServer((_request, response) => {
+  const database = createServer((request, response) => {
     reached();
     setTimeout(() => {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end('{"status":"applied"}');
+      response.end(request.url?.includes('/rpc/') ? '{"status":"applied"}' : '[]');
     }, 700);
   }).listen(0);
   await once(database, 'listening');

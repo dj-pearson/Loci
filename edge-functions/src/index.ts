@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import cron from 'node-cron';
 import { createApp } from './app.js';
-import { cleanupLoginAttempts, purgeDeletedLoci } from './jobs/maintenance.js';
+import { cleanupAuditLog, cleanupLoginAttempts, purgeDeletedLoci } from './jobs/maintenance.js';
 import { closeRedis, getRedisClient } from './middleware/rate-limit.js';
 import { generateDigests } from './routes/push-digest.js';
 import { checkConfig } from './lib/config.js';
@@ -37,6 +37,7 @@ const tasks = [
   // Hourly: each run sends to the time zones where it is Sunday 10:00.
   schedule('0 * * * *', 'push-digest', () => generateDigests()),
   schedule('10 3 * * *', 'cleanup-login-attempts', cleanupLoginAttempts),
+  schedule('15 3 * * *', 'cleanup-audit-log', cleanupAuditLog),
   schedule('20 3 * * *', 'purge-deleted-loci', purgeDeletedLoci),
 ];
 

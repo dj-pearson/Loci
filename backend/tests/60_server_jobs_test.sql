@@ -62,6 +62,22 @@ BEGIN
     PERFORM tests.assert_equals(
         public.apply_revenuecat_transfer('t3', ARRAY[gen_random_uuid()], ARRAY[gen_random_uuid()], t0)->>'status',
         'unmatched', 'a transfer between unknown customers is reported');
+
+    RAISE NOTICE 'revenuecat: a looked-up plan';
+    PERFORM tests.assert_equals(public.sync_subscription_tier(ann, 'family', now() + interval '1 hour'),
+        'family', 'a newer answer is stored');
+    PERFORM tests.assert_equals(public.sync_subscription_tier(ann, 'free', now() + interval '59 minutes'),
+        'family', 'an answer older than the last change is not, and the stored plan comes back');
+    PERFORM tests.assert_equals(public.sync_subscription_tier(ann, 'family', now() + interval '3 hours'),
+        'family', 'the same plan again');
+    PERFORM tests.assert_equals(
+        public.apply_revenuecat_event('l1', 'RENEWAL', ARRAY[ann], 'premium', t0 + 7200000)->>'status',
+        'applied', 'which does not make a later event look old');
+    PERFORM tests.assert_equals(
+        public.sync_subscription_tier(gen_random_uuid(), 'premium', now()), NULL::text, 'no profile');
+    PERFORM tests.assert_error(
+        format('SELECT public.sync_subscription_tier(%L, %L, now())', ann, 'gold'),
+        '22023', 'an unknown tier is refused here too');
 END
 $$;
 
@@ -75,7 +91,7 @@ SELECT tests.make_user('Chi') AS chi, tests.make_user('Utc') AS utc, tests.make_
        tests.make_user('Off') AS opted_out, tests.make_user('Idle') AS idle,
        tests.make_user('Bare') AS tokenless;
 GRANT SELECT ON digest_ids TO service_role;
-UPDATE public.users u SET apns_token = 'tok', timezone = v.tz, digest_enabled = v.enabled
+UPDATE public.users u SET apns_token = 'tok-' || u.id, timezone = v.tz, digest_enabled = v.enabled
 FROM digest_ids d, LATERAL (VALUES
     (d.chi, 'America/Chicago', true), (d.utc, NULL, true), (d.bad, 'Mars/Base', true),
     (d.opted_out, NULL, false), (d.idle, NULL, true)) v (id, tz, enabled)
@@ -104,6 +120,10 @@ BEGIN
         (SELECT row(user_id, weekly_count, total_count, top_location)::text
          FROM public.weekly_digest_batch('2026-07-05 15:00Z')),
         row(d.chi, 2, 3, 'Cafe')::text, 'at 10:00 in Chicago: only Chicago, with its counts');
+    PERFORM tests.assert_equals(
+        (SELECT devices FROM public.weekly_digest_batch('2026-07-05 15:00Z')),
+        jsonb_build_array(jsonb_build_object('platform', 'ios', 'token', 'tok-' || d.chi)),
+        'with the phones to send to');
     PERFORM tests.assert_equals(
         (SELECT count(*)::int FROM public.weekly_digest_batch('2026-07-05 14:00Z')
          WHERE user_id = d.chi), 0, 'not at 09:00 in Chicago');
@@ -159,6 +179,47 @@ BEGIN
     PERFORM tests.assert_equals(public.cleanup_login_attempts(-1), 1,
         'a negative retention is treated as one day');
     PERFORM tests.assert_equals(public.health_check_ping(), true, 'health ping answers');
+END
+$$;
+RESET ROLE;
+
+-- ---- Sign-in records --------------------------------------------------------
+
+CREATE TEMP TABLE audit AS
+SELECT v.* FROM ids a, ids b, LATERAL (VALUES
+    ('own login', json_build_object('actor_id', a.auth_id, 'actor_username', 'a@example.com'), 1),
+    ('deletion', json_build_object('actor_id', '00000000-0000-0000-0000-000000000000',
+        'traits', json_build_object('user_id', a.auth_id, 'user_email', 'A@example.com')), 0),
+    ('failed login', json_build_object('actor_username', 'A@Example.com'), 0),
+    ('other login', json_build_object('actor_id', b.auth_id, 'actor_username', 'b@example.com'), 29),
+    ('old login', json_build_object('actor_id', b.auth_id, 'actor_username', 'b@example.com'), 31),
+    ('admin', json_build_object('actor_id', '00000000-0000-0000-0000-000000000000'), 1),
+    ('gone', json_build_object('actor_id', gen_random_uuid(), 'actor_username', 'x@example.com'), 1)
+) v (what, payload, days)
+WHERE a.who = 'Ann' AND b.who = 'Ben';
+INSERT INTO auth.audit_log_entries (payload, created_at, ip_address)
+SELECT jsonb_set(payload::jsonb, '{action}', to_jsonb(what))::json, now() - make_interval(days => days),
+       '203.0.113.7' FROM audit;
+GRANT SELECT ON auth.audit_log_entries TO service_role;
+SET ROLE service_role;
+DO $$
+DECLARE
+    ann UUID := (SELECT auth_id FROM ids WHERE who = 'Ann');
+    left_over CONSTANT TEXT :=
+        'SELECT string_agg(payload->>''action'', '','' ORDER BY payload->>''action'') FROM auth.audit_log_entries';
+    actions TEXT;
+BEGIN
+    RAISE NOTICE 'audit log: erasure and retention';
+    PERFORM tests.assert_equals(public.delete_auth_audit_entries(ann, 'a@example.com'), 3,
+        'every record of the person goes, the one of the deletion included');
+    EXECUTE left_over INTO actions;
+    PERFORM tests.assert_equals(actions, 'admin,gone,old login,other login', 'and nobody else''s');
+    PERFORM tests.assert_equals(public.delete_auth_audit_entries(gen_random_uuid(), ''), 0,
+        'an account without an address matches nothing by address');
+    PERFORM tests.assert_equals(public.cleanup_auth_audit_log(30), 2,
+        'the daily run removes old records and those of accounts that are gone');
+    EXECUTE left_over INTO actions;
+    PERFORM tests.assert_equals(actions, 'admin,other login', 'and keeps the recent rest');
 END
 $$;
 RESET ROLE;

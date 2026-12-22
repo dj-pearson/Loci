@@ -60,6 +60,15 @@ export async function purgeDeletedLoci(): Promise<{ purged: number; failed: numb
   }
 }
 
+/** GoTrue never deletes its sign-in records, which hold the email and IP address. */
+export async function cleanupAuditLog(): Promise<{ recordsDeleted: number }> {
+  const { data, error } = await getSupabaseAdmin().rpc('cleanup_auth_audit_log', {
+    p_retention_days: RETENTION_DAYS,
+  });
+  if (error) throw new Error(`audit log cleanup failed: ${error.message}`);
+  return { recordsDeleted: Number(data) };
+}
+
 export async function cleanupLoginAttempts(): Promise<{ recordsDeleted: number }> {
   const { data, error } = await getSupabaseAdmin().rpc('cleanup_login_attempts', {
     p_retention_days: RETENTION_DAYS,

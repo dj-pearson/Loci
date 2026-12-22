@@ -21,7 +21,7 @@ beforeEach(async () => {
     tables: {
       users: [
         { id: OWNER, auth_id: 'auth-owner', subscription_tier: 'family' },
-        { id: GUEST, auth_id: 'auth-guest', subscription_tier: 'free', apns_token: 'ios-1' },
+        { id: GUEST, auth_id: 'auth-guest', subscription_tier: 'free' },
       ],
       households: [
         {
@@ -197,14 +197,17 @@ describe('accept', () => {
 
 describe('notify-share', () => {
   const pushes = vi.fn();
+  const PHONE = { platform: 'ios', token: 'ios-1' };
+  const IPAD = { platform: 'ios', token: 'ios-2' };
   beforeEach(async () => {
-    pushes.mockReset().mockResolvedValue({ delivered: ['ios'], invalid: [], failed: [] });
+    pushes.mockReset().mockResolvedValue({ delivered: [PHONE], invalid: [], failed: [] });
     vi.doMock('../src/lib/push.js', async (original) => ({
       ...(await original<typeof import('../src/lib/push.js')>()),
       dispatchPush: pushes,
     }));
     ({ post } = await loadApp(fake));
-    claim.recipients = [{ user_id: GUEST, apns_token: 'ios-1', fcm_token: null }];
+    claim.recipients = [{ user_id: GUEST, devices: [PHONE, IPAD] }];
+    fake.tables.push_devices = [{ ...PHONE }, { ...IPAD }];
   });
   afterEach(() => void vi.doUnmock('../src/lib/push.js'));
 
@@ -215,7 +218,7 @@ describe('notify-share', () => {
     });
     expect(fake.rpcCalls[0].args).toEqual({ p_locus_id: LOCUS, p_user_id: OWNER });
     expect(pushes).toHaveBeenCalledTimes(1);
-    expect(pushes.mock.calls[0][0]).toEqual({ userId: GUEST, apnsToken: 'ios-1', fcmToken: null });
+    expect(pushes.mock.calls[0][0]).toEqual({ userId: GUEST, devices: [PHONE, IPAD] });
     expect(pushes.mock.calls[0][1]).toMatchObject({
       body: 'Olive shared a note with your household.',
       locusId: LOCUS.toLowerCase(),
@@ -238,18 +241,9 @@ describe('notify-share', () => {
     expect(pushes).not.toHaveBeenCalled();
   });
 
-  it('forgets a token the platform says is dead', async () => {
-    pushes.mockResolvedValue({ delivered: [], invalid: ['ios'], failed: [] });
+  it('forgets the phone the platform says is gone, and only that one', async () => {
+    pushes.mockResolvedValue({ delivered: [IPAD], invalid: [PHONE], failed: [] });
     await call('notify-share', 'owner', { locusId: LOCUS });
-    expect(fake.tables.users[1].apns_token).toBeNull();
-  });
-
-  it('keeps a token registered while the send was in flight', async () => {
-    pushes.mockImplementation(async () => {
-      fake.tables.users[1].apns_token = 'ios-2';
-      return { delivered: [], invalid: ['ios'], failed: [] };
-    });
-    await call('notify-share', 'owner', { locusId: LOCUS });
-    expect(fake.tables.users[1].apns_token).toBe('ios-2');
+    expect(fake.tables.push_devices).toEqual([IPAD]);
   });
 });

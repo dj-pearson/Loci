@@ -1,19 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApnsRequest, ApnsResponse } from '../src/lib/apns.js';
-import type { DispatchOptions } from '../src/lib/push.js';
+import type { DispatchOptions, PushDevice } from '../src/lib/push.js';
 import { captureLog, loadApp } from './helpers/app.js';
 import { createSupabaseFake, type SupabaseFake } from './helpers/supabase-fake.js';
 
 interface DigestRow {
   user_id: string;
-  apns_token: string | null;
-  fcm_token: string | null;
+  devices: PushDevice[];
   weekly_count: number;
   total_count: number;
   top_location: string | null;
 }
 
 let fake: SupabaseFake;
+const ios = (token: string): PushDevice => ({ platform: 'ios', token });
+const android = (token: string): PushDevice => ({ platform: 'android', token });
+const tokensLeft = () => fake.tables.push_devices.map((device) => device.token);
 
 /**
  * Who is due, and their counts, is SQL: weekly_digest_batch, tested in
@@ -21,15 +23,14 @@ let fake: SupabaseFake;
  */
 function digestFake(people: Array<Partial<DigestRow> & { user_id: string }>) {
   const rows = people.map((person) => ({
-    apns_token: null,
-    fcm_token: null,
+    devices: [],
     weekly_count: 2,
     total_count: 7,
     top_location: 'Main Street',
     ...person,
   }));
   return createSupabaseFake({
-    tables: { users: rows.map((row) => ({ id: row.user_id, ...row })) },
+    tables: { push_devices: rows.flatMap((row) => row.devices.map((device) => ({ ...device }))) },
     rpc: {
       weekly_digest_batch: ({ p_after, p_limit }) =>
         rows.filter((row) => p_after === null || row.user_id > String(p_after)).slice(0, Number(p_limit)),
@@ -101,7 +102,7 @@ afterEach(() => {
 
 describe('generateDigests', () => {
   it('sends one digest per eligible user and reports the count', async () => {
-    fake = digestFake([{ user_id: 'u1', apns_token: 'tok-1' }]);
+    fake = digestFake([{ user_id: 'u1', devices: [ios('tok-1')] }]);
     const { transport, seen } = transportReturning([{ status: 200, body: '' }]);
     const generateDigests = await loadGenerateDigests();
 
@@ -110,17 +111,46 @@ describe('generateDigests', () => {
     expect(result).toEqual({ sent: 1, skipped: 0, invalidated: 0 });
     expect(seen).toHaveLength(1);
     expect(seen[0].path).toBe('/3/device/tok-1');
-    // The body should carry the computed weekly/total figures.
-    const body = JSON.parse(seen[0].body);
-    expect(body.aps.alert.body).toContain('2 loci this week');
-    expect(body.aps.alert.body).toContain('Total: 7 loci');
-    expect(body.aps.alert.body).toContain('Most visited: Main Street');
+    expect(JSON.parse(seen[0].body).aps.alert).toEqual({
+      title: 'Your week in Lociate',
+      body: 'You saved 2 notes this week. You have 7 notes in all, most at Main Street.',
+    });
+  });
+
+  it.each([
+    [0, 3, null, 'You saved no notes this week. You have 3 notes in all.'],
+    [1, 1, 'Cafe', 'You saved 1 note this week. You have 1 note in all.'],
+  ])('words %i new of %i notes', async (weekly_count, total_count, top_location, expected) => {
+    fake = digestFake([
+      { user_id: 'u1', devices: [ios('tok-1')], weekly_count, total_count, top_location },
+    ]);
+    const { transport, seen } = transportReturning([{ status: 200, body: '' }]);
+    const generateDigests = await loadGenerateDigests();
+    await generateDigests(apnsOnly(transport));
+    expect(JSON.parse(seen[0].body).aps.alert.body).toBe(expected);
+  });
+
+  it('reaches both iPhones of one person and counts one digest', async () => {
+    fake = digestFake([{ user_id: 'u1', devices: [ios('phone'), ios('old-phone')] }]);
+    const seen: string[] = [];
+    const generateDigests = await loadGenerateDigests();
+    const result = await generateDigests(
+      apnsOnly(async ({ path }) => {
+        seen.push(path);
+        return path.endsWith('old-phone')
+          ? { status: 410, body: JSON.stringify({ reason: 'Unregistered' }) }
+          : { status: 200, body: '' };
+      })
+    );
+    expect(seen.sort()).toEqual(['/3/device/old-phone', '/3/device/phone']);
+    expect(result).toEqual({ sent: 1, skipped: 0, invalidated: 1 });
+    expect(tokensLeft()).toEqual(['phone']);
   });
 
   it('clears the stored token when APNs says the device is unregistered', async () => {
     // Previously nothing could clear a dead token, because the sender always
     // reported success — so the same dead token was retried every week forever.
-    fake = digestFake([{ user_id: 'u1', apns_token: 'dead-token' }]);
+    fake = digestFake([{ user_id: 'u1', devices: [ios('dead-token')] }]);
     const { transport } = transportReturning([
       { status: 410, body: JSON.stringify({ reason: 'Unregistered' }) },
     ]);
@@ -129,11 +159,11 @@ describe('generateDigests', () => {
     const result = await generateDigests(apnsOnly(transport, { sleep: async () => {} }));
 
     expect(result).toEqual({ sent: 0, skipped: 0, invalidated: 1 });
-    expect(fake.tables.users[0].apns_token).toBeNull();
+    expect(tokensLeft()).toEqual([]);
   });
 
   it('counts a transient failure as skipped and leaves the token in place', async () => {
-    fake = digestFake([{ user_id: 'u1', apns_token: 'tok-1' }]);
+    fake = digestFake([{ user_id: 'u1', devices: [ios('tok-1')] }]);
     const { transport } = transportReturning([{ status: 503, body: '' }]);
     const generateDigests = await loadGenerateDigests();
 
@@ -142,11 +172,11 @@ describe('generateDigests', () => {
     );
 
     expect(result).toEqual({ sent: 0, skipped: 1, invalidated: 0 });
-    expect(fake.tables.users[0].apns_token).toBe('tok-1');
+    expect(tokensLeft()).toEqual(['tok-1']);
   });
 
   it('does not report deliveries when APNs is not configured', async () => {
-    fake = digestFake([{ user_id: 'u1', apns_token: 'tok-1' }]);
+    fake = digestFake([{ user_id: 'u1', devices: [ios('tok-1')] }]);
     const generateDigests = await loadGenerateDigests();
 
     const result = await generateDigests({ apns: { config: null }, fcm: { config: null } });
@@ -155,7 +185,7 @@ describe('generateDigests', () => {
   });
 
   it('skips users with no token without contacting APNs', async () => {
-    fake = digestFake([{ user_id: 'u1', apns_token: null }]);
+    fake = digestFake([{ user_id: 'u1', devices: [] }]);
     const { transport, seen } = transportReturning([{ status: 200, body: '' }]);
     const generateDigests = await loadGenerateDigests();
 
@@ -168,7 +198,7 @@ describe('generateDigests', () => {
   it('pages through everyone who is due, with one clock for the run', async () => {
     const people = Array.from({ length: 1001 }, (_, i) => ({
       user_id: `u${String(i).padStart(4, '0')}`,
-      apns_token: `tok-${i}`,
+      devices: [ios(`tok-${i}`)],
     }));
     fake = digestFake(people);
     const { transport, seen } = transportReturning([{ status: 200, body: '' }]);
@@ -191,7 +221,7 @@ describe('generateDigests', () => {
     // The digest query filtered on `.not('apns_token', 'is', null)`, so a user with
     // only an FCM token was never even considered.
     fake = digestFake([
-      { user_id: 'u1', apns_token: null, fcm_token: 'android-token' },
+      { user_id: 'u1', devices: [android('android-token')] },
     ]);
     const fcmSends: string[] = [];
     const generateDigests = await loadGenerateDigests();
@@ -219,9 +249,9 @@ describe('generateDigests', () => {
     expect(JSON.parse(fcmSends[0]).message.token).toBe('android-token');
   });
 
-  it('clears fcm_token, not apns_token, when FCM reports UNREGISTERED', async () => {
+  it('forgets every phone FCM reports as UNREGISTERED', async () => {
     fake = digestFake([
-      { user_id: 'u1', apns_token: null, fcm_token: 'dead-android' },
+      { user_id: 'u1', devices: [android('dead-android'), android('dead-too')] },
     ]);
     const generateDigests = await loadGenerateDigests();
 
@@ -244,8 +274,8 @@ describe('generateDigests', () => {
       },
     });
 
-    expect(result).toEqual({ sent: 0, skipped: 0, invalidated: 1 });
-    expect(fake.tables.users[0].fcm_token).toBeNull();
+    expect(result).toEqual({ sent: 0, skipped: 0, invalidated: 2 });
+    expect(tokensLeft()).toEqual([]);
   });
 
   it('returns zeroed counts when there are no users at all', async () => {

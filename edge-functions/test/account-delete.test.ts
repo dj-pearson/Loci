@@ -42,6 +42,11 @@ async function setup(options: FakeOptions & { jwt?: string; lastSignIn?: number 
         last_sign_in_at: new Date(options.lastSignIn ?? minutesAgo(1)).toISOString(),
       },
     },
+    rpc: {
+      // Wrong before deleteUser: GoTrue writes one more record then.
+      delete_auth_audit_entries: () =>
+        fake.client.auth.admin.deleteUser.mock.calls.length ? 3 : expect.fail('called too early'),
+    },
     ...options,
   });
   const { post } = await loadApp(fake);
@@ -75,6 +80,21 @@ describe('POST /api/account/delete', () => {
     expect(fake.tables.household_members).toEqual([]);
     expect(fake.tables.login_attempts).toEqual([{ email: 'other@example.com' }]);
     expect([...fake.objects]).toEqual([`${OTHER_ID}/c.m4a`]);
+  });
+
+  it('removes the sign-in records once the account is gone', async () => {
+    const { fake, remove } = await setup();
+    expect((await remove()).status).toBe(200);
+    expect(fake.rpcCalls).toEqual([
+      { name: 'delete_auth_audit_entries', args: { p_auth_id: AUTH_ID, p_email: EMAIL } },
+    ]);
+  });
+
+  it('still reports success when those records fail, because the account is gone', async () => {
+    const { fake, remove } = await setup();
+    fake.fail('rpc.delete_auth_audit_entries', { message: 'timeout' });
+    expect((await remove()).status).toBe(200);
+    expect(logs.join()).toContain('sign-in records not removed yet');
   });
 
   it('removes audio beyond the first storage page', async () => {

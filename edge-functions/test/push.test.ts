@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetApnsTokenCache, type ApnsConfig, type ApnsRequest } from '../src/lib/apns.js';
 import { resetFcmTokenCache, type FcmConfig, type FcmRequest } from '../src/lib/fcm.js';
-import { dispatchPush, tokenColumnFor } from '../src/lib/push.js';
+import { dispatchPush, type PushDevice } from '../src/lib/push.js';
 
 let apnsConfig: ApnsConfig;
 let fcmConfig: FcmConfig;
@@ -65,14 +65,18 @@ function fcmTransport(status: number, body = '{}') {
   };
 }
 
+const ios = (token: string): PushDevice => ({ platform: 'ios', token });
+const android = (token: string): PushDevice => ({ platform: 'android', token });
+const platforms = (devices: PushDevice[]) => devices.map((device) => device.platform).sort();
+
 const message = { title: 'Digest', body: '2 loci this week' };
 const noSleep = async () => {};
 
 describe('dispatchPush', () => {
-  it('reports noTokens when the recipient has neither token', async () => {
-    const result = await dispatchPush({ userId: 'u1' }, message);
+  it('sends nothing to someone without a phone', async () => {
+    const result = await dispatchPush({ userId: 'u1', devices: [] }, message);
 
-    expect(result).toEqual({ delivered: [], invalid: [], failed: [], noTokens: true });
+    expect(result).toEqual({ delivered: [], invalid: [], failed: [] });
   });
 
   it('sends to iOS only when only an APNs token exists', async () => {
@@ -80,12 +84,12 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     const result = await dispatchPush(
-      { userId: 'u1', apnsToken: 'ios-token' },
+      { userId: 'u1', devices: [ios('ios-token')] },
       message,
       { apns: { config: apnsConfig, transport: apns.transport }, fcm: { config: fcmConfig, transport: fcm.transport } }
     );
 
-    expect(result.delivered).toEqual(['ios']);
+    expect(platforms(result.delivered)).toEqual(['ios']);
     expect(apns.seen).toHaveLength(1);
     expect(fcm.sends()).toHaveLength(0);
   });
@@ -97,12 +101,12 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     const result = await dispatchPush(
-      { userId: 'u1', fcmToken: 'android-token' },
+      { userId: 'u1', devices: [android('android-token')] },
       message,
       { apns: { config: apnsConfig, transport: apns.transport }, fcm: { config: fcmConfig, transport: fcm.transport } }
     );
 
-    expect(result.delivered).toEqual(['android']);
+    expect(platforms(result.delivered)).toEqual(['android']);
     expect(fcm.sends()).toHaveLength(1);
     expect(apns.seen).toHaveLength(0);
   });
@@ -112,14 +116,35 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     const result = await dispatchPush(
-      { userId: 'u1', apnsToken: 'ios-token', fcmToken: 'android-token' },
+      { userId: 'u1', devices: [ios('ios-token'), android('android-token')] },
       message,
       { apns: { config: apnsConfig, transport: apns.transport }, fcm: { config: fcmConfig, transport: fcm.transport } }
     );
 
-    expect(result.delivered.sort()).toEqual(['android', 'ios']);
+    expect(platforms(result.delivered)).toEqual(['android', 'ios']);
     expect(apns.seen).toHaveLength(1);
     expect(fcm.sends()).toHaveLength(1);
+  });
+
+  it('sends to two phones on the same platform and says which one is gone', async () => {
+    const seen: string[] = [];
+    const result = await dispatchPush(
+      { userId: 'u1', devices: [ios('phone'), ios('old-phone')] },
+      message,
+      {
+        apns: {
+          config: apnsConfig,
+          transport: async ({ path }) => {
+            seen.push(path);
+            return path.endsWith('/phone')
+              ? { status: 200, body: '' }
+              : { status: 410, body: JSON.stringify({ reason: 'Unregistered' }) };
+          },
+        },
+      }
+    );
+    expect(seen).toHaveLength(2);
+    expect(result).toEqual({ delivered: [ios('phone')], invalid: [ios('old-phone')], failed: [] });
   });
 
   it('passes the locus id in each platform\'s expected key casing', async () => {
@@ -127,7 +152,7 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     await dispatchPush(
-      { userId: 'u1', apnsToken: 'ios', fcmToken: 'android' },
+      { userId: 'u1', devices: [ios('ios'), android('android')] },
       { ...message, locusId: 'locus-42' },
       { apns: { config: apnsConfig, transport: apns.transport }, fcm: { config: fcmConfig, transport: fcm.transport } }
     );
@@ -142,7 +167,7 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     const result = await dispatchPush(
-      { userId: 'u1', apnsToken: 'dead-ios', fcmToken: 'live-android' },
+      { userId: 'u1', devices: [ios('dead-ios'), android('live-android')] },
       message,
       {
         apns: { config: apnsConfig, transport: apns.transport, sleep: noSleep },
@@ -150,8 +175,8 @@ describe('dispatchPush', () => {
       }
     );
 
-    expect(result.invalid).toEqual(['ios']);
-    expect(result.delivered).toEqual(['android']);
+    expect(platforms(result.invalid)).toEqual(['ios']);
+    expect(platforms(result.delivered)).toEqual(['android']);
     expect(result.failed).toEqual([]);
   });
 
@@ -161,7 +186,7 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     const result = await dispatchPush(
-      { userId: 'u1', apnsToken: 'ios', fcmToken: 'android' },
+      { userId: 'u1', devices: [ios('ios'), android('android')] },
       message,
       {
         apns: { config: apnsConfig, transport: apns.transport, sleep: noSleep, maxAttempts: 1 },
@@ -170,21 +195,21 @@ describe('dispatchPush', () => {
     );
 
     // A 503 must not cause the token to be wiped from the database.
-    expect(result.failed).toEqual(['ios']);
+    expect(platforms(result.failed)).toEqual(['ios']);
     expect(result.invalid).toEqual([]);
-    expect(result.delivered).toEqual(['android']);
+    expect(platforms(result.delivered)).toEqual(['android']);
   });
 
   it('treats an unconfigured platform as failed rather than invalid', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = await dispatchPush(
-      { userId: 'u1', apnsToken: 'ios', fcmToken: 'android' },
+      { userId: 'u1', devices: [ios('ios'), android('android')] },
       message,
       { apns: { config: null }, fcm: { config: null } }
     );
 
-    expect(result.failed.sort()).toEqual(['android', 'ios']);
+    expect(platforms(result.failed)).toEqual(['android', 'ios']);
     // Critically: missing credentials must never wipe a user's tokens.
     expect(result.invalid).toEqual([]);
   });
@@ -194,7 +219,7 @@ describe('dispatchPush', () => {
     const fcm = fcmTransport(200);
 
     const result = await dispatchPush(
-      { userId: 'u1', apnsToken: 'ios', fcmToken: 'android' },
+      { userId: 'u1', devices: [ios('ios'), android('android')] },
       message,
       {
         apns: {
@@ -209,14 +234,7 @@ describe('dispatchPush', () => {
       }
     );
 
-    expect(result.delivered).toEqual(['android']);
-    expect(result.failed).toEqual(['ios']);
-  });
-});
-
-describe('tokenColumnFor', () => {
-  it('maps each platform to its users column', () => {
-    expect(tokenColumnFor('ios')).toBe('apns_token');
-    expect(tokenColumnFor('android')).toBe('fcm_token');
+    expect(platforms(result.delivered)).toEqual(['android']);
+    expect(platforms(result.failed)).toEqual(['ios']);
   });
 });

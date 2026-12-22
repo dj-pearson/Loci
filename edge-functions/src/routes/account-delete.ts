@@ -94,6 +94,16 @@ accountDelete.post('/delete', async (c) => {
       throw new DeletionFailure('auth-user', error.message);
     }
 
+    // After the account, because GoTrue records the deletion with the address in it. The
+    // account is gone by now, so a failure is not the caller's: the daily job finishes it.
+    const { error: auditError } = await supabase.rpc('delete_auth_audit_entries', {
+      p_auth_id: user.id,
+      p_email: user.email ?? '',
+    });
+    if (auditError) {
+      log.error('sign-in records not removed yet', { authId: user.id, error: auditError.message });
+    }
+
     log.info('account deleted', { authId: user.id, audioObjectsRemoved });
     return c.json({ success: true });
   } catch (error) {

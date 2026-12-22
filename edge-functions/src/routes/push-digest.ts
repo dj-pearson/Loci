@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { getSupabaseAdmin } from '../middleware/auth.js';
 import { internalAuth } from '../middleware/internal-auth.js';
 import { invalidRequest, parseJsonObject } from '../lib/http.js';
-import type { DispatchOptions } from '../lib/push.js';
+import type { DispatchOptions, PushDevice } from '../lib/push.js';
 import { pushAndPrune } from '../lib/push-tokens.js';
 
 const pushDigest = new Hono();
@@ -13,14 +13,13 @@ const CONCURRENT_SENDS = 10;
 export interface DigestResult {
   sent: number;
   skipped: number;
-  /** Tokens the platform rejected as permanently dead, now cleared. */
+  /** Tokens the platform rejected as permanently dead, now forgotten. */
   invalidated: number;
 }
 
 interface DigestRow {
   user_id: string;
-  apns_token: string | null;
-  fcm_token: string | null;
+  devices: PushDevice[];
   weekly_count: number;
   total_count: number;
   top_location: string | null;
@@ -33,11 +32,11 @@ export interface DigestOptions {
 }
 
 function digestBody(row: DigestRow): string {
-  const weekly = Number(row.weekly_count);
-  const parts = [`You created ${weekly} ${weekly === 1 ? 'locus' : 'loci'} this week.`];
-  if (row.top_location) parts.push(`Most visited: ${row.top_location}.`);
-  parts.push(`Total: ${row.total_count} loci.`);
-  return parts.join(' ');
+  const notes = (count: number) => `${count || 'no'} ${count === 1 ? 'note' : 'notes'}`;
+  const total = Number(row.total_count);
+  // The place covers all notes, not this week's, and with one note it would say nothing.
+  const place = total > 1 && row.top_location ? `, most at ${row.top_location}` : '';
+  return `You saved ${notes(Number(row.weekly_count))} this week. You have ${notes(total)} in all${place}.`;
 }
 
 /**
@@ -65,9 +64,9 @@ export async function generateDigests(options: DigestOptions = {}): Promise<Dige
       await Promise.all(
         rows.slice(i, i + CONCURRENT_SENDS).map(async (row) => {
           const outcome = await pushAndPrune(
-            { userId: row.user_id, apnsToken: row.apns_token, fcmToken: row.fcm_token },
+            { userId: row.user_id, devices: row.devices },
             {
-              title: 'Your Weekly Loci Digest',
+              title: 'Your week in Lociate',
               body: digestBody(row),
               threadId: 'weekly-digest',
               // A repeated run replaces the notification instead of stacking one.
