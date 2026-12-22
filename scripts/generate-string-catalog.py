@@ -33,15 +33,32 @@ INFO_CATALOG = os.path.join(APP_DIR, "InfoPlist.xcstrings")
 
 SOURCE_LANGUAGE = "en"
 
-# `String(localized: "…")` with a plain literal. Interpolated literals are skipped
-# deliberately: Foundation resolves those against the interpolated *format*, and
-# emitting the raw Swift expression as a key would never match at runtime.
-LOCALIZED_PATTERN = re.compile(r'String\(\s*localized:\s*"((?:[^"\\]|\\.)*)"')
+LOCALIZED_START = re.compile(r'String\(\s*localized:\s*"')
 
 # Keys that need plural variations. A plural rule cannot be inferred from a key
 # name, and `%lld` binds to the count argument passed by
 # `String(localized:count:)` in Utilities/LocalizedPlural.swift.
 PLURALS: dict[str, dict[str, str]] = {
+    "archived_notes_count": {
+        "one": "%lld voice note archived",
+        "other": "%lld voice notes archived",
+    },
+    "delete_notes_count": {
+        "one": "Delete %lld Note",
+        "other": "Delete %lld Notes",
+    },
+    "delete_notes_warning": {
+        "one": "This will permanently delete %lld voice note and its audio.",
+        "other": "This will permanently delete %lld voice notes and their audio.",
+    },
+    "deleted_recordings_count": {
+        "one": "%lld recording deleted.",
+        "other": "%lld recordings deleted.",
+    },
+    "export_missing_count": {
+        "one": "And %lld more, marked in loci.json.",
+        "other": "And %lld more, marked in loci.json.",
+    },
     "failed_attempt_count": {
         "one": "%lld failed attempt",
         "other": "%lld failed attempts",
@@ -49,6 +66,26 @@ PLURALS: dict[str, dict[str, str]] = {
     "household_member_count": {
         "one": "%lld member",
         "other": "%lld members",
+    },
+    "note_count": {
+        "one": "%lld note",
+        "other": "%lld notes",
+    },
+    "notes_here_count": {
+        "one": "%lld note here",
+        "other": "%lld notes here",
+    },
+    "save_recordings_count": {
+        "one": "Save %lld Recording",
+        "other": "Save %lld Recordings",
+    },
+    "selected_count": {
+        "one": "%lld selected",
+        "other": "%lld selected",
+    },
+    "unreadable_recordings_count": {
+        "one": "%lld recording could not be read.",
+        "other": "%lld recordings could not be read.",
     },
 }
 
@@ -78,13 +115,47 @@ def swift_sources() -> list[str]:
     return paths
 
 
+def localized_literals(source: str) -> list[tuple[int, str, list[str]]]:
+    """Every `String(localized: "...")` in Swift source.
+
+    Gives the position, the key the way Foundation looks it up, and the interpolated
+    expressions. Foundation replaces each expression with a format specifier. Here that
+    is always `%@`: check-localization.py keeps bare numbers out of these literals.
+    """
+    found = []
+    for match in LOCALIZED_START.finditer(source):
+        text: list[str] = []
+        expressions: list[str] = []
+        position = match.end()
+        while source[position] != '"':
+            if source[position] != "\\":
+                text.append(source[position])
+                position += 1
+            elif source[position + 1] == "(":
+                start = position + 2
+                depth, position = 1, start
+                while depth:
+                    depth += {"(": 1, ")": -1}.get(source[position], 0)
+                    position += 1
+                expressions.append(source[start : position - 1])
+                text.append("\0")
+            else:
+                escaped = source[position + 1]
+                text.append({"n": "\n", "t": "\t"}.get(escaped, escaped))
+                position += 2
+        key = "".join(text)
+        if expressions:
+            key = key.replace("%", "%%").replace("\0", "%@")
+        found.append((match.start(), key, expressions))
+    return found
+
+
 def extract_keys() -> set[str]:
-    keys: set[str] = set()
-    for path in swift_sources():
-        for match in LOCALIZED_PATTERN.finditer(open(path).read()):
-            # Unescape the Swift literal so the key matches what the runtime sees.
-            keys.add(match.group(1).replace('\\"', '"').replace("\\\\", "\\"))
-    return keys
+    return {
+        key
+        for path in swift_sources()
+        for _, key, _ in localized_literals(open(path).read())
+    }
 
 
 def build_catalog(keys: set[str]) -> dict:

@@ -1,16 +1,49 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "\"Great coffee spot, try the oat milk latte\"": {
+    "%@ every %@": {
+      "extractionState": "manual"
+    },
+    "%@ left a note here:": {
+      "extractionState": "manual"
+    },
+    "%@ less than paying monthly": {
+      "extractionState": "manual"
+    },
+    "%@ note at %@": {
+      "extractionState": "manual"
+    },
+    "%@ note at %@, shared": {
+      "extractionState": "manual"
+    },
+    "%@ of %@": {
+      "extractionState": "manual"
+    },
+    "%@ of %@ places taken": {
+      "extractionState": "manual"
+    },
+    "%@ per day": {
+      "extractionState": "manual"
+    },
+    "%@ per month": {
+      "extractionState": "manual"
+    },
+    "%@ per week": {
+      "extractionState": "manual"
+    },
+    "%@ per year": {
+      "extractionState": "manual"
+    },
+    "%@. Renews automatically until you cancel in your App Store settings, at least 24 hours before the current period ends.": {
+      "extractionState": "manual"
+    },
+    "%@. Undo is at the bottom of the screen.": {
+      "extractionState": "manual"
+    },
+    "8+ characters": {
       "extractionState": "manual"
     },
     "AI Categorization": {
-      "extractionState": "manual"
-    },
-    "AI categorization": {
-      "extractionState": "manual"
-    },
-    "AI categorization is a Premium feature. Upgrade to automatically organize your loci.": {
       "extractionState": "manual"
     },
     "About": {
@@ -19,13 +52,22 @@
     "Account": {
       "extractionState": "manual"
     },
+    "Account created": {
+      "extractionState": "manual"
+    },
+    "Account deleted": {
+      "extractionState": "manual"
+    },
     "Account temporarily locked": {
       "extractionState": "manual"
     },
-    "Account temporarily locked. Try again in \\(formattedTime(remaining)) or reset your password.": {
+    "Account temporarily locked. Try again in %@ or reset your password.": {
       "extractionState": "manual"
     },
     "Add Note": {
+      "extractionState": "manual"
+    },
+    "Alerts": {
       "extractionState": "manual"
     },
     "Alerts arrive when you return to a place, even with the app closed.": {
@@ -40,7 +82,7 @@
     "Allow Always": {
       "extractionState": "manual"
     },
-    "Already have an account?": {
+    "Allow notifications in iOS Settings to be alerted when you return to a note.": {
       "extractionState": "manual"
     },
     "Always": {
@@ -50,9 +92,6 @@
       "extractionState": "manual"
     },
     "An unnamed place": {
-      "extractionState": "manual"
-    },
-    "And \\(names.count - limit) more, marked in loci.json.": {
       "extractionState": "manual"
     },
     "Another app or a call interrupted the recording. Everything up to then is kept.": {
@@ -73,10 +112,10 @@
     "Archived Notes": {
       "extractionState": "manual"
     },
-    "Are you sure you want to remove \\(member.displayName) from the family?": {
+    "Are you sure you want to remove %@ from the family?": {
       "extractionState": "manual"
     },
-    "Audio engine error: \\(message)": {
+    "Audio engine error: %@": {
       "extractionState": "manual"
     },
     "Authenticate to access your notes": {
@@ -85,7 +124,7 @@
     "Authentication events will appear here.": {
       "extractionState": "manual"
     },
-    "Authentication failed: \\(underlying.localizedDescription)": {
+    "Authentication failed: %@": {
       "extractionState": "manual"
     },
     "Billing": {
@@ -97,13 +136,16 @@
     "Biometric authentication is not available on this device.": {
       "extractionState": "manual"
     },
+    "Biometric unlock": {
+      "extractionState": "manual"
+    },
+    "Biometric unlock failed": {
+      "extractionState": "manual"
+    },
     "Biometrics": {
       "extractionState": "manual"
     },
     "Browse voice notes in a list": {
-      "extractionState": "manual"
-    },
-    "Build": {
       "extractionState": "manual"
     },
     "Cancel": {
@@ -139,13 +181,16 @@
     "Cloud Sync": {
       "extractionState": "manual"
     },
-    "Cloud sync": {
-      "extractionState": "manual"
-    },
     "Cloud sync requires a Premium subscription. Upgrade to back up and sync across devices.": {
       "extractionState": "manual"
     },
     "Code expires in 48 hours": {
+      "extractionState": "manual"
+    },
+    "Come back to it": {
+      "extractionState": "manual"
+    },
+    "Compare the Plans": {
       "extractionState": "manual"
     },
     "Confirm Password": {
@@ -169,28 +214,22 @@
     "Could not sign out. Please try again.": {
       "extractionState": "manual"
     },
-    "Could not start recording. Check microphone access.": {
-      "extractionState": "manual"
-    },
     "Create Account": {
       "extractionState": "manual"
     },
     "Create Family": {
       "extractionState": "manual"
     },
-    "Create a household and share voice notes with your family. Leave tips, reminders, and memories for each other.": {
+    "Create a family": {
+      "extractionState": "manual"
+    },
+    "Create an Account": {
       "extractionState": "manual"
     },
     "Creating a family is part of the Family plan. Joining one is free.": {
       "extractionState": "manual"
     },
     "Creating a household needs the Family plan. If you just subscribed, try again in a few minutes.": {
-      "extractionState": "manual"
-    },
-    "Current Plan": {
-      "extractionState": "manual"
-    },
-    "Current Tier": {
       "extractionState": "manual"
     },
     "Data": {
@@ -226,9 +265,6 @@
     "Delete Voice Notes": {
       "extractionState": "manual"
     },
-    "Delete \\(selectedOwnLoci().count)": {
-      "extractionState": "manual"
-    },
     "Deleting Account...": {
       "extractionState": "manual"
     },
@@ -236,9 +272,6 @@
       "extractionState": "manual"
     },
     "Device Security Warning": {
-      "extractionState": "manual"
-    },
-    "Device storage full. Archive old loci to free space.": {
       "extractionState": "manual"
     },
     "Device storage is running low. Consider deleting archived audio to free space.": {
@@ -250,40 +283,19 @@
     "Dismiss": {
       "extractionState": "manual"
     },
-    "Dismiss error": {
-      "extractionState": "manual"
-    },
     "Display Name": {
       "extractionState": "manual"
     },
     "Display name": {
       "extractionState": "manual"
     },
-    "Don't have an account?": {
-      "extractionState": "manual"
-    },
     "Done": {
-      "extractionState": "manual"
-    },
-    "Double tap for details": {
       "extractionState": "manual"
     },
     "Double tap to pause": {
       "extractionState": "manual"
     },
     "Double tap to play": {
-      "extractionState": "manual"
-    },
-    "Double tap to start recording": {
-      "extractionState": "manual"
-    },
-    "Double tap to stop recording": {
-      "extractionState": "manual"
-    },
-    "Double tap to zoom in": {
-      "extractionState": "manual"
-    },
-    "Drop Your First Locus": {
       "extractionState": "manual"
     },
     "Earlier": {
@@ -316,12 +328,6 @@
     "Enable notifications to be reminded when you return to a saved location.": {
       "extractionState": "manual"
     },
-    "Enable notifications to get reminders when you're near your loci.": {
-      "extractionState": "manual"
-    },
-    "End": {
-      "extractionState": "manual"
-    },
     "Enter the 6-character code from your family member": {
       "extractionState": "manual"
     },
@@ -332,6 +338,9 @@
       "extractionState": "manual"
     },
     "Everything in Premium": {
+      "extractionState": "manual"
+    },
+    "Everything in Premium, shared with up to 6 people.": {
       "extractionState": "manual"
     },
     "Export Failed": {
@@ -346,10 +355,13 @@
     "Face ID": {
       "extractionState": "manual"
     },
-    "Failed to configure audio session: \\(message)": {
+    "Failed sign-in attempt": {
       "extractionState": "manual"
     },
-    "Failed to create audio recorder: \\(message)": {
+    "Failed to configure audio session: %@": {
+      "extractionState": "manual"
+    },
+    "Failed to create audio recorder: %@": {
       "extractionState": "manual"
     },
     "Failed to save changes. Please try again.": {
@@ -379,19 +391,13 @@
     "Family for Life": {
       "extractionState": "manual"
     },
-    "Family sharing": {
-      "extractionState": "manual"
-    },
     "Family sharing disabled on this device.": {
       "extractionState": "manual"
     },
-    "Family sharing requires a Family plan. Upgrade to share loci with up to 6 family members.": {
+    "Family sharing requires a Family plan. Upgrade to share notes with up to 6 family members.": {
       "extractionState": "manual"
     },
-    "Feature": {
-      "extractionState": "manual"
-    },
-    "Feature Comparison": {
+    "Filter": {
       "extractionState": "manual"
     },
     "Finishing your recording...": {
@@ -406,7 +412,16 @@
     "Free": {
       "extractionState": "manual"
     },
-    "Free for \\(freeTrial.text), then \\(billedText). Renews automatically until you cancel in your App Store settings, at least 24 hours before the trial or the current period ends.": {
+    "Free Limit Reached": {
+      "extractionState": "manual"
+    },
+    "Free for %@, then %@. Renews automatically until you cancel in your App Store settings, at least 24 hours before the trial or the current period ends.": {
+      "extractionState": "manual"
+    },
+    "Free parking behind the library after six": {
+      "extractionState": "manual"
+    },
+    "From": {
       "extractionState": "manual"
     },
     "Full-Text Search": {
@@ -436,6 +451,9 @@
     "Good": {
       "extractionState": "manual"
     },
+    "Great coffee on the corner, try the cold brew": {
+      "extractionState": "manual"
+    },
     "Guest": {
       "extractionState": "manual"
     },
@@ -451,6 +469,9 @@
     "Help": {
       "extractionState": "manual"
     },
+    "Hide password": {
+      "extractionState": "manual"
+    },
     "Home": {
       "extractionState": "manual"
     },
@@ -460,13 +481,10 @@
     "Home screen widget": {
       "extractionState": "manual"
     },
-    "Household": {
-      "extractionState": "manual"
-    },
     "Hybrid": {
       "extractionState": "manual"
     },
-    "If \\(email) has an account, we sent it a link. Open it on this iPhone to choose a new password.": {
+    "If %@ has an account, we sent it a link. Open it on this iPhone to choose a new password.": {
       "extractionState": "manual"
     },
     "If you pass a note during quiet hours, the alert arrives when they end.": {
@@ -493,7 +511,7 @@
     "Join my family on Lociate": {
       "extractionState": "manual"
     },
-    "Join my family on Lociate! Use invite code: \\(code)": {
+    "Join my family on Lociate! Use invite code: %@": {
       "extractionState": "manual"
     },
     "Keep as many notes as you like, on all your devices. Family adds sharing with up to 6 people.": {
@@ -511,25 +529,25 @@
     "Leave Family": {
       "extractionState": "manual"
     },
-    "Legal": {
+    "Leave Your First Note": {
       "extractionState": "manual"
     },
-    "Let's Go!": {
+    "Leave notes where they matter": {
+      "extractionState": "manual"
+    },
+    "Leave one here to find it again.": {
+      "extractionState": "manual"
+    },
+    "Let Your Notes Find You": {
+      "extractionState": "manual"
+    },
+    "Library": {
       "extractionState": "manual"
     },
     "List": {
       "extractionState": "manual"
     },
     "Listening...": {
-      "extractionState": "manual"
-    },
-    "Loading map": {
-      "extractionState": "manual"
-    },
-    "Loading voice note": {
-      "extractionState": "manual"
-    },
-    "Loading voice note details": {
       "extractionState": "manual"
     },
     "Locating...": {
@@ -547,9 +565,6 @@
     "Location access has been denied. Please enable it in Settings to use Lociate.": {
       "extractionState": "manual"
     },
-    "Location access is required to pin voice notes. Enable it in Settings.": {
-      "extractionState": "manual"
-    },
     "Location access is restricted on this device.": {
       "extractionState": "manual"
     },
@@ -562,22 +577,16 @@
     "Location is restricted on this iPhone, so alerts can't arrive.": {
       "extractionState": "manual"
     },
-    "Location: \\(placeLabel)": {
+    "Location: %@": {
       "extractionState": "manual"
     },
-    "Loci": {
-      "extractionState": "manual"
-    },
-    "Loci Limit Reached": {
-      "extractionState": "manual"
-    },
-    "Loci limit": {
+    "Lociate alerts you when you return to a place where you left a note.": {
       "extractionState": "manual"
     },
     "Lociate can't see your location. Your recording is safe. Place the pin to save it.": {
       "extractionState": "manual"
     },
-    "Lociate closed before your recording from \\(time) was saved.": {
+    "Lociate closed before your recording from %@ was saved.": {
       "extractionState": "manual"
     },
     "Lociate closed suddenly while you were recording, and that recording can't be played.": {
@@ -592,37 +601,28 @@
     "Lociate is Locked": {
       "extractionState": "manual"
     },
-    "Lociate is voice-first — tap to record, and your note is pinned to where you are. Microphone access is the core of the experience.": {
+    "Lociate listens only while you record. Your words are turned into text on your iPhone.": {
       "extractionState": "manual"
     },
     "Lociate pins each note to a place and alerts you when you come back to it.": {
       "extractionState": "manual"
     },
-    "Lociate sends a notification when you return to a place where you left a voice note — so your memories find you.": {
+    "Lociate pins your voice notes to places.": {
       "extractionState": "manual"
     },
-    "Lociate uses notifications to alert you when you return to a saved location. Enable notifications to receive proximity alerts.": {
+    "Lociate sends an alert when you return to a place where you left a note. You can set quiet hours in Settings.": {
       "extractionState": "manual"
     },
     "Lock Not Turned On": {
       "extractionState": "manual"
     },
-    "Locus Not Found": {
+    "Lowercase letter": {
       "extractionState": "manual"
     },
     "Made by Pearson Media LLC": {
       "extractionState": "manual"
     },
-    "Manage": {
-      "extractionState": "manual"
-    },
-    "Manage Members": {
-      "extractionState": "manual"
-    },
-    "Manage Storage": {
-      "extractionState": "manual"
-    },
-    "Manage Subscription": {
+    "Main Street": {
       "extractionState": "manual"
     },
     "Map": {
@@ -646,6 +646,9 @@
     "Microphone access is required to record voice notes. Please enable it in Settings.": {
       "extractionState": "manual"
     },
+    "Missing": {
+      "extractionState": "manual"
+    },
     "Monthly": {
       "extractionState": "manual"
     },
@@ -655,10 +658,10 @@
     "Move the map until the pin is where this note belongs.": {
       "extractionState": "manual"
     },
-    "Multiple failed attempts. Please wait \\(formattedTime(remaining)).": {
+    "Multiple failed attempts. Please wait %@.": {
       "extractionState": "manual"
     },
-    "Nearby Loci": {
+    "Nearby Notes": {
       "extractionState": "manual"
     },
     "Nearest": {
@@ -679,16 +682,16 @@
     "Newest": {
       "extractionState": "manual"
     },
-    "Next": {
-      "extractionState": "manual"
-    },
     "No Archived Notes": {
       "extractionState": "manual"
     },
-    "No Loci Yet": {
+    "No Notes Yet": {
       "extractionState": "manual"
     },
     "No Results": {
+      "extractionState": "manual"
+    },
+    "No Security Events": {
       "extractionState": "manual"
     },
     "No connection. Nothing was deleted on this iPhone.": {
@@ -703,13 +706,10 @@
     "No household found.": {
       "extractionState": "manual"
     },
-    "No internet connection. Your loci are saved locally.": {
-      "extractionState": "manual"
-    },
     "No microphone input": {
       "extractionState": "manual"
     },
-    "No nearby loci": {
+    "No notes nearby": {
       "extractionState": "manual"
     },
     "No purchases were found for the Apple Account this iPhone uses in the App Store.": {
@@ -721,19 +721,28 @@
     "No transcription available": {
       "extractionState": "manual"
     },
-    "No voice notes match \"\\(query)\"": {
+    "No voice notes match \"%@\"": {
       "extractionState": "manual"
     },
     "Not Now": {
       "extractionState": "manual"
     },
-    "Not selected": {
+    "Not a common password": {
       "extractionState": "manual"
     },
-    "Notes Find You": {
+    "Note": {
+      "extractionState": "manual"
+    },
+    "Note Not Found": {
+      "extractionState": "manual"
+    },
+    "Notes": {
       "extractionState": "manual"
     },
     "Notes keep their place. Apple looks up its name, and synced notes go to our server.": {
+      "extractionState": "manual"
+    },
+    "Notes near you": {
       "extractionState": "manual"
     },
     "Notes shared with your family sync. Your private notes stay on this iPhone.": {
@@ -748,34 +757,52 @@
     "Nothing is for sale right now. Please try again later.": {
       "extractionState": "manual"
     },
-    "Notifications": {
+    "Notifications Disabled": {
       "extractionState": "manual"
     },
-    "Notifications Disabled": {
+    "Number": {
       "extractionState": "manual"
     },
     "OK": {
       "extractionState": "manual"
     },
-    "Off": {
+    "Oak Ridge Park": {
       "extractionState": "manual"
     },
-    "Offline — notes saved locally": {
+    "Off": {
       "extractionState": "manual"
     },
     "Oldest": {
       "extractionState": "manual"
     },
+    "On": {
+      "extractionState": "manual"
+    },
     "One More Step": {
       "extractionState": "manual"
     },
-    "One payment of \\(priceText). It doesn't renew.": {
+    "One notification a week about your notes.": {
+      "extractionState": "manual"
+    },
+    "One payment of %@. It doesn't renew.": {
       "extractionState": "manual"
     },
     "Only the household owner can perform this action.": {
       "extractionState": "manual"
     },
+    "Only the notes you choose, and only with people you invite.": {
+      "extractionState": "manual"
+    },
+    "Open Lociate and allow location to see notes near you.": {
+      "extractionState": "manual"
+    },
     "Open Settings": {
+      "extractionState": "manual"
+    },
+    "Open Source Licenses": {
+      "extractionState": "manual"
+    },
+    "Open the Map": {
       "extractionState": "manual"
     },
     "Opens Lociate with no notes. The old file is kept in case it can be repaired.": {
@@ -784,10 +811,7 @@
     "Opens account settings": {
       "extractionState": "manual"
     },
-    "Opens storage management": {
-      "extractionState": "manual"
-    },
-    "Opens the Settings app": {
+    "Opens the note": {
       "extractionState": "manual"
     },
     "Opens your Apple ID subscriptions in the App Store": {
@@ -817,16 +841,13 @@
     "Password must be at least 8 characters.": {
       "extractionState": "manual"
     },
+    "Password reset requested": {
+      "extractionState": "manual"
+    },
     "Passwords do not match": {
       "extractionState": "manual"
     },
     "Passwords do not match.": {
-      "extractionState": "manual"
-    },
-    "Pause Preview": {
-      "extractionState": "manual"
-    },
-    "Pause audio preview": {
       "extractionState": "manual"
     },
     "Pause recording": {
@@ -835,19 +856,16 @@
     "Pay Once": {
       "extractionState": "manual"
     },
-    "Pinned at": {
+    "Pinned at %@": {
       "extractionState": "manual"
     },
     "Place the Pin": {
       "extractionState": "manual"
     },
-    "Play Preview": {
+    "Plan": {
       "extractionState": "manual"
     },
-    "Play audio preview": {
-      "extractionState": "manual"
-    },
-    "Play recording, \\(formatTime(playerService.duration))": {
+    "Play recording, %@": {
       "extractionState": "manual"
     },
     "Playback position": {
@@ -859,7 +877,7 @@
     "Please enter a valid household name.": {
       "extractionState": "manual"
     },
-    "Please wait \\(formattedTime(remaining)) before trying again.": {
+    "Please wait %@ before trying again.": {
       "extractionState": "manual"
     },
     "Premium": {
@@ -871,16 +889,13 @@
     "Premium for Life": {
       "extractionState": "manual"
     },
-    "Premium for up to 6 household members.": {
+    "Premium picks a category for each note from what you said.": {
       "extractionState": "manual"
     },
     "Prepare Recordings to Save": {
       "extractionState": "manual"
     },
     "Preparing...": {
-      "extractionState": "manual"
-    },
-    "Preview": {
       "extractionState": "manual"
     },
     "Prices could not be loaded. Check your connection and try again.": {
@@ -892,19 +907,10 @@
     "Privacy Policy": {
       "extractionState": "manual"
     },
-    "Profile": {
-      "extractionState": "manual"
-    },
     "Proximity Alerts": {
       "extractionState": "manual"
     },
-    "Proximity Notifications": {
-      "extractionState": "manual"
-    },
     "Proximity alerts are off": {
-      "extractionState": "manual"
-    },
-    "Proximity notifications will be suppressed during quiet hours.": {
       "extractionState": "manual"
     },
     "Purchases": {
@@ -919,16 +925,16 @@
     "Quiet Hours Start": {
       "extractionState": "manual"
     },
-    "Quiet hours are active": {
-      "extractionState": "manual"
-    },
-    "Quiet hours are inactive": {
+    "Quiet hours are on now. If you pass a note, the alert arrives when they end.": {
       "extractionState": "manual"
     },
     "Rate on App Store": {
       "extractionState": "manual"
     },
     "Re-record Audio": {
+      "extractionState": "manual"
+    },
+    "Ready for Your First Note": {
       "extractionState": "manual"
     },
     "Record Again": {
@@ -943,13 +949,7 @@
     "Record a Voice Note": {
       "extractionState": "manual"
     },
-    "Record a voice note to pin it to your current location.": {
-      "extractionState": "manual"
-    },
     "Record voice note": {
-      "extractionState": "manual"
-    },
-    "Record voice notes and pin them to your current location. Your memories live where they happened.": {
       "extractionState": "manual"
     },
     "Recording Complete": {
@@ -961,10 +961,10 @@
     "Recording Lost": {
       "extractionState": "manual"
     },
-    "Recording duration: \\(formattedDuration)": {
+    "Recording duration: %@": {
       "extractionState": "manual"
     },
-    "Recording failed: \\(message)": {
+    "Recording failed: %@": {
       "extractionState": "manual"
     },
     "Recording started": {
@@ -997,7 +997,7 @@
     "Replaces the existing recording and transcription.": {
       "extractionState": "manual"
     },
-    "Require \\(biometricService.biometricType.displayName)": {
+    "Require %@": {
       "extractionState": "manual"
     },
     "Reset Password": {
@@ -1009,12 +1009,6 @@
     "Restoring...": {
       "extractionState": "manual"
     },
-    "Retries the operation": {
-      "extractionState": "manual"
-    },
-    "Retry": {
-      "extractionState": "manual"
-    },
     "Review": {
       "extractionState": "manual"
     },
@@ -1024,10 +1018,22 @@
     "Save": {
       "extractionState": "manual"
     },
-    "Save \\(export.files.count) recordings": {
+    "Save Note": {
       "extractionState": "manual"
     },
     "Saving...": {
+      "extractionState": "manual"
+    },
+    "Say it": {
+      "extractionState": "manual"
+    },
+    "Say it again": {
+      "extractionState": "manual"
+    },
+    "Say it out loud. It stays pinned to where you are and finds you when you come back.": {
+      "extractionState": "manual"
+    },
+    "Say it out loud. The note stays pinned to this place and finds you when you come back.": {
       "extractionState": "manual"
     },
     "Search": {
@@ -1048,9 +1054,6 @@
     "See Plans": {
       "extractionState": "manual"
     },
-    "See nearby loci on your home screen": {
-      "extractionState": "manual"
-    },
     "See your nearest voice notes at a glance.": {
       "extractionState": "manual"
     },
@@ -1058,9 +1061,6 @@
       "extractionState": "manual"
     },
     "Select All": {
-      "extractionState": "manual"
-    },
-    "Selected": {
       "extractionState": "manual"
     },
     "Send It Again": {
@@ -1075,6 +1075,9 @@
     "Sent. Only the newest link works.": {
       "extractionState": "manual"
     },
+    "Session expired": {
+      "extractionState": "manual"
+    },
     "Settings": {
       "extractionState": "manual"
     },
@@ -1087,13 +1090,19 @@
     "Share Invite Code": {
       "extractionState": "manual"
     },
+    "Share Usage Statistics": {
+      "extractionState": "manual"
+    },
+    "Share it with family": {
+      "extractionState": "manual"
+    },
     "Share notes with up to 6 people": {
       "extractionState": "manual"
     },
     "Share this code with your family members so they can join.": {
       "extractionState": "manual"
     },
-    "Share this voice note with \\(householdName)": {
+    "Share this voice note with %@": {
       "extractionState": "manual"
     },
     "Share voice note": {
@@ -1102,10 +1111,7 @@
     "Share with Family": {
       "extractionState": "manual"
     },
-    "Shared by \\(creatorName)": {
-      "extractionState": "manual"
-    },
-    "Shared by \\(name)": {
+    "Shared by %@": {
       "extractionState": "manual"
     },
     "Shared with family": {
@@ -1117,6 +1123,12 @@
     "Show All": {
       "extractionState": "manual"
     },
+    "Show password": {
+      "extractionState": "manual"
+    },
+    "Shows the note": {
+      "extractionState": "manual"
+    },
     "Shows the plans that include search": {
       "extractionState": "manual"
     },
@@ -1124,9 +1136,6 @@
       "extractionState": "manual"
     },
     "Sign Out": {
-      "extractionState": "manual"
-    },
-    "Sign Up": {
       "extractionState": "manual"
     },
     "Sign in again to delete your account.": {
@@ -1138,7 +1147,10 @@
     "Sign in to Lociate": {
       "extractionState": "manual"
     },
-    "Skip": {
+    "Signed in": {
+      "extractionState": "manual"
+    },
+    "Signed out": {
       "extractionState": "manual"
     },
     "Some Recordings Are Missing": {
@@ -1159,7 +1171,10 @@
     "Sort": {
       "extractionState": "manual"
     },
-    "Speech recognition failed: \\(message)": {
+    "Special character": {
+      "extractionState": "manual"
+    },
+    "Speech recognition failed: %@": {
       "extractionState": "manual"
     },
     "Speech recognition is not available on this device.": {
@@ -1171,16 +1186,13 @@
     "Standard": {
       "extractionState": "manual"
     },
-    "Start": {
-      "extractionState": "manual"
-    },
     "Start Free Trial": {
       "extractionState": "manual"
     },
     "Start Over": {
       "extractionState": "manual"
     },
-    "Stay in the Loop": {
+    "Step %@ of %@": {
       "extractionState": "manual"
     },
     "Stop recording": {
@@ -1195,13 +1207,7 @@
     "Subscribe": {
       "extractionState": "manual"
     },
-    "Subscription": {
-      "extractionState": "manual"
-    },
     "Subscription Support": {
-      "extractionState": "manual"
-    },
-    "Support": {
       "extractionState": "manual"
     },
     "Support & Feedback": {
@@ -1219,22 +1225,22 @@
     "Sync and backup": {
       "extractionState": "manual"
     },
-    "Sync failed. Will retry automatically.": {
-      "extractionState": "manual"
-    },
     "Sync your notes across devices and share with family.": {
       "extractionState": "manual"
     },
     "Syncing...": {
       "extractionState": "manual"
     },
-    "Tap the microphone button on the map to record your first voice note. It will be pinned right where you are.": {
+    "Tap once and talk. The words are written down on your iPhone.": {
       "extractionState": "manual"
     },
-    "Tap to record a voice note": {
+    "Tap the microphone on the map and say something you want to remember here.": {
       "extractionState": "manual"
     },
-    "Tap to start recording": {
+    "Tap to record": {
+      "extractionState": "manual"
+    },
+    "Tap to stop": {
       "extractionState": "manual"
     },
     "Terms of Service": {
@@ -1252,10 +1258,19 @@
     "The filter hides all of your notes.": {
       "extractionState": "manual"
     },
-    "The home screen widget is a Premium feature. Upgrade to see nearby loci at a glance.": {
+    "The free plan has %@ notes on one iPhone.": {
+      "extractionState": "manual"
+    },
+    "The free plan has room for %@ notes. Premium has no limit.": {
+      "extractionState": "manual"
+    },
+    "The home screen widget is a Premium feature. Upgrade to see nearby notes at a glance.": {
       "extractionState": "manual"
     },
     "The household owner cannot leave. Delete the household instead.": {
+      "extractionState": "manual"
+    },
+    "The new recording and its text replace the old ones. The note stays where it is.": {
       "extractionState": "manual"
     },
     "The owner's Family plan isn't active, so nobody can join right now.": {
@@ -1264,10 +1279,19 @@
     "The text of these notes is in the export, but their recordings are not:": {
       "extractionState": "manual"
     },
+    "The trail starts past the second gate on the left": {
+      "extractionState": "manual"
+    },
+    "The widget is part of Premium and Family.": {
+      "extractionState": "manual"
+    },
     "This Link Didn't Work": {
       "extractionState": "manual"
     },
     "This Week": {
+      "extractionState": "manual"
+    },
+    "This deletes recordings that no longer belong to a note. Your notes are not touched.": {
       "extractionState": "manual"
     },
     "This device may have been modified. Some security features may be reduced.": {
@@ -1309,13 +1333,10 @@
     "This recording isn't on this iPhone.": {
       "extractionState": "manual"
     },
-    "This will permanently delete \\(selectedOwnLoci().count) voice notes and their audio.": {
-      "extractionState": "manual"
-    },
     "This will permanently delete all archived voice notes and their audio files. This cannot be undone.": {
       "extractionState": "manual"
     },
-    "This will permanently delete audio files for all archived loci. The text transcriptions will be preserved.": {
+    "This will permanently delete audio files of all archived notes. Their text is kept.": {
       "extractionState": "manual"
     },
     "This will permanently delete the voice note and its audio recording.": {
@@ -1330,13 +1351,19 @@
     "Tip": {
       "extractionState": "manual"
     },
+    "To": {
+      "extractionState": "manual"
+    },
+    "To sync your notes and share them with family.": {
+      "extractionState": "manual"
+    },
     "Today": {
       "extractionState": "manual"
     },
     "Too many attempts. Please wait before trying again.": {
       "extractionState": "manual"
     },
-    "Too many failed attempts. Try again in \\(formattedTime(remaining)).": {
+    "Too many failed attempts. Try again in %@.": {
       "extractionState": "manual"
     },
     "Too many requests. Wait a few minutes, then try again.": {
@@ -1354,7 +1381,7 @@
     "Try Again": {
       "extractionState": "manual"
     },
-    "Try again in \\(tracker.formattedTime(tracker.remainingLockoutSeconds))": {
+    "Try again in %@": {
       "extractionState": "manual"
     },
     "Turn On Location": {
@@ -1369,22 +1396,19 @@
     "Undo": {
       "extractionState": "manual"
     },
-    "Unknown Location": {
-      "extractionState": "manual"
-    },
     "Unknown location": {
-      "extractionState": "manual"
-    },
-    "Unlimited loci, AI categorization, cloud sync, widget.": {
       "extractionState": "manual"
     },
     "Unlimited notes": {
       "extractionState": "manual"
     },
+    "Unlimited notes, sync, search, the widget, and categories picked for you.": {
+      "extractionState": "manual"
+    },
     "Unlock Lociate to access your notes": {
       "extractionState": "manual"
     },
-    "Unlock with \\(biometricService.biometricType.displayName)": {
+    "Unlock with %@": {
       "extractionState": "manual"
     },
     "Unsaved Recording": {
@@ -1396,13 +1420,10 @@
     "Unshare with Family": {
       "extractionState": "manual"
     },
-    "Up to 10 loci. Upgrade for sync, AI, and sharing.": {
+    "Up to %@ notes, all of them on this iPhone.": {
       "extractionState": "manual"
     },
-    "Upgrade": {
-      "extractionState": "manual"
-    },
-    "Upgrade to Premium": {
+    "Uppercase letter": {
       "extractionState": "manual"
     },
     "Use Passcode": {
@@ -1447,7 +1468,7 @@
     "Warning": {
       "extractionState": "manual"
     },
-    "We sent a link to \\(email). Open it on this iPhone to finish. If you already have an account with this address, sign in or reset your password instead.": {
+    "We sent a link to %@. Open it on this iPhone to finish. If you already have an account with this address, sign in or reset your password instead.": {
       "extractionState": "manual"
     },
     "We sent you a link. Open it on this iPhone to choose a new password.": {
@@ -1462,10 +1483,13 @@
     "Welcome!": {
       "extractionState": "manual"
     },
-    "When enabled, Lociate notifies you when you return to a place where you left a voice note.": {
+    "What should you remember here?": {
       "extractionState": "manual"
     },
-    "When you return to a saved location, Lociate notifies you automatically. Never forget what you wanted to remember.": {
+    "When you return to the place, the note finds you.": {
+      "extractionState": "manual"
+    },
+    "Where are you?": {
       "extractionState": "manual"
     },
     "Where does this note belong?": {
@@ -1478,9 +1502,6 @@
       "extractionState": "manual"
     },
     "While Using": {
-      "extractionState": "manual"
-    },
-    "Widget": {
       "extractionState": "manual"
     },
     "Yearly": {
@@ -1510,16 +1531,16 @@
     "You're In!": {
       "extractionState": "manual"
     },
+    "You're in %@": {
+      "extractionState": "manual"
+    },
+    "You're offline. Your notes still work.": {
+      "extractionState": "manual"
+    },
     "You're signed in.": {
       "extractionState": "manual"
     },
-    "You've reached the free limit of \\(AppConstants.maxFreeLocis) loci. Upgrade to Premium for unlimited voice notes.": {
-      "extractionState": "manual"
-    },
     "Your Account Wasn't Deleted": {
-      "extractionState": "manual"
-    },
-    "Your Spatial Memory": {
       "extractionState": "manual"
     },
     "Your account could not be created. Please try again.": {
@@ -1558,6 +1579,9 @@
     "Your notes stay on this iPhone. Sync is part of the Premium and Family plans.": {
       "extractionState": "manual"
     },
+    "Your notes stay yours. You choose what your family sees.": {
+      "extractionState": "manual"
+    },
     "Your notes sync when you save them and when you open Lociate.": {
       "extractionState": "manual"
     },
@@ -1585,74 +1609,129 @@
     "Your session has ended. Sign in again, then delete your account.": {
       "extractionState": "manual"
     },
-    "Your voice notes will appear here once you start recording.": {
+    "Your voice notes appear here once you have recorded one.": {
       "extractionState": "manual"
     },
     "Zoom in to place the pin.": {
       "extractionState": "manual"
     },
-    "\\(account.displayName), \\(account.tier.displayName) tier": {
+    "Zooms in": {
       "extractionState": "manual"
     },
-    "\\(author) left a note here:": {
-      "extractionState": "manual"
+    "archived_notes_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld voice note archived"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld voice notes archived"
+                }
+              }
+            }
+          }
+        }
+      }
     },
-    "\\(billedText). Renews automatically until you cancel in your App Store settings, at least 24 hours before the current period ends.": {
-      "extractionState": "manual"
+    "delete_notes_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld Note"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld Notes"
+                }
+              }
+            }
+          }
+        }
+      }
     },
-    "\\(bulkArchivedLoci.count) voice notes archived": {
-      "extractionState": "manual"
+    "delete_notes_warning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This will permanently delete %lld voice note and its audio."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This will permanently delete %lld voice notes and their audio."
+                }
+              }
+            }
+          }
+        }
+      }
     },
-    "\\(category.displayName) note at \\(location)": {
-      "extractionState": "manual"
+    "deleted_recordings_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld recording deleted."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld recordings deleted."
+                }
+              }
+            }
+          }
+        }
+      }
     },
-    "\\(category.displayName) note\\(isShared ? String(localized: ": {
-      "extractionState": "manual"
-    },
-    "\\(cluster.loci.count) notes clustered": {
-      "extractionState": "manual"
-    },
-    "\\(count) audio file(s) deleted.": {
-      "extractionState": "manual"
-    },
-    "\\(deletedArchivedCount) audio file(s) deleted.": {
-      "extractionState": "manual"
-    },
-    "\\(export.failedCount) recordings could not be read.": {
-      "extractionState": "manual"
-    },
-    "\\(formatTime(playerService.currentTime)) of \\(formatTime(playerService.duration))": {
-      "extractionState": "manual"
-    },
-    "\\(locus.latitude, specifier: ": {
-      "extractionState": "manual"
-    },
-    "\\(percent)% less than paying monthly": {
-      "extractionState": "manual"
-    },
-    "\\(priceText) every \\(period.text)": {
-      "extractionState": "manual"
-    },
-    "\\(priceText) per day": {
-      "extractionState": "manual"
-    },
-    "\\(priceText) per month": {
-      "extractionState": "manual"
-    },
-    "\\(priceText) per week": {
-      "extractionState": "manual"
-    },
-    "\\(priceText) per year": {
-      "extractionState": "manual"
-    },
-    "\\(selectedLocusIDs.count) selected": {
-      "extractionState": "manual"
-    },
-    "\\(viewModel.memberCount) member(s) in this family": {
-      "extractionState": "manual"
-    },
-    "\\(viewModel.memberCount) of \\(AppConstants.maxHouseholdMembers) members": {
-      "extractionState": "manual"
+    "export_missing_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "And %lld more, marked in loci.json."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "And %lld more, marked in loci.json."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "failed_attempt_count": {
       "extractionState": "manual",
@@ -1703,11 +1782,123 @@
     "iOS watches the places nearest you and wakes Lociate when you reach one.": {
       "extractionState": "manual"
     },
-    "now": {
-      "extractionState": "manual"
+    "note_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld note"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld notes"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "notes_here_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld note here"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld notes here"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "or": {
       "extractionState": "manual"
+    },
+    "save_recordings_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Save %lld Recording"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Save %lld Recordings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "selected_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "unreadable_recordings_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld recording could not be read."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld recordings could not be read."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"
