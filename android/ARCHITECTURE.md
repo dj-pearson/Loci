@@ -24,11 +24,11 @@
 
 | iOS | Android | Notes |
 |-----|---------|-------|
-| CoreLocation + CLMonitor | FusedLocationProviderClient + GeofencingClient | Android supports up to 100 geofences vs iOS 20. No nearest-rotation strategy needed. |
+| CoreLocation + CLMonitor | FusedLocationProviderClient + GeofencingClient | Android supports up to 100 geofences vs iOS 20. The nearest 99 notes are monitored. |
 | SwiftData (`@Model`, `@Query`) | Room (`@Entity`, `@Dao`) | Flow-based reactive queries replace SwiftData's `@Query` macro. |
 | Keychain Services | EncryptedSharedPreferences (AES-256-GCM) | AndroidX Security library. Holds the Supabase session through `SecureSessionManager`. If the Keystore fails, the file is recreated once; after that, values stay in memory and are never written in the clear. |
 | AVFoundation (AVAudioRecorder/AVAudioPlayer) | MediaRecorder + MediaPlayer | Same M4A/AAC 64kbps mono format. Foreground service required for background recording. |
-| Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognition where available. Falls back to server-based on older devices. |
+| Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognizer only (Android 12+), so audio never leaves the phone. Without it the user types the transcript. |
 | MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Marker` for annotations, `CameraPositionState` for viewport. |
 | WidgetKit + AppIntents | Glance (Jetpack Compose widgets) | Future implementation. Glance uses Compose-like API for RemoteViews. |
 | RevenueCat SDK | Google Play Billing Library | RevenueCat optional for cross-platform receipt unification. |
@@ -72,9 +72,9 @@ The Android implementation spans **12 user stories** (US-153 through US-164):
 
 Android enforces strict background execution limits starting with Android 8.0 (Oreo) and further tightened by Doze mode:
 
-- **Foreground service required** for continuous location updates during active recording (`RecordingForegroundService`) and geofence monitoring (`LocationForegroundService`).
+- **Foreground service required** to keep the microphone on when the app goes to the background while recording (`RecordingForegroundService`). Geofences need no service: Play Services wakes the app.
 - **WorkManager** is the only reliable mechanism for deferred background work under Doze. `SyncWorker` uses `CoroutineWorker` with network constraints and exponential backoff (3 retries, 15-minute periodic interval).
-- **Boot receiver** (`BootReceiver`) re-registers geofences after device reboot, since Android clears all geofences on restart.
+- **Boot receiver** (`BootReceiver`) re-registers geofences after a reboot or a change of location provider, since Android drops them in both cases.
 - `ACCESS_BACKGROUND_LOCATION` permission requires a separate runtime prompt (Android 11+) with justification. `RemindersScreen` shows the disclosure and asks for foreground, then background, then notifications.
 
 ### Notification Channels
@@ -87,16 +87,17 @@ Android 8.0+ requires notification channels. Lociate defines three:
 
 ### Geofence Limit
 
-Android supports **100 simultaneous geofences** per app (vs iOS's 20). This eliminates the need for the nearest-rotation strategy used on iOS. All active loci (up to the free tier limit of 10 or unlimited for premium) can be monitored simultaneously for most users.
+Android supports **100 simultaneous geofences** per app (vs iOS's 20). One is reserved, so up to 99 notes are monitored and most users never need rotation. With more, the nearest 99 are chosen and the reserved geofence covers an area around the user; leaving it picks the nearest notes again.
+
+`GeofenceService.reconcile` compares the notes with `GeofenceRegistry`, which records what is registered because Play Services cannot list it. It then removes and adds only the difference. `LocusRepository` requests this after every save, archive and delete, and `GeofenceRegistrationWorker` retries it on failure. `GeofenceEventHandler` checks each note again before notifying: archived and deleted notes stay quiet, as do notes from the last 30 minutes and notes that rang in the last 4 hours.
 
 ### Foreground Services
 
-Android requires a persistent notification for foreground services. Two are defined:
+Android requires a persistent notification for foreground services. One is defined:
 
-- **RecordingForegroundService**: Active during voice recording to prevent the OS from killing the process.
-- **LocationForegroundService**: Active during continuous location tracking sessions.
+- **RecordingForegroundService**: Active for as long as `AudioRecorderService.isRecording`, because Android silences the microphone of a background app without it.
 
-Both use `ServiceCompat.startForeground()` with appropriate foreground service types (`FOREGROUND_SERVICE_TYPE_MICROPHONE`, `FOREGROUND_SERVICE_TYPE_LOCATION`).
+It uses `ServiceCompat.startForeground()` with `FOREGROUND_SERVICE_TYPE_MICROPHONE`.
 
 ### PendingIntent Security
 
@@ -111,7 +112,7 @@ All `PendingIntent` instances use `FLAG_IMMUTABLE` to prevent intent mutation at
 **Rationale**:
 
 - **Notification channels**: Required for the three-channel notification strategy. No fallback on API < 26.
-- **Foreground service types**: Needed for recording and location foreground services.
+- **Foreground service types**: Needed for the recording foreground service.
 - **Adaptive icons**: Consistent launcher icon presentation.
 - **Autofill framework**: Better auth UX for sign-in flows.
 - **Wide color gamut and font APIs**: Material 3 theming support.
@@ -180,7 +181,6 @@ android/
         │   ├── SpeechRecognitionService.kt  # On-device STT
         │   ├── SyncWorker.kt               # WorkManager background sync
         │   ├── BootReceiver.kt             # Geofence re-registration
-        │   ├── LocationForegroundService.kt
         │   └── RecordingForegroundService.kt
         ├── ui/
         │   ├── MainActivity.kt             # Edge-to-edge, Hilt

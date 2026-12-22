@@ -69,6 +69,24 @@ interface LocusDao {
     @Query("SELECT * FROM loci WHERE is_archived = 0 AND deleted_at IS NULL")
     suspend fun observeAllActiveOnce(): List<LocusEntity>
 
+    /** Every local audio file a note points at, tombstones included. */
+    @Query("SELECT audio_file_path FROM loci")
+    suspend fun getAudioFilePaths(): List<String>
+
+    /**
+     * Fills in a place name looked up after the note was saved. Never replaces one, and
+     * moves `updated_at` so an upload already in flight can tell its copy is out of date.
+     */
+    @Query(
+        """
+        UPDATE loci
+        SET location_name = :name, updated_at = :now, needs_sync = 1,
+            sync_status = CASE sync_status WHEN 'SYNCED' THEN 'MODIFIED' ELSE sync_status END
+        WHERE id = :id AND location_name IS NULL AND deleted_at IS NULL
+        """
+    )
+    suspend fun fillLocationName(id: String, name: String, now: Long = System.currentTimeMillis())
+
     @Query("SELECT COUNT(*) FROM loci WHERE is_archived = 0 AND deleted_at IS NULL")
     fun observeActiveCount(): Flow<Int>
 

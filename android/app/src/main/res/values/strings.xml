@@ -204,4 +204,57 @@
     <string name="onboarding_ready_body">Pin something about where you are right now. It takes ten seconds.</string>
     <string name="onboarding_record_first">Record my first note</string>
     <string name="onboarding_open_map">Go to the map</string>
+    <!-- Recording (US-317, US-318, US-319) -->
+    <string name="close">Close</string>
+    <string name="discard">Discard</string>
+    <string name="tap_to_record">Tap to record</string>
+    <string name="tap_to_stop">Tap to stop</string>
+    <string name="recording_time">%1$s / %2$s</string>
+    <string name="recording_time_description">%1$s recorded of %2$s</string>
+    <string name="recording_too_short">That was too short to save. Tap record and speak for a moment longer.</string>
+    <string name="recording_time_limit">Recording stopped at the 5-minute limit.</string>
+    <string name="recording_ended_by_call">Recording stopped because of a call.</string>
+    <string name="recording_recovered">You recorded this earlier and hadn\'t saved it.</string>
+    <string name="recording_save_failed">Couldn\'t save the note. Your recording is still here. Try again.</string>
+    <string name="recording_notification_title">Recording a note</string>
+    <string name="recording_notification_body">The microphone is on.</string>
+    <string name="transcription_unavailable">Transcription isn\'t available on this phone. Your voice is still being recorded, and you can type the text afterwards.</string>
+    <string name="discard_recording_title">Discard this recording?</string>
+    <string name="discard_recording_body">It hasn\'t been saved, and it can\'t be recovered.</string>
+    <string name="keep_recording">Keep it</string>
+    <string name="location_blocked_title">Location access is off</string>
+    <string name="location_blocked_body">To pin this note where you are, open settings, tap Permissions, then allow Location. You can also choose the place on the map.</string>
+
+    <!-- Reviewing a recording (US-321) -->
+    <string name="review_title">New voice note</string>
+    <string name="save_note">Save note</string>
+    <string name="saving_note">Saving</string>
+    <string name="play_preview">Play</string>
+    <string name="pause_preview">Pause</string>
+    <string name="transcript_label">Transcript</string>
+    <string name="transcript_empty">No words were recognized. You can type them here.</string>
+    <string name="category_label">Category</string>
+    <string name="category_suggested">Suggested from what you said: %1$s</string>
+    <string name="place_finding">Finding your location</string>
+    <string name="place_coordinates">%1$.5f, %2$.5f</string>
+    <string name="place_unavailable_title">This note has no place yet</string>
+    <string name="place_unavailable_body">Check that location is turned on, or choose the place yourself. Your recording is safe.</string>
+    <string name="place_approximate">This position is approximate and may be some distance off.</string>
+    <string name="place_use_current">Use my current location</string>
+    <string name="place_pick_on_map">Choose on map</string>
+    <string name="place_picker_title">Choose a place</string>
+    <string name="place_picker_body">Zoom in and move the map until the pin points at the right spot.</string>
+    <string name="place_picker_confirm">Pin it here</string>
+
+    <!-- Nearby reminder notification (US-320) -->
+    <string name="nearby_notification_title">You\'re near one of your notes</string>
+    <string name="nearby_notification_title_at">You left a note at %1$s</string>
+    <string name="nearby_notification_body">Tap to listen</string>
+
+    <!-- Links and app lock (US-322, US-323) -->
+    <string name="note_not_found_title">Note not found</string>
+    <string name="note_not_found_body">It may have been deleted, or it belongs to someone who no longer shares it with you.</string>
+    <string name="biometric_credential_missing">This phone no longer has a screen lock, so Lociate can\'t check that it\'s you. Set one up to open your notes. They are still here.</string>
+    <string name="set_up_screen_lock">Set up a screen lock</string>
+    <string name="set_up_screen_lock_subtitle">Opens this phone\'s security settings</string>
 </resources>

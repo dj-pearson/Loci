@@ -17,7 +17,8 @@ object DeepLinkValidator {
      * `loci` for parity with links already emitted by the iOS widget — alongside
      * https App Links.
      */
-    private val CUSTOM_SCHEMES = setOf("lociate", "loci")
+    private const val CANONICAL_SCHEME = "lociate"
+    private val CUSTOM_SCHEMES = setOf(CANONICAL_SCHEME, "loci")
     private const val HTTPS_SCHEME = "https"
     private const val HOST_LOCUS = "locus"
 
@@ -27,6 +28,41 @@ object DeepLinkValidator {
     /** Path prefixes permitted for https App Links; must match the AASA paths. */
     private val APP_LINK_PATH_PREFIXES = setOf("locus", "open")
 
+    /** Set on notification intents, which carry the id instead of a URI. */
+    const val EXTRA_LOCUS_ID = "locus_id"
+    private const val HOST_PAYWALL = "paywall"
+
+    /** Where a tap from outside the app leads. */
+    sealed interface Destination {
+        data class Locus(val id: String) : Destination
+
+        /** It pointed at a note, but not at one that can exist. */
+        data object UnknownLocus : Destination
+        data object Paywall : Destination
+    }
+
+    /**
+     * Decides what an intent opens (US-322). Null means nothing in particular.
+     *
+     * A link to a note with a malformed id still leads somewhere, so the user is told the
+     * note was not found; the malformed text itself goes no further than this.
+     */
+    fun resolve(intent: Intent?): Destination? {
+        if (intent == null) return null
+        extractLocusId(intent)?.let { return Destination.Locus(it) }
+        val uri = intent.data
+        return when {
+            intent.hasExtra(EXTRA_LOCUS_ID) -> Destination.UnknownLocus
+            uri == null -> null
+            // Only our own widget sends this. The manifest does not offer it to browsers.
+            uri.scheme == CANONICAL_SCHEME && uri.host == HOST_PAYWALL -> Destination.Paywall
+            uri.scheme in CUSTOM_SCHEMES && uri.host == HOST_LOCUS -> Destination.UnknownLocus
+            uri.scheme == HTTPS_SCHEME && uri.host in APP_LINK_HOSTS &&
+                uri.pathSegments.firstOrNull() in APP_LINK_PATH_PREFIXES -> Destination.UnknownLocus
+            else -> null
+        }
+    }
+
     /**
      * Validates and extracts a locus ID from a deep-link intent.
      * Returns null if the intent is not a valid Lociate deep-link.
@@ -35,7 +71,7 @@ object DeepLinkValidator {
         if (intent == null) return null
 
         // Check for explicit extra first (from notification PendingIntent)
-        intent.getStringExtra("locus_id")?.let { id ->
+        intent.getStringExtra(EXTRA_LOCUS_ID)?.let { id ->
             if (isValidUuid(id)) return id
         }
 

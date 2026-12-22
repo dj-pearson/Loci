@@ -7,19 +7,24 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.SpeechRecognitionService
+import app.lociate.android.ui.screen.record.RecordingNotice
 import app.lociate.android.ui.screen.record.RecordingViewModel
 import app.lociate.android.util.AppPermissions
 import com.google.common.truth.Truth.assertThat
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** US-314: tapping Record used to crash when the recorder refused to start. */
@@ -46,25 +51,29 @@ class RecordingFailureTest {
 
     @Test
     fun aFailingRecorderLeavesAnErrorStateAndNothingRunning() {
-        val speech = mockk<SpeechRecognitionService>(relaxed = true)
+        val engine = FakeSpeechEngine()
         val viewModel = RecordingViewModel(
             audioRecorder = AudioRecorderService(context),
-            speechRecognition = speech,
+            audioPlayer = mockk(relaxed = true),
+            speechRecognition = SpeechRecognitionService(engine),
             locationService = mockk(relaxed = true),
+            drafts = mockk(relaxed = true) { coEvery { load() } returns null },
             widgetUpdater = mockk(relaxed = true),
-            householdDao = mockk(relaxed = true),
+            profileRepository = mockk(relaxed = true),
+            householdRepository = mockk(relaxed = true),
             appContext = context,
+            applicationScope = CoroutineScope(Dispatchers.Unconfined),
             appPermissions = AppPermissions(context),
             locusRepository = mockk(relaxed = true)
         )
 
         viewModel.startRecording()
 
-        assertThat(viewModel.startFailed.value).isTrue()
+        assertThat(viewModel.notice.value).isEqualTo(RecordingNotice.START_FAILED)
         assertThat(viewModel.isRecording.value).isFalse()
-        assertThat(viewModel.currentFilePath.value).isNull()
-        assertThat(viewModel.showPostRecording.value).isFalse()
-        verify(exactly = 0) { speech.startListening() }
+        assertThat(viewModel.draft.value).isNull()
+        assertThat(engine.starts).isEqualTo(0)
+        assertThat(shadowOf(context as Application).nextStartedService).isNull()
     }
 
     @Test

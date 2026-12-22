@@ -7,6 +7,7 @@ import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.domain.model.SyncStatus
 import app.lociate.android.domain.repository.LocusRepository
+import app.lociate.android.service.GeofenceService
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -14,7 +15,8 @@ import javax.inject.Singleton
 
 @Singleton
 class LocusRepositoryImpl @Inject constructor(
-    private val locusDao: LocusDao
+    private val locusDao: LocusDao,
+    private val geofenceService: GeofenceService
 ) : LocusRepository {
 
     override fun observeAllActive(): Flow<List<Locus>> =
@@ -43,6 +45,7 @@ class LocusRepositoryImpl @Inject constructor(
 
     override suspend fun save(locus: Locus) {
         locusDao.insert(locus.toEntity())
+        geofenceService.requestReconcile()
     }
 
     /** Only screens call this, so it is always a change the server has not seen. */
@@ -55,16 +58,27 @@ class LocusRepositoryImpl @Inject constructor(
         locusDao.update(locus.copy(syncStatus = status, needsSync = true).toEntity())
     }
 
+    override suspend fun fillLocationName(id: String, name: String) {
+        locusDao.fillLocationName(id, name)
+    }
+
+    // US-320: a note that is gone from the list must not ring any more, so its geofence
+    // goes at once. The reconcile then gives the slot to the next nearest note.
     override suspend fun archive(id: String) {
         locusDao.archive(id)
+        geofenceService.removeGeofence(id)
+        geofenceService.requestReconcile()
     }
 
     override suspend fun unarchive(id: String) {
         locusDao.unarchive(id)
+        geofenceService.requestReconcile()
     }
 
     override suspend fun delete(id: String) {
         locusDao.deleteById(id)
+        geofenceService.removeGeofence(id)
+        geofenceService.requestReconcile()
     }
 
     override suspend fun updateSyncStatus(id: String, status: String) {

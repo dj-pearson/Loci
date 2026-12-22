@@ -62,7 +62,7 @@ class LociateMessagingService : FirebaseMessagingService() {
 
         val intent = Intent(this, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            if (safeLocusId != null) putExtra("locus_id", safeLocusId)
+            if (safeLocusId != null) putExtra(DeepLinkValidator.EXTRA_LOCUS_ID, safeLocusId)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 

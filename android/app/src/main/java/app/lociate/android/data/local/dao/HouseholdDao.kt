@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import app.lociate.android.data.local.entity.HouseholdEntity
 import app.lociate.android.data.local.entity.HouseholdMemberEntity
 import app.lociate.android.data.local.entity.UserProfileEntity
@@ -29,6 +30,16 @@ interface HouseholdDao {
 
     @Query("DELETE FROM households WHERE id = :id")
     suspend fun deleteHousehold(id: String)
+
+    @Query("DELETE FROM households")
+    suspend fun clearHouseholds()
+
+    /** A user belongs to one household at a time. */
+    @Transaction
+    suspend fun replaceHousehold(household: HouseholdEntity) {
+        clearHouseholds()
+        insertHousehold(household)
+    }
 
     @Query("DELETE FROM household_members WHERE id = :id")
     suspend fun deleteMember(id: String)

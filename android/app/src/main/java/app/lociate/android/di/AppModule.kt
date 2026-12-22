@@ -8,6 +8,7 @@ import app.lociate.android.service.AudioPlayerService
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.BillingService
 import app.lociate.android.service.LocationService
+import app.lociate.android.service.OnDeviceSpeechEngine
 import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.util.HapticManager
 import app.lociate.android.util.LoginAttemptTracker
@@ -60,7 +61,7 @@ object AppModule {
     @Singleton
     fun provideSpeechRecognitionService(
         @ApplicationContext context: Context
-    ): SpeechRecognitionService = SpeechRecognitionService(context)
+    ): SpeechRecognitionService = SpeechRecognitionService(OnDeviceSpeechEngine(context))
 
     @Provides
     @Singleton

@@ -1,26 +1,31 @@
 package app.lociate.android.ui.component
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.biometric.BiometricManager
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.lociate.android.R
+import timber.log.Timber
 
-/** Explains a permission before asking again, or after the system stopped asking. */
+/** A question with two answers, mostly about a permission the system won't ask for again. */
 @Composable
 fun PermissionDialog(
     title: String,
     body: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    dismissLabel: String = stringResource(R.string.not_now)
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -28,7 +33,7 @@ fun PermissionDialog(
         text = { Text(body) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.not_now)) }
+            TextButton(onClick = onDismiss) { Text(dismissLabel) }
         }
     )
 }
@@ -48,4 +53,26 @@ fun Context.openAppSettings() {
             Uri.fromParts("package", packageName, null)
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
+}
+
+/** Opens the page where a fingerprint, face or screen lock is set up. */
+fun Context.openScreenLockSettings() {
+    val enrol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
+            Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        )
+    } else {
+        null
+    }
+    // Some devices have no enrolment page, and the security page is on all of them.
+    for (intent in listOfNotNull(enrol, Intent(Settings.ACTION_SECURITY_SETTINGS))) {
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (e: ActivityNotFoundException) {
+            Timber.w("No activity for ${intent.action}")
+        }
+    }
 }

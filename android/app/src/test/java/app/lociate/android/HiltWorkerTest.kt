@@ -36,6 +36,9 @@ import org.robolectric.annotation.Config
 class HiltWorkerTest {
 
     @get:Rule
+    val resetWorkManager = ResetWorkManagerRule()
+
+    @get:Rule
     val hiltRule = HiltAndroidRule(this)
 
     @Inject

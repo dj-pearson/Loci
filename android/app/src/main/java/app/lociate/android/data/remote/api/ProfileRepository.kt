@@ -41,7 +41,8 @@ data class ProfileDto(
 @Singleton
 class ProfileRepository @Inject constructor(
     private val supabaseProvider: SupabaseClientProvider,
-    private val householdDao: HouseholdDao
+    private val householdDao: HouseholdDao,
+    private val householdRepository: HouseholdRepository
 ) {
     val profile: Flow<UserProfileEntity?> = householdDao.observeUserProfile()
 
@@ -49,7 +50,7 @@ class ProfileRepository @Inject constructor(
     suspend fun refresh(authId: String) {
         val cached = householdDao.getUserProfile()
         // Never show one account's name and tier to another while the request runs.
-        if (cached != null && cached.authId != authId) householdDao.clearUserProfile()
+        if (cached != null && cached.authId != authId) clear()
 
         try {
             val dto = supabaseProvider.client.from("users")
@@ -60,6 +61,7 @@ class ProfileRepository @Inject constructor(
             householdDao.insertUserProfile(
                 dto.toEntity(authId).copy(fcmToken = cached?.takeIf { it.id == dto.id }?.fcmToken)
             )
+            householdRepository.refresh(dto.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -67,5 +69,8 @@ class ProfileRepository @Inject constructor(
         }
     }
 
-    suspend fun clear() = householdDao.clearUserProfile()
+    suspend fun clear() {
+        householdDao.clearUserProfile()
+        householdRepository.clear()
+    }
 }

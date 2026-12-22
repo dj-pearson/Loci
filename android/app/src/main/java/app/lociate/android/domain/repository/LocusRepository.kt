@@ -15,6 +15,9 @@ interface LocusRepository {
     fun observeActiveCount(): Flow<Int>
     suspend fun save(locus: Locus)
     suspend fun update(locus: Locus)
+
+    /** Adds a place name found after the save. Does nothing if the note already has one. */
+    suspend fun fillLocationName(id: String, name: String)
     suspend fun archive(id: String)
     suspend fun unarchive(id: String)
     suspend fun delete(id: String)

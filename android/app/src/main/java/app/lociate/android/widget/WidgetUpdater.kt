@@ -33,6 +33,14 @@ class WidgetUpdater @Inject constructor(
         securePreferences.putString(WidgetDataSource.KEY_LAST_LONGITUDE, longitude.toString())
     }
 
+    /** The coordinate last recorded, or null if there has never been one. */
+    fun lastRecordedLocation(): Pair<Double, Double>? {
+        val latitude = securePreferences.getString(WidgetDataSource.KEY_LAST_LATITUDE)
+        val longitude = securePreferences.getString(WidgetDataSource.KEY_LAST_LONGITUDE)
+        return (latitude?.toDoubleOrNull() ?: return null) to
+            (longitude?.toDoubleOrNull() ?: return null)
+    }
+
     /**
      * Asks every placed widget to recompose.
      *

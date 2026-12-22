@@ -9,10 +9,22 @@ object AppConstants {
     const val MAX_GEOFENCES = 100 // Android limit (vs iOS 20)
     const val GEOFENCE_RADIUS_METERS = 100f
 
+    /** One slot is kept for the fence that notices when the user has moved away. */
+    const val MAX_NOTE_GEOFENCES = MAX_GEOFENCES - 1
+
+    /** The user is still standing where they recorded it. */
+    const val NEW_NOTE_QUIET_MS = 30 * 60 * 1000L
+
+    /** Walking in and out of the same place all day should not ring each time. */
+    const val REMINDER_COOLDOWN_MS = 4 * 60 * 60 * 1000L
+
     // Audio format
     const val AUDIO_SAMPLE_RATE = 44100
     const val AUDIO_BIT_RATE = 64000 // 64kbps mono M4A/AAC
     const val AUDIO_CHANNELS = 1
+
+    /** Same five minutes as iOS `maxRecordingDurationSeconds`. */
+    const val MAX_RECORDING_MS = 300_000
 
     // Household
     const val INVITE_CODE_LENGTH = 6

@@ -9,24 +9,17 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.lociate.android.data.local.converter.toDomain
 import app.lociate.android.data.local.dao.LocusDao
-import app.lociate.android.widget.WidgetDataSource
-import app.lociate.android.util.SecurePreferences
+import app.lociate.android.widget.WidgetUpdater
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 /**
- * Registers proximity geofences (US-219).
+ * Keeps the registered geofences in step with the saved notes (US-219, US-320).
  *
- * `GeofenceService.registerGeofences` existed but had **no callers anywhere** — so
- * proximity-triggered notifications, the app's core feature, never worked on
- * Android. `BootReceiver` logged "geofences will be re-registered on next app
- * launch", but nothing on launch registered them either.
- *
- * A worker rather than an inline call, because registration has to survive a reboot
- * and a process death: geofences are a system-level registration the app has to
- * re-assert, and doing it only while a ViewModel happens to be alive is how it went
- * missing in the first place.
+ * A worker rather than an inline call: Android drops geofences on a reboot, so they have
+ * to be registered again without any screen being open.
  */
 @HiltWorker
 class GeofenceRegistrationWorker @AssistedInject constructor(
@@ -34,41 +27,33 @@ class GeofenceRegistrationWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val locusDao: LocusDao,
     private val geofenceService: GeofenceService,
-    private val securePreferences: SecurePreferences,
+    private val locationService: LocationService,
+    private val widgetUpdater: WidgetUpdater,
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
         return try {
+            // An empty list is not a reason to stop early: the last note's geofence still
+            // has to go.
             val loci = locusDao.observeAllActiveOnce().map { it.toDomain() }
-            if (loci.isEmpty()) {
-                Timber.d("No active loci — nothing to register")
-                return Result.success()
-            }
 
-            // Reuses the coordinate the widget already persists, so nearest-first
-            // selection works even before a fresh location fix arrives.
-            val latitude = securePreferences
-                .getString(WidgetDataSource.KEY_LAST_LATITUDE)?.toDoubleOrNull()
-            val longitude = securePreferences
-                .getString(WidgetDataSource.KEY_LAST_LONGITUDE)?.toDoubleOrNull()
+            locationService.lastKnownLocation()
+                ?.let { widgetUpdater.recordLocation(it.latitude, it.longitude) }
+            val from = widgetUpdater.lastRecordedLocation()
 
-            geofenceService.registerGeofences(
-                loci = loci,
-                fromLatitude = latitude,
-                fromLongitude = longitude
-            )
-
-            Timber.d("Registered geofences for ${loci.size} loci")
+            geofenceService.reconcile(loci, from?.first, from?.second)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Timber.e(e, "Geofence registration failed")
+            Timber.w(e, "Geofence registration failed")
             if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
         }
     }
 
     companion object {
         private const val WORK_NAME = "loci_geofence_registration"
-        private const val MAX_ATTEMPTS = 3
+        private const val MAX_ATTEMPTS = 5
 
         /**
          * Re-registers geofences. Safe to call often — REPLACE coalesces bursts, so

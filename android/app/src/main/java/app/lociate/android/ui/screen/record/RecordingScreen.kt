@@ -1,6 +1,7 @@
 package app.lociate.android.ui.screen.record
 
 import android.Manifest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -10,19 +11,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,10 +30,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -41,16 +41,21 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
-import app.lociate.android.domain.model.LocusCategory
+import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.ui.component.AudioWaveform
-import app.lociate.android.ui.component.CategorySelector
 import app.lociate.android.ui.component.HeroRecordButton
 import app.lociate.android.ui.component.PermissionDialog
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openAppSettings
+import app.lociate.android.util.AppConstants
 import app.lociate.android.util.AppPermissions
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Records a note, then reviews it on the same screen.
+ *
+ * The review is a page rather than a bottom sheet (US-317): a sheet closes on a stray swipe,
+ * and here closing means losing what was said.
+ */
 @Composable
 fun RecordingScreen(
     onDismiss: () -> Unit,
@@ -58,16 +63,16 @@ fun RecordingScreen(
     viewModel: RecordingViewModel = hiltViewModel()
 ) {
     val isRecording by viewModel.isRecording.collectAsState()
-    val amplitude by viewModel.amplitude.collectAsState()
-    val transcription by viewModel.transcription.collectAsState()
-    val partialResult by viewModel.partialResult.collectAsState()
-    val showPostRecording by viewModel.showPostRecording.collectAsState()
-    val selectedCategory by viewModel.selectedCategory.collectAsState()
-    val isSaving by viewModel.isSaving.collectAsState()
-    val startFailed by viewModel.startFailed.collectAsState()
+    val draft by viewModel.draft.collectAsState()
+    var dialog by rememberSaveable { mutableStateOf(RecordDialog.NONE) }
+    var isPickingPlace by rememberSaveable { mutableStateOf(false) }
 
     val activity = LocalContext.current.findActivity()
-    var dialog by rememberSaveable { mutableStateOf(MicDialog.NONE) }
+
+    /** After a refusal, no rationale means the system will not ask again. */
+    fun canAskAgain(permission: String): Boolean = activity?.let {
+        ActivityCompat.shouldShowRequestPermissionRationale(it, permission)
+    } == true
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -78,13 +83,22 @@ fun RecordingScreen(
             // Recording works without a location; only the pin needs one.
             viewModel.startRecording()
         } else {
-            // No rationale after a refusal means the system will not ask again.
-            val canAskAgain = activity?.let {
-                ActivityCompat.shouldShowRequestPermissionRationale(
-                    it, Manifest.permission.RECORD_AUDIO
-                )
-            } == true
-            dialog = if (canAskAgain) MicDialog.NONE else MicDialog.BLOCKED
+            dialog = if (canAskAgain(Manifest.permission.RECORD_AUDIO)) {
+                RecordDialog.NONE
+            } else {
+                RecordDialog.MIC_BLOCKED
+            }
+        }
+    }
+
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (viewModel.hasLocationPermission) {
+            viewModel.onLocationGranted()
+            viewModel.findLocation()
+        } else if (!canAskAgain(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            dialog = RecordDialog.LOCATION_BLOCKED
         }
     }
 
@@ -101,205 +115,255 @@ fun RecordingScreen(
         val micGranted = viewModel.hasMicrophonePermission
         when {
             micGranted && viewModel.hasLocationPermission -> viewModel.startRecording()
-            !micGranted && activity != null &&
-                ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity, Manifest.permission.RECORD_AUDIO
-                ) -> dialog = MicDialog.RATIONALE
+            !micGranted && canAskAgain(Manifest.permission.RECORD_AUDIO) ->
+                dialog = RecordDialog.MIC_RATIONALE
             else -> requestPermissions()
         }
     }
 
+    fun leave() {
+        if (isRecording || draft != null) dialog = RecordDialog.DISCARD else onDismiss()
+    }
+
+    BackHandler(enabled = isRecording || draft != null) {
+        if (isPickingPlace) isPickingPlace = false else leave()
+    }
+
+    // A recording can end by itself, at the limit or for a call, while the question is up.
+    LaunchedEffect(isRecording, draft) {
+        if (!isRecording && draft == null && dialog == RecordDialog.DISCARD) {
+            dialog = RecordDialog.NONE
+        }
+        if (draft == null) isPickingPlace = false
+    }
+
+    RecordDialogs(
+        dialog = dialog,
+        onClose = { dialog = RecordDialog.NONE },
+        onRequestPermissions = ::requestPermissions,
+        onOpenSettings = { activity?.openAppSettings() },
+        onDiscard = {
+            viewModel.discardRecording()
+            onDismiss()
+        }
+    )
+
+    when {
+        draft == null -> CaptureContent(
+            viewModel = viewModel,
+            onRecordClick = {
+                if (isRecording) viewModel.stopRecording() else onRecordTapped()
+            },
+            onClose = ::leave
+        )
+        isPickingPlace -> PlacePicker(
+            start = viewModel.mapStart(),
+            onPicked = { latitude, longitude ->
+                viewModel.pinTo(latitude, longitude)
+                isPickingPlace = false
+            },
+            onCancel = { isPickingPlace = false }
+        )
+        else -> ReviewScreen(
+            viewModel = viewModel,
+            onFindLocation = {
+                if (viewModel.hasLocationPermission) {
+                    viewModel.findLocation()
+                } else {
+                    locationLauncher.launch(AppPermissions.LOCATION.toTypedArray())
+                }
+            },
+            onPickPlace = { isPickingPlace = true },
+            onSave = { viewModel.saveLocus(onSaved) },
+            onDiscard = ::leave
+        )
+    }
+}
+
+internal enum class RecordDialog { NONE, MIC_RATIONALE, MIC_BLOCKED, LOCATION_BLOCKED, DISCARD }
+
+@Composable
+private fun RecordDialogs(
+    dialog: RecordDialog,
+    onClose: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDiscard: () -> Unit
+) {
     when (dialog) {
-        MicDialog.NONE -> Unit
-        MicDialog.RATIONALE -> PermissionDialog(
+        RecordDialog.NONE -> Unit
+        RecordDialog.MIC_RATIONALE -> PermissionDialog(
             title = stringResource(R.string.mic_rationale_title),
             body = stringResource(R.string.mic_rationale_body),
             confirmLabel = stringResource(R.string.continue_label),
             onConfirm = {
-                dialog = MicDialog.NONE
-                requestPermissions()
+                onClose()
+                onRequestPermissions()
             },
-            onDismiss = { dialog = MicDialog.NONE }
+            onDismiss = onClose
         )
-        MicDialog.BLOCKED -> PermissionDialog(
+        RecordDialog.MIC_BLOCKED -> PermissionDialog(
             title = stringResource(R.string.mic_blocked_title),
             body = stringResource(R.string.mic_blocked_body),
             confirmLabel = stringResource(R.string.open_settings),
             onConfirm = {
-                dialog = MicDialog.NONE
-                activity?.openAppSettings()
+                onClose()
+                onOpenSettings()
             },
-            onDismiss = { dialog = MicDialog.NONE }
+            onDismiss = onClose
+        )
+        RecordDialog.LOCATION_BLOCKED -> PermissionDialog(
+            title = stringResource(R.string.location_blocked_title),
+            body = stringResource(R.string.location_blocked_body),
+            confirmLabel = stringResource(R.string.open_settings),
+            onConfirm = {
+                onClose()
+                onOpenSettings()
+            },
+            onDismiss = onClose
+        )
+        RecordDialog.DISCARD -> PermissionDialog(
+            title = stringResource(R.string.discard_recording_title),
+            body = stringResource(R.string.discard_recording_body),
+            confirmLabel = stringResource(R.string.discard),
+            dismissLabel = stringResource(R.string.keep_recording),
+            onConfirm = {
+                onClose()
+                onDiscard()
+            },
+            onDismiss = onClose
         )
     }
+}
+
+@Composable
+private fun CaptureContent(
+    viewModel: RecordingViewModel,
+    onRecordClick: () -> Unit,
+    onClose: () -> Unit
+) {
+    val isRecording by viewModel.isRecording.collectAsState()
+    val amplitude by viewModel.amplitude.collectAsState()
+    val transcript by viewModel.liveTranscript.collectAsState()
+    val transcription by viewModel.transcriptionStatus.collectAsState()
+    val elapsedSeconds by viewModel.elapsedSeconds.collectAsState()
+    val notice by viewModel.notice.collectAsState()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Close button
-        IconButton(
-            onClick = {
-                if (isRecording) viewModel.stopRecording()
-                viewModel.discardRecording()
-                onDismiss()
-            },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(16.dp)
-        ) {
-            Icon(Icons.Default.Close, contentDescription = "Close")
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Transcription display
+            val hint = when {
+                transcript.isNotEmpty() || !isRecording -> null
+                transcription == SpeechRecognitionService.Status.UNAVAILABLE ->
+                    R.string.transcription_unavailable
+                else -> R.string.transcription_placeholder
+            }
             Text(
-                text = transcription.ifEmpty { partialResult.ifEmpty { "Your words will appear here..." } },
+                text = hint?.let { stringResource(it) } ?: transcript,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
-                color = if (transcription.isEmpty() && partialResult.isEmpty()) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
+                color = if (hint == null) {
                     MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .heightIn(min = 120.dp)
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Waveform
             if (isRecording) {
+                Spacer(modifier = Modifier.height(24.dp))
                 AudioWaveform(
                     amplitude = amplitude,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(60.dp)
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                RecordingTimer(elapsedSeconds)
             }
 
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
-            // Premium hero record button (US-166)
             HeroRecordButton(
                 isRecording = isRecording,
                 amplitude = amplitude,
-                onClick = {
-                    if (isRecording) {
-                        viewModel.stopRecording()
-                    } else {
-                        onRecordTapped()
-                    }
-                }
+                onClick = onRecordClick
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = if (isRecording) "Tap to stop" else "Tap to record",
+                text = stringResource(
+                    if (isRecording) R.string.tap_to_stop else R.string.tap_to_record
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (startFailed && !isRecording) {
+            notice?.takeIf { !isRecording }?.let {
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.recording_start_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
+                NoticeText(it)
             }
         }
 
-        // Post-recording bottom sheet
-        if (showPostRecording) {
-            ModalBottomSheet(
-                onDismissRequest = {
-                    viewModel.discardRecording()
-                    onDismiss()
-                },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ) {
-                PostRecordingContent(
-                    selectedCategory = selectedCategory,
-                    onCategorySelected = { viewModel.selectCategory(it) },
-                    isSaving = isSaving,
-                    onSave = { viewModel.saveLocus(onSaved) },
-                    onDiscard = {
-                        viewModel.discardRecording()
-                        onDismiss()
-                    }
-                )
-            }
+        // Last, so the scrolling column does not take its touches.
+        IconButton(
+            onClick = onClose,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(16.dp)
+        ) {
+            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close))
         }
     }
 }
-
-private enum class MicDialog { NONE, RATIONALE, BLOCKED }
 
 @Composable
-private fun PostRecordingContent(
-    selectedCategory: LocusCategory,
-    onCategorySelected: (LocusCategory) -> Unit,
-    isSaving: Boolean,
-    onSave: () -> Unit,
-    onDiscard: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "Save Voice Note",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "Category",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        CategorySelector(
-            selectedCategory = selectedCategory,
-            onCategorySelected = onCategorySelected
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        Button(
-            onClick = onSave,
-            enabled = !isSaving,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (isSaving) "Saving..." else "Save Locus")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Button(
-            onClick = onDiscard,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.error
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Discard")
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-    }
+private fun RecordingTimer(elapsedSeconds: Int) {
+    val limit = formatDuration(AppConstants.MAX_RECORDING_MS / 1000)
+    val time = formatDuration(elapsedSeconds)
+    val description = stringResource(R.string.recording_time_description, time, limit)
+    Text(
+        text = stringResource(R.string.recording_time, time, limit),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics { contentDescription = description }
+    )
 }
+
+@Composable
+internal fun NoticeText(notice: RecordingNotice, modifier: Modifier = Modifier) {
+    val isError = when (notice) {
+        RecordingNotice.START_FAILED, RecordingNotice.TOO_SHORT, RecordingNotice.SAVE_FAILED -> true
+        RecordingNotice.TIME_LIMIT, RecordingNotice.ENDED_BY_CALL, RecordingNotice.RECOVERED -> false
+    }
+    Text(
+        text = stringResource(
+            when (notice) {
+                RecordingNotice.START_FAILED -> R.string.recording_start_failed
+                RecordingNotice.TOO_SHORT -> R.string.recording_too_short
+                RecordingNotice.TIME_LIMIT -> R.string.recording_time_limit
+                RecordingNotice.ENDED_BY_CALL -> R.string.recording_ended_by_call
+                RecordingNotice.RECOVERED -> R.string.recording_recovered
+                RecordingNotice.SAVE_FAILED -> R.string.recording_save_failed
+            }
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isError) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    )
+}
+
+/** 65 becomes "1:05". */
+internal fun formatDuration(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)

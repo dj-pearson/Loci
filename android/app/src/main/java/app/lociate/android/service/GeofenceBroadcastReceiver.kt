@@ -1,63 +1,49 @@
 package app.lociate.android.service
 
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
-import app.lociate.android.LociateApplication
-import app.lociate.android.R
-import app.lociate.android.ui.MainActivity
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
+/** Unpacks a geofence event and hands it to [GeofenceEventHandler]. */
 class GeofenceBroadcastReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val geofencingEvent = GeofencingEvent.fromIntent(intent) ?: return
+        val event = GeofencingEvent.fromIntent(intent) ?: return
+        val dependencies = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            GeofenceEntryPoint::class.java
+        )
+        val handler = dependencies.geofenceEventHandler()
 
-        if (geofencingEvent.hasError()) {
-            Timber.e("Geofence error: ${geofencingEvent.errorCode}")
+        if (event.hasError()) {
+            handler.onError(event.errorCode)
             return
         }
 
-        if (geofencingEvent.geofenceTransition == Geofence.GEOFENCE_TRANSITION_ENTER) {
-            val triggeringGeofences = geofencingEvent.triggeringGeofences ?: return
-
-            for (geofence in triggeringGeofences) {
-                val locusId = geofence.requestId
-                sendNotification(context, locusId)
+        val ids = event.triggeringGeofences.orEmpty().map { it.requestId }
+        val location = event.triggeringLocation
+        // Reading the notes takes longer than onReceive may, so the broadcast is held open.
+        // Null only when called outside a real broadcast.
+        val pending: PendingResult? = goAsync()
+        dependencies.applicationScope().launch {
+            try {
+                when (event.geofenceTransition) {
+                    Geofence.GEOFENCE_TRANSITION_ENTER -> handler.onEntered(ids)
+                    Geofence.GEOFENCE_TRANSITION_EXIT ->
+                        if (GeofenceTarget.REFRESH_AREA_ID in ids) {
+                            handler.onLeftRefreshArea(location?.latitude, location?.longitude)
+                        }
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Could not handle a geofence event")
+            } finally {
+                pending?.finish()
             }
         }
-    }
-
-    private fun sendNotification(context: Context, locusId: String) {
-        val deepLinkIntent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            putExtra("locus_id", locusId)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            locusId.hashCode(),
-            deepLinkIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(context, LociateApplication.CHANNEL_GEOFENCE)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("You're near a saved locus")
-            .setContentText("Tap to listen to your voice note")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .setVibrate(longArrayOf(0, 250, 100, 250))
-            .build()
-
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.notify(locusId.hashCode(), notification)
     }
 }

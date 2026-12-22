@@ -8,7 +8,9 @@ import androidx.work.Configuration
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.di.ApplicationScope
 import app.lociate.android.service.GeofenceRegistrationWorker
+import app.lociate.android.service.GeofenceRegistry
 import app.lociate.android.service.PushRegistrationService
+import app.lociate.android.service.RecordingDraftStore
 import app.lociate.android.service.SyncWorker
 import app.lociate.android.util.CrashReporting
 import app.lociate.android.util.SecurePreferences
@@ -32,6 +34,12 @@ class LociateApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var securePreferences: SecurePreferences
+
+    @Inject
+    lateinit var geofenceRegistry: GeofenceRegistry
+
+    @Inject
+    lateinit var recordingDraftStore: RecordingDraftStore
 
     @Inject
     @ApplicationScope
@@ -74,10 +82,13 @@ class LociateApplication : Application(), Configuration.Provider {
             Timber.i("FCM disabled in this build — no google-services.json")
         }
 
-        // US-219: proximity notifications are the whole point of the app, and
-        // nothing registered geofences anywhere. Registering on every cold start
-        // re-asserts them after a reboot, a force-stop, or a permission change.
+        // US-219: Android drops geofences on a reboot, a force stop or a permission change
+        // and does not say so, so every cold start registers them again.
+        geofenceRegistry.assumeLost()
         GeofenceRegistrationWorker.enqueue(this)
+
+        // US-318: a process that died while recording left a file nothing can play.
+        applicationScope.launch { recordingDraftStore.deleteOrphans() }
 
         // US-194: the sync worker was never scheduled either, so even a working
         // upload would only have run on an explicit pull-to-refresh.

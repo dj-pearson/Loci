@@ -9,7 +9,11 @@ import app.lociate.android.data.local.LociateDatabase
 import app.lociate.android.data.repository.LocusRepositoryImpl
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.SyncStatus
+import app.lociate.android.service.GeofenceService
 import com.google.common.truth.Truth.assertThat
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
@@ -24,7 +28,8 @@ class LocusRepositoryTest {
         ApplicationProvider.getApplicationContext<Context>(),
         LociateDatabase::class.java
     ).allowMainThreadQueries().build()
-    private val repository = LocusRepositoryImpl(database.locusDao())
+    private val geofences = mockk<GeofenceService>(relaxed = true)
+    private val repository = LocusRepositoryImpl(database.locusDao(), geofences)
 
     @After
     fun close() = database.close()
@@ -43,5 +48,31 @@ class LocusRepositoryTest {
         val queued = repository.getUnsynced().single()
         assertThat(queued.transcription).isEqualTo("edited")
         assertThat(queued.syncStatus).isEqualTo(SyncStatus.MODIFIED)
+    }
+
+    /** US-320: a note that is gone must stop ringing, and a new one must start. */
+    @Test
+    fun changesToTheListReachTheGeofences() = runBlocking {
+        val note = Locus(latitude = 1.0, longitude = 1.0, audioFilePath = "/a.m4a")
+        val id = note.id.toString()
+
+        repository.save(note)
+        verify(exactly = 1) { geofences.requestReconcile() }
+        repository.archive(id)
+        coVerify(exactly = 1) { geofences.removeGeofence(id) }
+        repository.unarchive(id)
+        repository.delete(id)
+        coVerify(exactly = 2) { geofences.removeGeofence(id) }
+        verify(exactly = 4) { geofences.requestReconcile() }
+    }
+
+    @Test
+    fun aLateAddressDoesNotReplaceOneThatIsThere() = runBlocking {
+        val note = Locus(latitude = 1.0, longitude = 1.0, audioFilePath = "/a.m4a")
+        val id = note.id.toString()
+        repository.save(note)
+        repository.fillLocationName(id, "Main Street")
+        repository.fillLocationName(id, "Elsewhere")
+        assertThat(repository.getById(id)?.locationName).isEqualTo("Main Street")
     }
 }
