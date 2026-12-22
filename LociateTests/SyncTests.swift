@@ -63,8 +63,13 @@ private final class Phone {
 
     /// Hands the phone to somebody else, who signs in.
     func signInAsSomeoneElse() async throws {
-        account = UUID()
-        me = UUID()
+        try await signIn(account: UUID(), userId: UUID())
+    }
+
+    func signIn(account: UUID, userId: UUID) async throws {
+        self.account = account
+        me = userId
+        householdBackend.me = userId
         state = .signedIn(account)
         profileBackend.profile = RemoteProfile(
             id: me, displayName: "Ben", subscriptionTier: "premium", digestEnabled: true, timezone: "Europe/Berlin"
@@ -206,7 +211,116 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(phone.server.rows[loose.id]?.userId, phone.me)
         XCTAssertTrue(phone.server.audioUploads.isEmpty)
         XCTAssertEqual(try phone.locus(hers.id)?.ownerUserId, ann, "Still here for when Ann is back")
-        XCTAssertThrowsError(try phone.repository.delete([hers]))
+
+        // Ben can still clear her note off what is now his phone.
+        try phone.repository.delete([hers])
+        XCTAssertNil(try phone.locus(hers.id))
+    }
+
+    /// "Your notes stay on this iPhone", says the question about signing out.
+    @MainActor
+    func testSyncedNotesOutliveASwitchOfAccounts() async throws {
+        let phone = try Phone()
+        let household = try await phone.joinHousehold()
+        let notes = [
+            try phone.record("private", audio: true),
+            try phone.record("shared", sharing: .on(householdId: household, createdByName: "Me"), audio: true),
+        ]
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.server.audioUploads.count, 2)
+        let ids = notes.map(\.id)
+        let files = notes.map { phone.documents.appendingPathComponent($0.audioFileURL) }
+
+        phone.householdBackend.households = []
+        phone.householdBackend.members = []
+        phone.server.households = []
+        try await phone.signInAsSomeoneElse()
+        // What a free account does on signing in, then a whole pass on a paid plan.
+        try await phone.household.refresh(userId: phone.me)
+        await phone.manager.performFullSync()
+
+        for (id, file) in zip(ids, files) {
+            let note = try XCTUnwrap(try phone.locus(id))
+            XCTAssertFalse(note.isFromHousehold)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        }
+        XCTAssertTrue(try XCTUnwrap(try phone.locus(ids[1])).isShared, "Unchanged for when Ann is back")
+    }
+
+    /// Two members of one household share a phone: received as well, but recorded here.
+    @MainActor
+    func testANoteRecordedHereOutlivesTheHouseholdItIsSharedWith() async throws {
+        let phone = try Phone()
+        let household = try await phone.joinHousehold()
+        let shared = try phone.record("shared", sharing: .on(householdId: household, createdByName: "Me"))
+        await phone.manager.performFullSync()
+        let ann = phone.me
+
+        try await phone.signInAsSomeoneElse()
+        phone.householdBackend.members.append(RemoteMember(
+            id: UUID(), householdId: household, userId: phone.me, displayName: "Ben", role: "member"
+        ))
+        phone.server.add(id: shared.id, owner: ann, household: household, text: "changed elsewhere")
+        let received = phone.server.add(owner: ann, household: household)
+        await phone.manager.performFullSync()
+        XCTAssertEqual(try phone.locus(shared.id)?.transcription, "changed elsewhere")
+        XCTAssertEqual(try phone.locus(shared.id)?.isFromHousehold, false)
+        XCTAssertEqual(try phone.locus(received)?.isFromHousehold, true)
+
+        phone.householdBackend.households = []
+        phone.householdBackend.members = []
+        await phone.manager.performFullSync()
+        XCTAssertNotNil(try phone.locus(shared.id))
+        XCTAssertNil(try phone.locus(received))
+    }
+
+    @MainActor
+    func testAnotherAccountsNoteCanBeChangedHereButNotSentOrShared() async throws {
+        let phone = try Phone()
+        let edited = try phone.record("one")
+        let deleted = try phone.record("two", audio: true)
+        await phone.manager.performFullSync()
+        let (annsAccount, ann) = (phone.account, phone.me)
+        let pushes = phone.server.pushCount
+
+        try await phone.signInAsSomeoneElse()
+        let household = try await phone.joinHousehold()
+        let sharing = LocusRepository.Sharing.on(householdId: household, createdByName: "Ben")
+        XCTAssertThrowsError(try phone.repository.setSharing(sharing, for: edited))
+        XCTAssertThrowsError(try phone.repository.apply(
+            .init(category: .food, transcription: "x", sharing: sharing), to: edited
+        ))
+        XCTAssertEqual(edited.transcription, "one")
+
+        try phone.repository.apply(.init(category: .food, transcription: "changed", sharing: .unchanged), to: edited)
+        try phone.repository.setArchived(true, for: [edited])
+        try phone.repository.setArchived(false, for: [edited])
+        try phone.repository.setArchived(true, for: [edited])
+        try phone.repository.delete([deleted])
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.server.pushCount, pushes)
+        XCTAssertTrue(phone.server.removedAudio.isEmpty)
+        XCTAssertEqual(phone.server.rows[edited.id]?.transcription, "one")
+        XCTAssertNil(phone.server.rows[deleted.id]?.deletedAt)
+
+        try await phone.signIn(account: annsAccount, userId: ann)
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.server.rows[edited.id]?.transcription, "changed")
+        XCTAssertEqual(phone.server.rows[edited.id]?.isArchived, true)
+        XCTAssertEqual(phone.server.rows[edited.id]?.userId, ann)
+        XCTAssertNotNil(phone.server.rows[deleted.id]?.deletedAt)
+    }
+
+    /// The server makes the weekly summary, so Settings offers it only then.
+    func testOnlyAccountsWhoseNotesSyncGetASummary() {
+        func syncs(_ tier: SubscriptionTier, isSignedIn: Bool = true, isInHousehold: Bool = false) -> Bool {
+            SyncScope(isSignedIn: isSignedIn, tier: tier, isInHousehold: isInHousehold).syncsNotes
+        }
+        XCTAssertFalse(syncs(.free))
+        XCTAssertTrue(syncs(.free, isInHousehold: true))
+        XCTAssertTrue(syncs(.premium))
+        XCTAssertTrue(syncs(.family))
+        XCTAssertFalse(syncs(.family, isSignedIn: false))
     }
 
     /// The note went up, the connection broke, and the recording exists only here.
@@ -671,6 +785,26 @@ final class SyncTests: XCTestCase {
     }
 
     // MARK: - Storage
+
+    /// This account could not download it again.
+    @MainActor
+    func testClearingTheCacheKeepsAnotherAccountsRecordings() throws {
+        let context = try TestSupport.makeContainer().mainContext
+        try FileManager.default.createDirectory(at: .documentsDirectory, withIntermediateDirectories: true)
+        let name = "\(UUID().uuidString).m4a"
+        let url = URL.documentsDirectory.appendingPathComponent(name)
+        try Phone.recording.write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let locus = Locus(latitude: 1, longitude: 2, audioFileURL: name)
+        locus.isArchived = true
+        locus.remoteAudioPath = "ann/\(name)"
+        locus.ownerUserId = UUID()
+        context.insert(locus)
+        try context.save()
+
+        AudioCacheManager(maxCacheSize: 0).cleanupIfNeeded(modelContext: context)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
 
     /// The only copy of a recording must survive the cache being full.
     @MainActor

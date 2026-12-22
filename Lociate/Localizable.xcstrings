@@ -1342,6 +1342,9 @@
     "This note may have been deleted.": {
       "extractionState": "manual"
     },
+    "This note was recorded with another account. To share it or back up changes, sign in to that account.": {
+      "extractionState": "manual"
+    },
     "This permanently deletes your account, voice notes, recordings and household, here and on our server. It can't be undone. It doesn't cancel a subscription; do that in your App Store settings.": {
       "extractionState": "manual"
     },

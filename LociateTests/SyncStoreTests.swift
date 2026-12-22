@@ -124,13 +124,13 @@ final class SyncStoreTests: XCTestCase {
         let container = try TestSupport.makeContainer()
         let store = SyncStore(modelContainer: container)
         let id = UUID()
-        _ = try await store.merge([makeRemote(id: id)])
+        _ = try await store.merge([makeRemote(id: id)], currentUserId: me)
         let shown = try XCTUnwrap(try container.mainContext.fetch(FetchDescriptor<Locus>()).first)
         XCTAssertEqual(shown.transcription, "remote")
 
         _ = try await store.merge([makeRemote(
             id: id, transcription: "edited elsewhere", updatedAt: Date(timeIntervalSince1970: 3)
-        )])
+        )], currentUserId: me)
         try await TestSupport.wait(for: {
             let fetched = try? container.mainContext.fetch(FetchDescriptor<Locus>()).first
             return shown.transcription == "edited elsewhere" && fetched?.transcription == "edited elsewhere"
@@ -166,7 +166,7 @@ final class SyncStoreTests: XCTestCase {
         let store = SyncStore(modelContainer: container)
         let id = UUID()
 
-        _ = try await store.merge([makeRemote(id: id, path: "me/a.m4a")])
+        _ = try await store.merge([makeRemote(id: id, path: "me/a.m4a")], currentUserId: me)
         let inserted = try XCTUnwrap(try onlyLocus(in: container))
         XCTAssertEqual(inserted.category, .food)
         XCTAssertFalse(inserted.needsSync)
@@ -174,10 +174,10 @@ final class SyncStoreTests: XCTestCase {
 
         _ = try await store.merge([makeRemote(
             id: id, transcription: "edited elsewhere", updatedAt: Date(timeIntervalSince1970: 3)
-        )])
+        )], currentUserId: me)
         XCTAssertEqual(try onlyLocus(in: container)?.transcription, "edited elsewhere")
 
-        _ = try await store.merge([makeRemote(id: id, deletedAt: Date())])
+        _ = try await store.merge([makeRemote(id: id, deletedAt: Date())], currentUserId: me)
         XCTAssertNil(try onlyLocus(in: container))
     }
 
@@ -189,7 +189,7 @@ final class SyncStoreTests: XCTestCase {
             in: container
         )
         let result = try await SyncStore(modelContainer: container)
-            .merge([makeRemote(id: id), makeRemote(id: id, deletedAt: Date())])
+            .merge([makeRemote(id: id), makeRemote(id: id, deletedAt: Date())], currentUserId: me)
         XCTAssertEqual(try onlyLocus(in: container)?.transcription, "mine")
         XCTAssertTrue(result.orphanedAudio.isEmpty)
     }

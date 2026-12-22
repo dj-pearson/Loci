@@ -4,6 +4,7 @@ import SwiftUI
 struct NotificationPreferencesView: View {
     @Environment(AuthService.self) private var authService
     @Environment(NotificationService.self) private var notificationService
+    @Environment(BackgroundSyncManager.self) private var syncManager
     @Bindable var viewModel: SettingsViewModel
 
     private var isDenied: Bool {
@@ -37,7 +38,8 @@ struct NotificationPreferencesView: View {
                 quietHoursSection
             }
 
-            if case .signedIn(let authId) = authService.accountState {
+            // The server makes it from the notes it has.
+            if syncManager.scope.syncsNotes, case .signedIn(let authId) = authService.accountState {
                 Section {
                     Toggle(String(localized: "Weekly Summary"), isOn: Binding(
                         get: { ProfileService.shared.isDigestEnabled },

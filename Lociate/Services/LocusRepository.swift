@@ -11,8 +11,10 @@ import WidgetKit
 ///   SwiftData's autosave, after the user was told it failed.
 /// - Every change marks the note as needing sync, and a synced note is deleted by
 ///   tombstone so the server and other devices can be told.
-/// - Notes other people share are read-only, and a shared note always names its household
-///   and its author. `isShared` is set nowhere else outside the models and sync.
+/// - Notes other people share are read-only. One recorded on this phone by another account
+///   can be changed here, but only its author can share it.
+/// - A shared note always names its household and its author. `isShared` is set nowhere
+///   else outside the models and sync.
 @MainActor
 struct LocusRepository {
     private let modelContext: ModelContext
@@ -43,12 +45,18 @@ struct LocusRepository {
     }
 
     enum RepositoryError: Error {
-        /// Someone else wrote the note.
+        /// Someone else shares the note, or it would be shared from the wrong account.
         case readOnly
     }
 
-    private func requireAuthor(of loci: [Locus]) throws {
-        guard loci.allSatisfy({ $0.isWritten(by: currentUserId) }) else { throw RepositoryError.readOnly }
+    private func requireWritable(_ loci: [Locus]) throws {
+        guard loci.allSatisfy({ $0.isEditable(by: currentUserId) }) else { throw RepositoryError.readOnly }
+    }
+
+    /// Sync sends only the user's own notes, so on another account's this would say
+    /// something about sharing that never comes true.
+    private func requireAuthor(of locus: Locus, for sharing: Sharing) throws {
+        guard sharing == .unchanged || locus.isWritten(by: currentUserId) else { throw RepositoryError.readOnly }
     }
 
     /// The fields the edit sheet can change.
@@ -114,6 +122,7 @@ struct LocusRepository {
     // MARK: - Edit
 
     func apply(_ edit: Edit, to locus: Locus) throws {
+        try requireAuthor(of: locus, for: edit.sharing)
         try change([locus]) {
             locus.category = edit.category
             setTranscription(edit.transcription, on: locus)
@@ -131,6 +140,7 @@ struct LocusRepository {
 
     func setSharing(_ sharing: Sharing, for locus: Locus) throws {
         guard sharing != .unchanged else { return }
+        try requireAuthor(of: locus, for: sharing)
         try change([locus]) {
             set(sharing, on: locus)
             locus.markChangedLocally()
@@ -158,7 +168,7 @@ struct LocusRepository {
         var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         guard let locus = try modelContext.fetch(descriptor).first, locus.deletedAt == nil,
-              locus.isWritten(by: currentUserId) else { return }
+              locus.isEditable(by: currentUserId) else { return }
         try change([locus]) {
             locus.locationName = name
             locus.markChangedLocally()
@@ -176,6 +186,7 @@ struct LocusRepository {
         category: LocusCategory? = nil,
         sharing: Sharing = .unchanged
     ) throws {
+        try requireAuthor(of: locus, for: sharing)
         let oldURL = audioURL(for: locus)
         try change([locus]) {
             locus.audioFileURL = newFileURL.lastPathComponent
@@ -214,7 +225,7 @@ struct LocusRepository {
     /// the deletion has been pushed. It keeps its household so co-members get it too.
     func delete(_ loci: [Locus]) throws {
         // Before the filter below, which would let one of someone else's through.
-        try requireAuthor(of: loci)
+        try requireWritable(loci)
         catchUpWithSync(loci)
         let audioURLs = loci.map(audioURL(for:))
         let now = Date()
@@ -241,7 +252,7 @@ struct LocusRepository {
     /// model that is already in memory, so a retry would start from an edit that was never
     /// saved, and the screen would show it.
     private func change(_ loci: [Locus], _ changes: () -> Void) throws {
-        try requireAuthor(of: loci)
+        try requireWritable(loci)
         catchUpWithSync(loci)
         let before = loci.map(LocusSnapshot.init)
         changes()
@@ -272,6 +283,7 @@ struct LocusRepository {
                   || saved.needsSync != locus.needsSync else { continue }
             isBehind = true
             locus.ownerUserId = saved.ownerUserId
+            locus.isFromHousehold = saved.isFromHousehold
             locus.serverUpdatedAt = saved.serverUpdatedAt
             locus.updatedAt = max(locus.updatedAt, saved.updatedAt)
             locus.remoteAudioPath = saved.remoteAudioPath
@@ -301,6 +313,26 @@ extension Locus {
     @MainActor
     var isMine: Bool {
         isWritten(by: ProfileService.shared.currentUserId)
+    }
+
+    /// Whether someone else shares the note with the user of this phone.
+    @MainActor
+    var isReadOnly: Bool {
+        !isEditable(by: ProfileService.shared.currentUserId)
+    }
+
+    /// Recorded here by an account that has signed out. It can be changed on this phone,
+    /// but only that account can share it or send it to the server.
+    @MainActor
+    var isFromAnotherAccount: Bool {
+        !isMine && !isReadOnly
+    }
+
+    /// Whether to say that the note is shared. Another account's sharing is not the user's
+    /// to see to, and may be with a household they are not in.
+    @MainActor
+    var showsSharing: Bool {
+        isShared && !isFromAnotherAccount
     }
 }
 

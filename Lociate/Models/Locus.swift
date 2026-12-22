@@ -34,6 +34,13 @@ final class Locus {
     /// True while there are local changes the server has not accepted.
     var needsSync: Bool = true
 
+    // Added in LociateSchemaV3.
+
+    /// True for a note that another household member's sharing brought to this phone. It
+    /// leaves again with the sharing. A note recorded here by an account that has since
+    /// signed out does not have it, and stays.
+    var isFromHousehold: Bool = false
+
     var category: LocusCategory {
         get { LocusCategory(rawValue: categoryRawValue) ?? .general }
         set { categoryRawValue = newValue.rawValue }
@@ -86,11 +93,20 @@ final class Locus {
         serverUpdatedAt != nil || remoteAudioPath != nil || syncStatus != .pending
     }
 
-    /// Whether the user wrote this note. Notes other people share are read-only.
+    /// Whether the user wrote this note. Only the author can share it, and only the
+    /// author's account sends it to the server.
     ///
     /// - Parameter userId: The user's `public.users.id`.
     func isWritten(by userId: UUID?) -> Bool {
         ownerUserId == nil || ownerUserId == userId
+    }
+
+    /// Whether the user can change this note. One received from someone else is read-only.
+    /// One that another account recorded on this phone is not.
+    ///
+    /// - Parameter userId: The user's `public.users.id`.
+    func isEditable(by userId: UUID?) -> Bool {
+        isWritten(by: userId) || !isFromHousehold
     }
 
     /// Records a local change. Every edit goes through `LocusRepository`, which calls this.

@@ -68,7 +68,7 @@ struct LocusDetailView: View {
     private var cloudRecording: AudioPlaybackBar.CloudRecording? {
         guard locus.remoteAudioPath != nil else { return nil }
         let id = locus.id
-        return .init(canDownload: syncManager.canDownloadRecordings) { [syncManager] in
+        return .init(canDownload: syncManager.canDownloadRecordings && !locus.isFromAnotherAccount) { [syncManager] in
             try await syncManager.downloadRecording(ofNoteWithID: id)
         }
     }
@@ -77,6 +77,10 @@ struct LocusDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 headerSection
+
+                if locus.isFromAnotherAccount {
+                    anotherAccountNotice
+                }
 
                 // What was said is what the user came back for.
                 TranscriptText(text: locus.transcription, font: .title3)
@@ -115,7 +119,7 @@ struct LocusDetailView: View {
                 .disabled(isPreparingShare)
 
                 // Notes other people share are read-only.
-                if locus.isMine {
+                if !locus.isReadOnly {
                     Button {
                         showEditSheet = true
                     } label: {
@@ -201,7 +205,7 @@ struct LocusDetailView: View {
                 Text(locus.createdAt.formatted(date: .abbreviated, time: .shortened))
                     .font(.subheadline)
                     .foregroundStyle(Palette.inkSecondary)
-                if locus.isShared {
+                if locus.showsSharing {
                     Label(sharedText, systemImage: "person.2.fill")
                         .font(.subheadline)
                         .foregroundStyle(Palette.brand)
@@ -209,6 +213,12 @@ struct LocusDetailView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var anotherAccountNotice: some View {
+        let text = String(localized: "This note was recorded with another account. To share it or back up changes, sign in to that account.")
+        return Notice(systemImage: "person.crop.circle", text: text)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
     private var sharedText: String {
@@ -261,7 +271,9 @@ struct LocusDetailView: View {
     }
 
     private func unarchive() {
-        guard TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
+        // Another account's note never counts, so there is always room for it.
+        guard locus.isFromAnotherAccount
+              || TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
             router.openPaywall(for: .lociLimit)
             return
         }

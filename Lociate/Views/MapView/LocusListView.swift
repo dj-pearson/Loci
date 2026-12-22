@@ -139,7 +139,7 @@ struct LocusListView: View {
                             isEditingSelection && selectedLocusIDs.contains(locus.id) ? .isSelected : []
                         )
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if locus.isMine {
+                            if !locus.isReadOnly {
                                 Button(role: .destructive) {
                                     locusToDelete = locus
                                     showDeleteConfirmation = true
@@ -285,7 +285,7 @@ struct LocusListView: View {
                         Image(systemName: "archivebox")
                     }
                     .accessibilityLabel(String(localized: "Archive"))
-                    .disabled(selectedOwnLoci().isEmpty)
+                    .disabled(selectedWritableLoci().isEmpty)
 
                     Button(role: .destructive) {
                         showBulkDeleteConfirmation = true
@@ -293,7 +293,7 @@ struct LocusListView: View {
                         Image(systemName: "trash")
                     }
                     .accessibilityLabel(String(localized: "Delete"))
-                    .disabled(selectedOwnLoci().isEmpty)
+                    .disabled(selectedWritableLoci().isEmpty)
                 }
             }
         }
@@ -327,12 +327,12 @@ struct LocusListView: View {
             String(localized: "Delete Voice Notes"),
             isPresented: $showBulkDeleteConfirmation
         ) {
-            Button(String(localized: "delete_notes_count", count: selectedOwnLoci().count), role: .destructive) {
+            Button(String(localized: "delete_notes_count", count: selectedWritableLoci().count), role: .destructive) {
                 deleteSelected()
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text(String(localized: "delete_notes_warning", count: selectedOwnLoci().count))
+            Text(String(localized: "delete_notes_warning", count: selectedWritableLoci().count))
         }
         .sheet(isPresented: $showBulkShareSheet) {
             ShareSheet(items: [bulkShareText])
@@ -456,13 +456,13 @@ struct LocusListView: View {
     }
 
     /// Notes other people share can be selected for sharing as text, but not changed.
-    private func selectedOwnLoci() -> [Locus] {
-        selectedLoci().filter(\.isMine)
+    private func selectedWritableLoci() -> [Locus] {
+        selectedLoci().filter { !$0.isReadOnly }
     }
 
     /// Archives every selected note in one save, with one undo for all of them.
     private func archiveSelected() {
-        let targets = selectedOwnLoci()
+        let targets = selectedWritableLoci()
         guard !targets.isEmpty else { return }
         archive(targets, message: String(localized: "archived_notes_count", count: targets.count))
         selectedLocusIDs.removeAll()
@@ -472,7 +472,7 @@ struct LocusListView: View {
     /// Permanently deletes every selected locus in a single save. No undo —
     /// the confirmation dialog is the undo point.
     private func deleteSelected() {
-        let targets = selectedOwnLoci()
+        let targets = selectedWritableLoci()
         guard !targets.isEmpty else { return }
 
         delete(targets)

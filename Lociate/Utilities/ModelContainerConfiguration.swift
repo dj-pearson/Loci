@@ -7,7 +7,7 @@ enum ModelContainerConfiguration {
 
     private static let logger = Logger(subsystem: "app.lociate.ios", category: "ModelContainer")
 
-    static let schema = Schema(versionedSchema: LociateSchemaV2.self)
+    static let schema = Schema(versionedSchema: LociateSchemaV3.self)
 
     private static let openedVersionKey = "store_schema_version"
 

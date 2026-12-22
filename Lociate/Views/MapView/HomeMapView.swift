@@ -66,7 +66,7 @@ struct HomeMapView: View {
                     ) {
                         CategoryPinView(
                             category: locus.category,
-                            isShared: locus.isShared,
+                            isShared: locus.showsSharing,
                             isSelected: selectedLocus?.id == locus.id
                         ) {
                             selectedLocus = locus
@@ -215,7 +215,7 @@ struct HomeMapView: View {
 
     private func spokenName(of locus: Locus) -> String {
         let place = locus.locationName ?? String(localized: "Unknown location")
-        return locus.isShared
+        return locus.showsSharing
             ? String(localized: "\(locus.category.displayName) note at \(place), shared")
             : String(localized: "\(locus.category.displayName) note at \(place)")
     }

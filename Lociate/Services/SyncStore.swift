@@ -79,8 +79,8 @@ actor SyncStore {
 
     // MARK: - Notes
 
-    /// Notes with local changes, tombstones included. Notes written by someone else are
-    /// read-only here and never uploaded.
+    /// Notes with local changes, tombstones included. Those of another account wait until
+    /// it signs in here again.
     func pendingUploads(currentUserId: UUID, scope: SyncScope = .everything) throws -> [LocusUpload] {
         let modelContext = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Locus>(
@@ -128,6 +128,7 @@ actor SyncStore {
         guard let locus = try Self.locus(withID: upload.id, in: modelContext) else { return nil }
         var result = MergeResult()
         locus.ownerUserId = saved.ownerUserId
+        locus.isFromHousehold = false
 
         if locus.updatedAt != upload.updatedAt {
             // At least this much is known to the server, so a delete needs a tombstone.
@@ -154,14 +155,16 @@ actor SyncStore {
 
     /// Applies server rows. A note with local changes keeps them; pushing those first is
     /// what settles a conflict.
-    func merge(_ remoteLoci: [RemoteLocus]) throws -> MergeResult {
+    func merge(_ remoteLoci: [RemoteLocus], currentUserId: UUID) throws -> MergeResult {
         let modelContext = ModelContext(modelContainer)
         var result = MergeResult()
 
         for remote in remoteLoci {
             guard let existing = try Self.locus(withID: remote.id, in: modelContext) else {
                 if remote.deletedAt == nil {
-                    modelContext.insert(Self.makeLocus(from: remote))
+                    let locus = Self.makeLocus(from: remote)
+                    locus.isFromHousehold = remote.ownerUserId != currentUserId
+                    modelContext.insert(locus)
                     result.changedCount += 1
                 }
                 continue
@@ -173,6 +176,11 @@ actor SyncStore {
             } else if existing.serverUpdatedAt.map({ $0 < remote.updatedAt }) ?? true {
                 // Passes overlap, so most rows of a small one have been seen before.
                 apply(remote, to: existing, into: &result)
+                // Someone else's that was here already keeps what it had: it may have been
+                // recorded on this phone.
+                if remote.ownerUserId == currentUserId {
+                    existing.isFromHousehold = false
+                }
             }
         }
 
@@ -255,8 +263,10 @@ actor SyncStore {
 
     // MARK: - Households
 
-    /// Brings the notes in line with the households the user belongs to: other people's
-    /// notes go, and the user's own stop being shared with a household they left.
+    /// Brings the notes in line with the households the user belongs to: notes received
+    /// from other people go, and the user's own stop being shared with a household they left.
+    ///
+    /// What another account recorded on this phone stays as it is, for when it is back.
     ///
     /// Nothing is marked for sync. The server has done the same on its side.
     func applyMembership(currentUserId: UUID, householdIds: [UUID]) throws -> MergeResult {
@@ -270,10 +280,9 @@ actor SyncStore {
                 guard locus.isShared || locus.householdId != nil else { continue }
                 stopSharing(locus)
                 result.changedCount += 1
-            } else if householdIds.isEmpty || locus.householdId != nil {
-                // Other people's notes are read-only, so one with unsent changes was
-                // written on this phone by an account that signed out. Keep those.
-                // The same goes for a recording the server never got.
+            } else if locus.isFromHousehold {
+                // Other people's notes are read-only, so unsent changes or an unsent
+                // recording come from the author, who has used this phone too. Keep those.
                 let hasUnsentAudio = locus.remoteAudioPath == nil && !locus.audioFileURL.isEmpty
                 guard !locus.needsSync, !hasUnsentAudio else { continue }
                 remove(locus, into: &result)
@@ -283,7 +292,7 @@ actor SyncStore {
         return result
     }
 
-    /// Removes notes other people no longer share with `householdId`.
+    /// Removes received notes that other people no longer share with `householdId`.
     ///
     /// - Parameter sharedIds: Every note shared with it, from a complete, successful fetch.
     func reconcileShared(
@@ -295,7 +304,7 @@ actor SyncStore {
         let descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.householdId == householdId })
         var result = MergeResult()
         for locus in try modelContext.fetch(descriptor) {
-            guard let owner = locus.ownerUserId, owner != currentUserId,
+            guard locus.isFromHousehold, !locus.isWritten(by: currentUserId),
                   !sharedIds.contains(locus.id), !locus.needsSync else { continue }
             remove(locus, into: &result)
         }
@@ -341,12 +350,13 @@ actor SyncStore {
             .map { LocusAudio(locusId: $0.id, fileName: $0.audioFileURL, remotePath: nil) }
     }
 
-    /// Recordings the server has and this device may not.
+    /// Recordings the server has and this device may not. Leaves out private notes of
+    /// another account, whose recordings this one cannot read.
     ///
     /// - Parameter includingArchived: Left out by a normal pass, because archived recordings
     ///   are what `AudioCacheManager` evicts to stay under its limit. They are downloaded
     ///   when the note is played or the notes are exported.
-    func remoteAudio(includingArchived: Bool = false) throws -> [LocusAudio] {
+    func remoteAudio(currentUserId: UUID, includingArchived: Bool = false) throws -> [LocusAudio] {
         let modelContext = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate {
@@ -354,6 +364,7 @@ actor SyncStore {
             }
         )
         return try modelContext.fetch(descriptor)
+            .filter { $0.isWritten(by: currentUserId) || $0.isShared }
             .map { LocusAudio(locusId: $0.id, fileName: $0.audioFileURL, remotePath: $0.remoteAudioPath) }
     }
 

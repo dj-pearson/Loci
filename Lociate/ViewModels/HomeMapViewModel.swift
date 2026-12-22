@@ -19,11 +19,13 @@ enum AuthorFilter: CaseIterable, Identifiable {
         }
     }
 
-    func includes(isMine: Bool) -> Bool {
+    /// - Parameter isFromFamily: Whether someone else shares the note. One that another
+    ///   account recorded on this phone is nobody's in the family.
+    func includes(isFromFamily: Bool) -> Bool {
         switch self {
         case .everyone: true
-        case .mine: isMine
-        case .family: !isMine
+        case .mine: !isFromFamily
+        case .family: isFromFamily
         }
     }
 }
@@ -122,7 +124,7 @@ final class HomeMapViewModel {
                 && !locus.isArchived
                 && locus.deletedAt == nil
                 && selectedCategories.contains(locus.category)
-                && authors.includes(isMine: locus.isMine)
+                && authors.includes(isFromFamily: locus.isReadOnly)
         }
     }
 

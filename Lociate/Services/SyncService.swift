@@ -256,7 +256,7 @@ final class SyncService {
 
             // Leaving a household stops the pass, and these could be its notes.
             try Task.checkCancellation()
-            let result = try await store.merge(notes)
+            let result = try await store.merge(notes, currentUserId: userId)
             var state = states.load(userId: userId)
             finish(result, state: &state)
             if let last = notes.map(\.updatedAt).max() {
@@ -301,8 +301,8 @@ final class SyncService {
 
     // MARK: - Households
 
-    /// Drops other people's notes, and their recordings, once the user has left their
-    /// household or been removed from it.
+    /// Drops notes received from other people, and their recordings, once the user has left
+    /// their household or been removed from it.
     func applyMembership(userId: UUID, householdIds: [UUID]) async throws {
         let result = try await store.applyMembership(currentUserId: userId, householdIds: householdIds)
         var state = states.load(userId: userId)

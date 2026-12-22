@@ -19,7 +19,7 @@ struct ArchivedNotesView: View {
     /// Leaves out notes that someone else archived. Reading a note that was just deleted
     /// would crash, and the query can hold one for another moment.
     private var loci: [Locus] {
-        archived.filter { !$0.isDeleted && $0.modelContext != nil && $0.isMine }
+        archived.filter { !$0.isDeleted && $0.modelContext != nil && !$0.isReadOnly }
     }
 
     var body: some View {
@@ -97,7 +97,9 @@ struct ArchivedNotesView: View {
     }
 
     private func unarchive(_ locus: Locus) {
-        guard TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
+        // Another account's note never counts, so there is always room for it.
+        guard locus.isFromAnotherAccount
+              || TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
             router.openPaywall(for: .lociLimit)
             return
         }

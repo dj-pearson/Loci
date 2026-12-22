@@ -35,21 +35,42 @@ final class InterfaceTests: XCTestCase {
         let mine = Locus(latitude: 1, longitude: 2, audioFileURL: "", transcription: "mine")
         let theirs = Locus(latitude: 1, longitude: 2, audioFileURL: "", transcription: "theirs")
         theirs.ownerUserId = UUID()
-        container.mainContext.insert(mine)
-        container.mainContext.insert(theirs)
+        theirs.isFromHousehold = true
+        // Somebody else used this phone before. That does not make them family.
+        let earlier = Locus(latitude: 1, longitude: 2, audioFileURL: "", transcription: "earlier account")
+        earlier.ownerUserId = UUID()
+        for note in [mine, theirs, earlier] {
+            container.mainContext.insert(note)
+        }
         try container.mainContext.save()
 
         let viewModel = HomeMapViewModel(locationService: LocationService())
         func shown() -> Set<String> {
-            Set(viewModel.filteredLoci(from: [mine, theirs]).map(\.transcription))
+            Set(viewModel.filteredLoci(from: [mine, theirs, earlier]).map(\.transcription))
         }
-        XCTAssertEqual(shown(), ["mine", "theirs"])
+        XCTAssertEqual(shown(), ["mine", "theirs", "earlier account"])
         viewModel.authors = .family
         XCTAssertEqual(shown(), ["theirs"])
         viewModel.authors = .mine
-        XCTAssertEqual(shown(), ["mine"])
+        XCTAssertEqual(shown(), ["mine", "earlier account"])
         viewModel.clearFilters()
-        XCTAssertEqual(shown(), ["mine", "theirs"])
+        XCTAssertEqual(shown(), ["mine", "theirs", "earlier account"])
+    }
+
+    /// Which actions, and which explanation, the screens offer for a note.
+    @MainActor
+    func testWhatCanBeDoneDependsOnWhereANoteCameFrom() {
+        let note = Locus(latitude: 1, longitude: 2, audioFileURL: "", isShared: true, householdId: UUID())
+        XCTAssertTrue(note.isMine && note.showsSharing)
+        XCTAssertFalse(note.isReadOnly || note.isFromAnotherAccount)
+
+        note.ownerUserId = UUID()
+        XCTAssertTrue(note.isFromAnotherAccount)
+        XCTAssertFalse(note.isMine || note.isReadOnly || note.showsSharing)
+
+        note.isFromHousehold = true
+        XCTAssertTrue(note.isReadOnly && note.showsSharing)
+        XCTAssertFalse(note.isMine || note.isFromAnotherAccount)
     }
 
     // MARK: - Text

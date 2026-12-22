@@ -19,7 +19,7 @@ struct LocusContextMenu: ViewModifier {
             }
 
             // Notes other people share are read-only.
-            if locus.isMine {
+            if !locus.isReadOnly {
                 Button {
                     onEdit()
                 } label: {
@@ -47,7 +47,7 @@ struct LocusContextMenu: ViewModifier {
                 }
             }
 
-            if locus.isMine {
+            if !locus.isReadOnly {
                 Divider()
 
                 Button(role: .destructive) {

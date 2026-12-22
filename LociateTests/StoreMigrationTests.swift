@@ -63,6 +63,46 @@ final class StoreMigrationTests: XCTestCase {
         XCTAssertTrue(loci.allSatisfy { $0.needsSync && !$0.hasReachedServer && $0.deletedAt == nil })
     }
 
+    /// Notes from the household leave with it, so the update has to tell them from those
+    /// that another account recorded on this phone.
+    func testVersion2StoreKeepsEverythingAndMarksReceivedNotes() throws {
+        let me = UUID()
+        let ann = UUID()
+        do {
+            let schema = Schema(versionedSchema: LociateSchemaV2.self)
+            let container = try ModelContainer(
+                for: schema,
+                configurations: ModelConfiguration(schema: schema, url: storeURL)
+            )
+            let context = ModelContext(container)
+            context.insert(UserProfile(id: me, displayName: "Ben"))
+            for name in ["received", "mine", "recorded here", "edited", "private"] {
+                let id = UUID()
+                let locus = LociateSchemaV2.Locus(
+                    id: id, latitude: 40, longitude: -111,
+                    audioFileURL: name == "recorded here" ? "locus_1.m4a" : "\(id.uuidString.lowercased()).m4a",
+                    transcription: name
+                )
+                locus.ownerUserId = name == "mine" ? me : ann
+                locus.isShared = name != "private"
+                locus.serverUpdatedAt = Date(timeIntervalSince1970: 5)
+                locus.remoteAudioPath = "path"
+                locus.needsSync = name == "edited"
+                context.insert(locus)
+            }
+            try context.save()
+        }
+
+        let context = ModelContext(try openCurrentStore())
+        let loci = try context.fetch(FetchDescriptor<Locus>())
+        XCTAssertEqual(loci.count, 5)
+        XCTAssertEqual(loci.filter(\.isFromHousehold).map(\.transcription), ["received"])
+        XCTAssertEqual(loci.filter(\.needsSync).map(\.transcription), ["edited"])
+        XCTAssertTrue(loci.allSatisfy {
+            $0.ownerUserId != nil && $0.serverUpdatedAt == Date(timeIntervalSince1970: 5) && $0.remoteAudioPath == "path"
+        })
+    }
+
     func testCorruptStoreThrowsAndCanBeSetAside() throws {
         try Data(repeating: 0x5A, count: 8192).write(to: storeURL)
         XCTAssertThrowsError(try openCurrentStore())

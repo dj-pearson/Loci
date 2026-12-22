@@ -81,7 +81,8 @@ final class AudioSyncService {
             }
         }
 
-        for audio in try await store.remoteAudio(includingArchived: includingArchived) {
+        let recordings = try await store.remoteAudio(currentUserId: userId, includingArchived: includingArchived)
+        for audio in recordings {
             try Task.checkCancellation()
             if !staleAudio.contains(audio.locusId), localFile(of: audio) != nil { continue }
             do {

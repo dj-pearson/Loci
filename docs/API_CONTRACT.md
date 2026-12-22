@@ -189,12 +189,18 @@ has an unpushed edit, push first; the response decides.
 A note that is un-shared, or whose author left, stops being visible without producing a
 tombstone. On each sync also fetch
 `GET /rest/v1/loci?household_id=eq.<household id>&is_shared=is.true&select=id&order=id.asc`
-(page with `offset`) and delete local notes by other authors whose id is absent. Do this
-only after a complete, successful fetch.
+(page with `offset`) and delete received notes whose id is absent. Do this only after a
+complete, successful fetch.
 
-If the caller has no membership rows, delete every local note whose `user_id` is not the
-caller's, with its cached audio, and clear `household_id` and `is_shared` on the caller's
-own notes.
+If the caller has no membership rows, delete every received note, with its cached audio,
+and clear `household_id` and `is_shared` on the caller's own notes.
+
+A received note is one that a pull of shared notes first brought to the device. Mark it
+then, because `user_id` alone doesn't tell: a note recorded on this device by an account
+that has since signed out also has another author. That one stays on the device whatever
+the current account's memberships are. It can be edited, archived and deleted there, but
+the current account never pushes or shares it, and the note's screen says why. Its changes
+go up when its author signs in on the device again.
 
 ### Deletes
 

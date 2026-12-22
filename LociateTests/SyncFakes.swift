@@ -201,7 +201,7 @@ final class FakeHouseholdBackend: HouseholdBackend {
     var invite = HouseholdInvite(code: "ABC234", expiresAt: "2030-01-02T03:04:05.123456+00:00")
     /// The household `join` puts the caller in.
     var joinable: (RemoteHousehold, [RemoteMember])?
-    let me: UUID
+    var me: UUID
 
     init(me: UUID) {
         self.me = me

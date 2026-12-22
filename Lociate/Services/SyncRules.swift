@@ -22,6 +22,12 @@ enum SyncScope: Equatable, Sendable {
         }
     }
 
+    /// Whether any notes of this account reach the server. The weekly summary is made
+    /// there, so without them it never comes.
+    var syncsNotes: Bool {
+        self == .shared || self == .everything
+    }
+
     /// - Parameter isOnServer: Whether the server has this note. In a household its edits
     ///   still go up when it is no longer shared, because that is how un-sharing arrives.
     func covers(isShared: Bool, isDeleted: Bool, isOnServer: Bool) -> Bool {

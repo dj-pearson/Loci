@@ -93,6 +93,7 @@ enum DemoMode {
         locus.householdId = household.id
         locus.createdByName = "Ben Miller"
         locus.ownerUserId = UUID()
+        locus.isFromHousehold = true
         return locus
     }()
 

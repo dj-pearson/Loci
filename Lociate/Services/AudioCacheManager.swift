@@ -52,6 +52,7 @@ final class AudioCacheManager {
 
         // Only archived notes whose recording is on the server. A synced row is not
         // enough: the row and its audio are uploaded separately.
+        // Another account's are left out below, because this one could not fetch them again.
         var descriptor = FetchDescriptor<Locus>(
             predicate: #Predicate {
                 $0.isArchived && $0.remoteAudioPath != nil && $0.deletedAt == nil
@@ -65,7 +66,7 @@ final class AudioCacheManager {
         var freedBytes: Int64 = 0
         let targetReduction = cacheSize - maxCacheSize
 
-        for locus in archivedLoci {
+        for locus in archivedLoci where !locus.isFromAnotherAccount {
             guard freedBytes < targetReduction else { break }
 
             guard let filePath = LocusRepository.audioURL(for: locus.audioFileURL)?.path,

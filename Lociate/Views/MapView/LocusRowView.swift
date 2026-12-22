@@ -34,7 +34,7 @@ struct LocusRowView: View {
                     .font(.footnote)
                     .foregroundStyle(Palette.inkSecondary)
 
-                if locus.isShared {
+                if locus.showsSharing {
                     // A label would take the wide icon column of the list.
                     HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                         Image(systemName: "person.2.fill")
@@ -74,7 +74,7 @@ struct LocusRowView: View {
             locus.category.displayName,
             locus.locationName,
             details,
-            locus.isShared ? sharedText : nil,
+            locus.showsSharing ? sharedText : nil,
         ]
         .compactMap { $0 }
         .formatted(.list(type: .and, width: .narrow))

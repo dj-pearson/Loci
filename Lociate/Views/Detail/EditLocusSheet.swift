@@ -57,7 +57,7 @@ struct EditLocusSheet: View {
                     }
 
                     // Share with family toggle
-                    if let householdName = households.first?.name {
+                    if viewModel.locus.isMine, let householdName = households.first?.name {
                         ShareWithFamilyToggle(
                             isShared: $isShared,
                             householdName: householdName

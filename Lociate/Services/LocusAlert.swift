@@ -16,6 +16,7 @@ struct LocusAlert: Equatable, Sendable {
     /// For the combined notice after quiet hours.
     let placeName: String
 
+    /// - Parameter isMine: False if someone else shares the note with the user.
     init(locus: Locus, isMine: Bool, now: Date = Date()) {
         isReadOnly = !isMine
         locusId = locus.id

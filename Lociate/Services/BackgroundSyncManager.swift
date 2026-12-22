@@ -138,7 +138,7 @@ final class BackgroundSyncManager {
     }
 
     private func scheduleBackgroundSync() {
-        guard scope != .none, scope != .deletions else { return }
+        guard scope.syncsNotes else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: Self.backgroundInterval)
         do {
@@ -282,7 +282,7 @@ final class BackgroundSyncManager {
         return try await household.refresh(userId: userId)
     }
 
-    /// Removes other people's notes once the user is no longer in their household.
+    /// Removes notes received from other people once the user is no longer in their household.
     func applyMembership(userId: UUID, householdIds: [UUID]) async throws {
         if !isRefreshingHousehold {
             // The user just left. A pass that is half way could bring notes back.
