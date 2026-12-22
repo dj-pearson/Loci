@@ -92,7 +92,8 @@ final class HouseholdTests: XCTestCase {
 
     @MainActor
     func testSignedOutUsersAreToldWhy() async throws {
-        let model = try Fixture().launch(isSignedIn: false)
+        let fixture = try Fixture()
+        let model = fixture.launch(isSignedIn: false)
         do {
             try await model.createHousehold(name: "Smith")
             XCTFail("Should have failed")
@@ -104,7 +105,9 @@ final class HouseholdTests: XCTestCase {
 
     @MainActor
     func testOwnersCannotLeave() async throws {
-        let model = try Fixture().launch()
+        // Kept in a variable, because the context does not keep its container alive.
+        let fixture = try Fixture()
+        let model = fixture.launch()
         try await model.createHousehold(name: "Smith")
         do {
             try await model.leaveHousehold()
@@ -115,6 +118,7 @@ final class HouseholdTests: XCTestCase {
         try await model.deleteHousehold()
         XCTAssertFalse(model.hasHousehold)
         XCTAssertTrue(model.members.isEmpty)
+        XCTAssertEqual(try fixture.container.mainContext.fetchCount(FetchDescriptor<Household>()), 0)
     }
 
     func testErrorsFollowTheServersCodes() {

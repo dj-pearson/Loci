@@ -194,6 +194,7 @@ struct LocusRepository {
     func delete(_ loci: [Locus]) throws {
         // Before the filter below, which would let one of someone else's through.
         try requireAuthor(of: loci)
+        catchUpWithSync(loci)
         let audioURLs = loci.map(audioURL(for:))
         let now = Date()
 
@@ -220,6 +221,7 @@ struct LocusRepository {
     /// saved, and the screen would show it.
     private func change(_ loci: [Locus], _ changes: () -> Void) throws {
         try requireAuthor(of: loci)
+        catchUpWithSync(loci)
         let before = loci.map(LocusSnapshot.init)
         changes()
         do {
@@ -228,6 +230,36 @@ struct LocusRepository {
             zip(loci, before).forEach { locus, snapshot in snapshot.restore(to: locus) }
             throw error
         }
+    }
+
+    /// Takes over what sync has just stored about `loci`.
+    ///
+    /// Sync saves through its own context, and this one hears of it a moment later. Until
+    /// then a note here still looks as if the server had never seen it, so deleting it
+    /// would leave the server's copy behind. Saving first also matters: setting a field to
+    /// the value this context already believes it has is not written.
+    private func catchUpWithSync(_ loci: [Locus]) {
+        let stored = ModelContext(modelContext.container)
+        var isBehind = false
+        for locus in loci {
+            let id = locus.id
+            var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            guard let saved = try? stored.fetch(descriptor).first,
+                  saved.serverUpdatedAt != locus.serverUpdatedAt
+                  || saved.remoteAudioPath != locus.remoteAudioPath
+                  || saved.needsSync != locus.needsSync else { continue }
+            isBehind = true
+            locus.ownerUserId = saved.ownerUserId
+            locus.serverUpdatedAt = saved.serverUpdatedAt
+            locus.updatedAt = max(locus.updatedAt, saved.updatedAt)
+            locus.remoteAudioPath = saved.remoteAudioPath
+            locus.syncStatusRawValue = saved.syncStatusRawValue
+            locus.needsSync = saved.needsSync
+        }
+        guard isBehind else { return }
+        // If this fails, so will the change that follows, and that one is reported.
+        try? modelContext.save()
     }
 
     private func commit() throws {

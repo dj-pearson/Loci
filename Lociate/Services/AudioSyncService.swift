@@ -42,7 +42,6 @@ final class AudioSyncService {
 
     /// Uploads the user's own recordings that the server does not have yet.
     func uploadPendingAudio(userId: UUID, scope: SyncScope) async throws {
-
         for audio in try await store.audioToUpload(currentUserId: userId, scope: scope) {
             try Task.checkCancellation()
             guard let url = LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory),

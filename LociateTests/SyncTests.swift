@@ -189,6 +189,18 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(phone.server.pushCount, pushes)
     }
 
+    /// The screen's copy of the note may not know yet that it has just been sent.
+    @MainActor
+    func testAnEditRightAfterTheUploadIsSent() async throws {
+        let phone = try Phone()
+        let locus = try phone.record("one", audio: true)
+        await phone.manager.performFullSync()
+        try phone.repository.apply(.init(category: .tip, transcription: "two", sharing: .off), to: locus)
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.server.rows[locus.id]?.transcription, "two")
+        XCTAssertNotNil(phone.server.rows[locus.id]?.audioURL)
+    }
+
     @MainActor
     func testAnEditDuringTheUploadIsSentToo() async throws {
         let phone = try Phone()
@@ -199,7 +211,7 @@ final class SyncTests: XCTestCase {
         }
         await phone.manager.performFullSync()
         XCTAssertEqual(phone.server.rows[locus.id]?.transcription, "two")
-        XCTAssertFalse(locus.needsSync)
+        try await TestSupport.wait(for: { !locus.needsSync })
     }
 
     /// The first upload was still running, so nothing here knew of the server's copy.
@@ -245,8 +257,7 @@ final class SyncTests: XCTestCase {
         phone.server.pushErrors = [SyncRejection(code: "42501")]
         await phone.manager.performFullSync()
 
-        XCTAssertFalse(locus.isShared)
-        XCTAssertNil(locus.householdId)
+        try await TestSupport.wait(for: { !locus.isShared && locus.householdId == nil })
         XCTAssertEqual(phone.server.rows[locus.id]?.isShared, false)
     }
 
@@ -320,6 +331,21 @@ final class SyncTests: XCTestCase {
 
         await phone.manager.performFullSync()
         XCTAssertEqual(phone.server.audioUploads.count, 1)
+    }
+
+    @MainActor
+    func testANewRecordingRightAfterTheUploadIsSent() async throws {
+        let phone = try Phone()
+        let locus = try phone.record("first", audio: true)
+        await phone.manager.performFullSync()
+
+        let changed = Phone.recording + Data([9])
+        let file = phone.documents.appendingPathComponent("second.m4a")
+        try AudioEncryptionService.encrypt(data: changed).write(to: file)
+        try phone.repository.replaceAudio(of: locus, with: file, transcription: "second")
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.server.audio[AudioSyncService.remotePath(userId: phone.me, locusId: locus.id)], changed)
+        XCTAssertEqual(phone.server.rows[locus.id]?.transcription, "second")
     }
 
     @MainActor
@@ -402,8 +428,7 @@ final class SyncTests: XCTestCase {
 
         XCTAssertNil(try phone.locus(id))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        XCTAssertFalse(mine.isShared)
-        XCTAssertNil(mine.householdId)
+        try await TestSupport.wait(for: { !mine.isShared && mine.householdId == nil })
         XCTAssertFalse(phone.household.hasHousehold)
     }
 
