@@ -25,8 +25,6 @@ both on device and server-side.
 Demo account
 The demo account above is pre-seeded with loci and one household so Family sharing
 can be reviewed without creating a second account. Sign in via Settings > Sign In.
-The account password must be set before submission — see the placeholder in
-demo_password.txt.
 
 Privacy
 Transcription is on-device via Apple Speech. Audio is encrypted at rest. No

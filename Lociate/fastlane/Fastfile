@@ -55,6 +55,10 @@ platform :ios do
     whats_new = options[:whats_new].to_s if whats_new.empty?
     whats_new = "Bug fixes and performance improvements." if whats_new.empty?
     first_release = ENV["FIRST_RELEASE"] == "true"
+    # App Review cannot sign in without it, and this repository is public, so it is not in
+    # metadata/. Checked before the archive, which takes half an hour.
+    demo_password = ENV["APP_REVIEW_DEMO_PASSWORD"].to_s
+    UI.user_error!("Set APP_REVIEW_DEMO_PASSWORD to the review account's password") if demo_password.empty?
 
     connect_to_app_store
     archive(version: version)
@@ -72,7 +76,9 @@ platform :ios do
       submission_information: {
         add_id_info_uses_idfa: false
       },
-      precheck_include_in_app_purchases: false
+      precheck_include_in_app_purchases: false,
+      # The other review fields come from metadata/en-US/review_information.
+      app_review_information: { demo_password: demo_password }
     }
     submission[:release_notes] = { "en-US" => whats_new } unless first_release
     upload_to_app_store(submission)

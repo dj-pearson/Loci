@@ -111,6 +111,7 @@ jobs:
           MARKETING_VERSION: ${{ inputs.version }}
           WHATS_NEW: ${{ inputs.whats_new }}
           FIRST_RELEASE: ${{ inputs.first_release }}
+          APP_REVIEW_DEMO_PASSWORD: ${{ secrets.APP_REVIEW_DEMO_PASSWORD }}
         working-directory: Lociate
         run: bundle exec fastlane app_store_release
 
