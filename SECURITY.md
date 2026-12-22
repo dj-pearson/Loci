@@ -37,7 +37,7 @@ the boundary, and only the owner can set them:
       no personal files, keychain items or SSH keys. Remove the runner when it isn't
       needed, and clear the `RUNNER_MACOS` variable with it.
 - [ ] Settings > Branches: protect `master` as described in
-      [LAUNCH_CHECKLIST.md section 7b](LAUNCH_CHECKLIST.md#7b-branch-protection--required-checks-ℹ️-manual).
+      [LAUNCH_CHECKLIST.md section 7b](LAUNCH_CHECKLIST.md#7b-branch-protection-and-required-checks-manual).
 - [ ] Settings > Environments: create `production` with a required reviewer and
       deployment limited to `master`, and `play-testing` without one. Put the store and
       signing secrets in those environments if you want them unreadable elsewhere.

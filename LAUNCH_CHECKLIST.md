@@ -4,7 +4,7 @@ A tickable operational checklist for every portal, console, and secret that must
 
 **Companion docs** (read first if you haven't):
 - `LAUNCH_RUNBOOK.md` — narrative walkthrough, App Store copy, Coolify deploy
-- `DEPLOYMENT.md` — Fastlane Match, cert pinning, PowerShell secret loaders
+- `DEPLOYMENT.md` — signing, the full GitHub secrets table, workflows, rollback, rotation
 
 This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, the link is here but the body is there.
 
@@ -24,33 +24,31 @@ This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, th
 
 | Secret | Where it lives | Source | Used by |
 |---|---|---|---|
-| `SUPABASE_URL` | GH Actions secret, `BuildSecrets.swift`, `android/local.properties`, `backend/.env` | Supabase self-host (Coolify) | iOS, Android, edge fns |
-| `SUPABASE_ANON_KEY` | same | Supabase dashboard | iOS, Android |
-| `SUPABASE_SERVICE_ROLE_KEY` | `backend/.env` + edge fn env only — **never** in a client | Supabase dashboard | edge fns only |
-| `JWT_SECRET` | `backend/.env` | Generated (`openssl rand -hex 32`) during Supabase init | Supabase, edge fns |
-| `REQUEST_SIGNING_KEY` | iOS `BuildSecrets.swift`, Android `local.properties` (**TODO, see §4**), `backend/.env` | Generate: `openssl rand -hex 32` | iOS, Android, edge fns |
-| `CERT_PIN_HASH` | iOS `BuildSecrets.swift`, Android `CertificatePinning.kt` (**TODO, see §4**) | Extract from prod TLS cert (see §9) | iOS, Android |
-| `CERT_BACKUP_PIN_HASH` | same (optional; defaults to Let's Encrypt ISRG Root X1 intermediate) | Intermediate CA cert | iOS, Android |
+| `SUPABASE_URL` | GitHub secret, `BuildSecrets.swift`, `android/local.properties` | The Kong hostname, `https://api.lociate.app` | iOS, Android |
+| `SUPABASE_ANON_KEY` | same, plus `ANON_KEY` in Coolify | JWT signed with `JWT_SECRET`, role `anon` | iOS, Android |
+| `SERVICE_ROLE_KEY` | Coolify only, **never** in a client | JWT signed with `JWT_SECRET`, role `service_role` | Edge functions |
+| `JWT_SECRET` | Coolify only | `openssl rand -hex 64` | Every Supabase service |
+| `CERT_PIN_HASH` | GitHub secret, `BuildSecrets.swift`, `android/local.properties` | An intermediate CA key, see `DEPLOYMENT.md` §5 | iOS, Android |
+| `CERT_BACKUP_PIN_HASH` | same | ISRG Root X1, see `DEPLOYMENT.md` §5 | iOS, Android |
 
 - [ ] **⚠️** All values above generated and stored in a password manager / secrets vault
-- [ ] All values written into GitHub Actions secrets (Repository → Settings → Secrets → Actions)
+- [ ] Client values written into GitHub Actions secrets (§7)
 
 ---
 
-## 2. iOS — Apple ecosystem (**ℹ️ Manual**, see LAUNCH_RUNBOOK.md §2–4)
+## 2. iOS — Apple ecosystem (**ℹ️ Manual**, see LAUNCH_RUNBOOK.md §2)
 
 - [ ] **⚠️** Apple Developer Program membership active ($99/yr)
 - [ ] **⚠️** App ID `app.lociate.ios` registered with capabilities: Sign In With Apple, Push, App Groups, Associated Domains
+- [ ] **⚠️** App ID `app.lociate.ios.widget` registered with App Groups, and `group.app.lociate.ios` assigned to both
 - [ ] **⚠️** Services ID created for Sign In With Apple (needed for backend `APPLE_SECRET`)
 - [ ] **⚠️** APNs Auth Key (`.p8`) generated and downloaded (used for push via edge fns)
-- [ ] **⚠️** Fastlane Match private repo created; `MATCH_GIT_URL`, `MATCH_PASSWORD` set as GH secrets
-- [ ] **⚠️** App Store Connect API Key (`.p8` + key ID + issuer ID) → GH secrets `APP_STORE_CONNECT_API_KEY_*`
+- [ ] **⚠️** Fastlane match private repo created and `bundle exec fastlane create_certificates` run once on a Mac, so that profiles exist for both App IDs (`DEPLOYMENT.md` §2.3)
+- [ ] **⚠️** App Store Connect API key created → GitHub secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY` (the last one is the `.p8` file **base64-encoded**)
 - [ ] App record created in App Store Connect with Bundle ID `app.lociate.ios`
-- [ ] Subscription group + two products created: Premium (`app.lociate.premium.monthly`), Family (`app.lociate.family.monthly`)
+- [ ] Six products created with the IDs the app asks for: `premium_monthly`, `premium_yearly`, `family_monthly`, `family_yearly`, `lifetime_individual`, `lifetime_family` (LAUNCH_RUNBOOK.md §4)
 - [ ] 🔶 TestFlight internal testing group configured
 - [ ] App privacy questionnaire answered (see LAUNCH_RUNBOOK.md Appendix C)
-
----
 
 ---
 
@@ -113,29 +111,24 @@ xcrun simctl io booted screenshot 05-family.png     # household members
       - Crash logs: collected, not linked, diagnostics
 - [ ] Data deletion URL provided (Play requires one): `https://lociate.app/support`
 - [ ] "Data is encrypted in transit" — yes; "users can request deletion" — yes
-      (Settings → Delete Account, backed by the `account/delete` edge function)
+      (Settings → Delete Account, backed by `/functions/v1/api/account/delete`)
 
 ## 3. Android — Google ecosystem (**ℹ️ Manual**)
 
 - [ ] **⚠️** Google Play Developer account created ($25 one-time)
 - [ ] **⚠️** App created in Play Console with package name `app.lociate.android`
 - [ ] **⚠️** Upload keystore generated locally:
-      ```
-      keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA \
-        -keysize 2048 -validity 10000 -alias upload
-      ```
-      then base64-encode and store as GH secret `ANDROID_KEYSTORE_BASE64`; also set
-      `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+      see `DEPLOYMENT.md` §3.1, which also stores it as four GitHub secrets
 - [ ] **⚠️** Google Play service account JSON created (for API uploads from CI) → GH secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
 - [ ] **⚠️** Google Maps SDK for Android API key created in Google Cloud Console, restricted to package name + SHA-1 fingerprint → GH secret `MAPS_API_KEY`
-- [ ] **⚠️** Google Play Billing products configured matching iOS SKUs (`app.lociate.premium.monthly`, `app.lociate.family.monthly`)
+- [ ] **⚠️** Google Play Billing products configured with the same six IDs as on iOS, and imported into RevenueCat
 - [ ] **⚠️** Firebase project created and the Android app registered with package
-      `app.lociate.android` (US-197). Download `google-services.json` to
-      `android/google-services.json` — gitignored; see
-      `android/google-services.json.example`. Without it the build still succeeds
-      and `BuildConfig.FCM_ENABLED` is false, so remote push is skipped.
+      `app.lociate.android` (US-197). Put `google-services.json` in `android/app/`,
+      the only place Gradle looks (gitignored), and in the `GOOGLE_SERVICES_JSON`
+      GitHub secret. A local build without it works, with remote push off; the Play
+      release workflow refuses to run without it.
 - [ ] **⚠️** Firebase service-account key generated (Project settings → Service
-      accounts) and pasted into `backend/.env` as `FCM_SERVICE_ACCOUNT_JSON` —
+      accounts) and set in Coolify as `FCM_SERVICE_ACCOUNT_JSON` —
       the edge functions need it to send via FCM HTTP v1
 - [ ] App signing by Google Play enabled (Play App Signing)
 - [ ] 🔶 Internal testing track populated with tester emails
@@ -353,20 +346,11 @@ See LAUNCH_RUNBOOK.md §8–9 for the full Coolify walkthrough. Checklist summar
 - [ ] **⚠️** `010_fix_rls_recursion.sql` applied — without it every authenticated read of `loci` fails with "infinite recursion detected in policy" (US-218)
 - [ ] **⚠️** PostGIS extension enabled (`CREATE EXTENSION postgis;`)
 - [ ] **⚠️** Audio storage bucket created (`005_storage_bucket.sql` handles this on fresh DB)
-- [ ] **⚠️** Edge functions sidecar deployed with `backend/.env` populated:
-  - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
-  - `ANTHROPIC_API_KEY` (for `analyze-loci`)
-  - `REVENUECAT_WEBHOOK_SECRET`
-  - `APPLE_SECRET` (Sign In With Apple client secret JWT)
-  - `REQUEST_SIGNING_KEY` (shared with mobile)
-  - `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` (US-196)
-  - `FCM_SERVICE_ACCOUNT_JSON` (US-197)
-  - `SENTRY_DSN`, `LOG_LEVEL` (US-199, US-215)
-- [ ] **⚠️** TLS cert issued (Let's Encrypt via Coolify) — needed before extracting pins in §9
+- [ ] **⚠️** Edge functions sidecar deployed from `backend/docker-compose.prod.yml`, with every variable in LAUNCH_RUNBOOK.md §8.3 set in Coolify
+- [ ] 🔶 Push credentials set: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` (US-196) and `FCM_SERVICE_ACCOUNT_JSON` (US-197). Without them the digest and household-share pushes deliver nothing
+- [ ] **⚠️** TLS cert issued (Let's Encrypt via Coolify) — needed before extracting pins (`DEPLOYMENT.md` §5)
 - [ ] 🔶 Redis container healthy (used by `auth-rate-limit` middleware persistence)
-- [ ] RevenueCat webhook endpoint registered in RevenueCat dashboard → `https://<edge-fns>/webhooks/revenuecat`
-
----
+- [ ] RevenueCat webhook endpoint registered in RevenueCat dashboard → `https://edge.lociate.app/api/webhook/revenuecat`, with an `Authorization` header equal to `REVENUECAT_WEBHOOK_SECRET`
 
 ---
 
@@ -385,97 +369,94 @@ See LAUNCH_RUNBOOK.md §8–9 for the full Coolify walkthrough. Checklist summar
       failure can be traced to its exact request
 - [ ] `LOG_LEVEL` set (`info` in production; `debug` only while diagnosing)
 - [ ] Confirm the container healthcheck passes after deploy:
-      `docker compose -f docker-compose.prod.yml ps` shows edge-functions as
+      `docker compose -f backend/docker-compose.prod.yml ps` shows edge-functions as
       `healthy`
 - [ ] Confirm cron outcomes appear in logs — `{"msg":"cron completed","job":"..."}`
-      for `analyze-loci` (02:00), `push-digest` (Sun 10:00), and
-      `cleanup-login-attempts` (03:00)
+      for the hourly digest, the daily login-attempt cleanup and the daily purge of
+      deleted notes
 
 > The compose healthcheck previously ran `curl -f http://localhost:3000/health`,
-> which failed on two counts: `node:20-alpine` ships no curl, and the route is
+> which failed on two counts: the image ships no curl, and the route is
 > `/api/health`. The container was permanently unhealthy, so with `restart: always`
 > it restart-looped and Traefik never routed to it. Now `node healthcheck.mjs`,
 > declared in both the Dockerfile and compose.
 
 ## 6. Third-party dashboards (**ℹ️ Manual**)
 
-- [ ] **RevenueCat** — project created, Apple + Google entitlements + offerings configured; **Apple API key** copied into GH secret `REVENUECAT_API_KEY`. (LAUNCH_RUNBOOK.md §5)
+- [ ] **RevenueCat** — project created, Apple + Google entitlements + offerings configured; the public **Apple** key copied into `REVENUECAT_API_KEY` and the public **Google** key into `REVENUECAT_ANDROID_API_KEY`. (LAUNCH_RUNBOOK.md §5)
 - [ ] **TelemetryDeck** — app created; App ID → GH secret `TELEMETRYDECK_APP_ID`. (LAUNCH_RUNBOOK.md §6)
-- [ ] **Anthropic** — API key for `analyze-loci` edge function → `backend/.env` `ANTHROPIC_API_KEY`
 - [ ] **Sentry** (US-199) — project created for each surface; DSNs into
-      `SENTRY_DSN` (GH secret for iOS/Android builds, `backend/.env` for edge).
+      `SENTRY_DSN` (GitHub secret for iOS/Android builds, Coolify for edge).
       An empty DSN disables reporting cleanly, so this is feature-gated, not a
       blocker — but shipping without it means a launch-day crash loop is invisible
       until store reviews arrive.
-- [ ] **Cloudflare Pages** — `web/` project connected to repo for marketing site auto-deploy
+- [ ] **Cloudflare Pages** — project connected to this repository with root directory `web` (`DEPLOYMENT.md` §8)
 
 ---
 
-## 7. GitHub Actions secrets — full reference
+## 7. GitHub Actions secrets
 
-Confirm all of the following are set under Repo → Settings → Secrets and variables → Actions.
+`DEPLOYMENT.md` §6 is the full table, with the format of each value. CI fails if this list
+and the workflows disagree.
 
-**iOS (release.yml, testflight.yml)**
+**iOS (testflight.yml, release.yml)**
 - [ ] `MATCH_GIT_URL`, `MATCH_PASSWORD`, `MATCH_GIT_BASIC_AUTHORIZATION`
-- [ ] `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_CONTENT`
+- [ ] `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY` (base64)
 - [ ] `APPLE_TEAM_ID`
 - [ ] `SUPABASE_URL`, `SUPABASE_ANON_KEY`
 - [ ] `REVENUECAT_API_KEY`
 - [ ] `TELEMETRYDECK_APP_ID`
-- [ ] `CERT_PIN_HASH` (optionally `CERT_BACKUP_PIN_HASH`)
-- [ ] `REQUEST_SIGNING_KEY`
-- [ ] `SENTRY_DSN` (optional — empty disables crash reporting)
+- [ ] `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH`
+- [ ] 🔶 `SENTRY_DSN` (empty means no crash reports)
+- [ ] 🔶 `SLACK_WEBHOOK_URL`
+
+**iOS, App Store only (release.yml)**
+- [ ] `APP_REVIEW_DEMO_PASSWORD`
 
 **Android (android-release.yml)**
 - [ ] `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 - [ ] `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
-- [ ] `SUPABASE_URL`, `SUPABASE_ANON_KEY` (shared with iOS)
+- [ ] `GOOGLE_SERVICES_JSON` (base64; decoded to `android/app/google-services.json`)
+- [ ] `REVENUECAT_ANDROID_API_KEY`
 - [ ] `MAPS_API_KEY`
-- [ ] `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH` (shared with iOS; optional — empty disables pinning)
-- [ ] `REQUEST_SIGNING_KEY` (shared with iOS + edge fns; optional — empty disables signing)
-- [ ] `SENTRY_DSN` (shared with iOS; optional)
-- [ ] `GOOGLE_SERVICES_JSON` — base64 of `google-services.json`, decoded in CI to
-      `android/google-services.json` (US-197)
+- [ ] `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+- [ ] `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH`
+- [ ] 🔶 `SENTRY_DSN`
 
-**Backend / infra**
-- [ ] `ANTHROPIC_API_KEY`
-- [ ] `REVENUECAT_WEBHOOK_SECRET`
-- [ ] `APPLE_SECRET`
-- [ ] `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` (US-196 — without these the
-      weekly digest and household-share pushes silently deliver nothing)
-- [ ] `FCM_SERVICE_ACCOUNT_JSON` (US-197 — same, for Android)
-- [ ] `SENTRY_DSN` (US-199)
-- [ ] Any Coolify deploy tokens used by `deploy.yml`
+**Repository variable**
+- [ ] `RUNNER_MACOS` set to the label of the self-hosted Mac, or no iOS check runs
+
+Server secrets are not GitHub secrets. They live in Coolify, listed in
+`LAUNCH_RUNBOOK.md` §8.3.
 
 ---
 
----
-
-## 7b. Branch protection — required checks (**ℹ️ Manual**)
+## 7b. Branch protection and required checks (manual)
 
 Until this is configured, CI runs but nothing enforces it. Repo → Settings →
 Branches → add a rule for `master`:
 
-- [ ] Require a pull request before merging
-- [ ] Require status checks to pass, with these checks selected (all from `ci.yml`
-      and `android-ci.yml`, which trigger on `pull_request` into `master`):
-  - [ ] `Xcode Project Up To Date` — fails if `project.pbxproj` drifts from the
-        source tree (this drift is what made the app uncompilable; see US-185)
-  - [ ] `SwiftLint`
-  - [ ] `Build (iOS Simulator)`
-  - [ ] `Unit Tests`
-  - [ ] `Edge Functions — Typecheck & Test`
-  - [ ] `Backend — Migrations & RLS Isolation` — the cross-tenant isolation proof
-  - [ ] `Secret Scan`
+- [ ] Require a pull request before merging, with review from Code Owners
+- [ ] Require status checks to pass, with these selected:
+  - [ ] `Workflow Policy`: runner routing, action pins, secrets, doc links
+  - [ ] `Xcode Project Up To Date`: fails if `project.pbxproj` drifts from the source
+        tree (this drift is what made the app uncompilable; see US-185)
+  - [ ] `Fastlane Config`
+  - [ ] `Edge Functions - Typecheck & Test`
+  - [ ] `Backend - Migrations & RLS Isolation`: the cross-tenant isolation proof
   - [ ] `Build Marketing Site`
-  - [ ] `Lint & Static Analysis` (Android)
-  - [ ] `Build & Test` (Android)
+  - [ ] `Secret Scan`
+  - [ ] `Lint & Static Analysis`, `Build & Test`, `Minified Release Bundle`,
+        `Instrumented Smoke Tests` (Android)
+  - [ ] `SwiftLint`, `Build (iOS Simulator)`, `Unit Tests` (iOS). These run on pushes to
+        `claude/*` and `feature/*`, so they report on a pull request from such a branch.
+        A fork's pull request, or one from any other branch, waits for them until a
+        maintainer pushes it to a `feature/` branch.
 - [ ] Require branches to be up to date before merging
 - [ ] Do not allow bypassing the above settings
-
-> Workflow triggers previously referenced `develop` and `main`, neither of which
-> exists in this repository — its default branch is `master` — so no workflow had
-> ever gated a change. Fixed in US-193.
+- [ ] Every other setting under "Repository settings" in [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on),
+      above all the approval rule for fork pull requests, because this repository is
+      public and has a self-hosted runner
 
 ## 8. Local dev quickstart (for new contributors)
 
@@ -490,7 +471,7 @@ cp android/local.properties.example android/local.properties
 
 # Backend
 cp backend/.env.example backend/.env
-# populate, then:
+# populate, then (docker-compose.yml is for local use only):
 cd backend && docker compose up -d
 ```
 
@@ -498,28 +479,18 @@ To regenerate secret files from env vars (mirrors what CI does):
 
 ```bash
 export SUPABASE_URL=... SUPABASE_ANON_KEY=... REVENUECAT_API_KEY=... \
-       TELEMETRYDECK_APP_ID=... CERT_PIN_HASH=... MAPS_API_KEY=...
+       TELEMETRYDECK_APP_ID=... CERT_PIN_HASH=... MAPS_API_KEY=... \
+       REVENUECAT_ANDROID_API_KEY=...
 bash scripts/generate-secrets.sh --all
 ```
 
 ---
 
-## 9. Extracting certificate pin hashes (reference)
+## 9. Certificate pin hashes
 
-Run against your **production** Supabase host after TLS is issued:
-
-```bash
-HOST="your-project.supabase.co"   # or your self-hosted domain
-openssl s_client -connect "$HOST:443" -servername "$HOST" </dev/null 2>/dev/null \
-  | openssl x509 -pubkey -noout \
-  | openssl pkey -pubin -outform DER \
-  | openssl dgst -sha256 -binary \
-  | base64
-```
-
-Use that value for `CERT_PIN_HASH`. For the backup pin, re-run against the intermediate CA cert (export the chain with `openssl s_client -showcerts`).
-
----
+- [ ] **⚠️** `CERT_PIN_HASH` is an intermediate CA key and `CERT_BACKUP_PIN_HASH` the ISRG
+      Root X1 key, extracted from the production host as `DEPLOYMENT.md` §5 describes. A
+      pinned leaf locks out every installed app at the next certificate renewal.
 
 ---
 
@@ -565,12 +536,8 @@ Before flipping the App Store / Play Store listings to **Ready for Review**:
 3. Every item in §4 is resolved or explicitly deferred with a tracked issue, and the
    deferral is recorded in `prd.json`.
 4. `scripts/apply-migrations.sh --status` on the production database lists every
-   migration through `010_fix_rls_recursion.sql`. Without 010, every authenticated
-   read of `loci` fails.
+   file in `backend/migrations/` as applied.
 5. A real device has been verified end to end on both platforms: record → save →
    leave → return → proximity notification → open from the notification.
-
-**Tier-parity caveat.** The pricing table in `CLAUDE.md` advertises the widget, AI
-categorization, and biometric lock. On Android those are US-212, US-213, and US-216,
-all still open — so either ship them, or adjust the Play Store listing and the
-Android paywall copy so Android users are not sold features the build does not have.
+6. The rollback steps in `DEPLOYMENT.md` §9 have been read by whoever is on call, and a
+   Coolify redeploy of an older commit has been tried once.

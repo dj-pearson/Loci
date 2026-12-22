@@ -1,6 +1,6 @@
 # Lociate — Your Spatial Memory
 
-Voice-first iOS app that pins voice notes to GPS coordinates. When you return to a location, your notes find you via proximity-triggered push notifications. Family members share notes through invite-only household groups.
+Voice-first app for iOS and Android that pins voice notes to GPS coordinates. When you return to a location, your notes find you through a notification raised on the phone. Family members share notes through invite-only household groups.
 
 **Built by Pearson Media LLC** | [lociate.app](https://lociate.app)
 
@@ -11,20 +11,21 @@ Voice-first iOS app that pins voice notes to GPS coordinates. When you return to
 | Layer | Technology |
 |-------|-----------|
 | iOS App | Swift 5.9+, SwiftUI, SwiftData, CoreLocation (CLMonitor), Apple Speech, MapKit, WidgetKit |
+| Android App | Kotlin, Jetpack Compose, Room, Google Maps, geofencing |
 | Auth | Supabase Auth (Apple Sign In + Email) |
 | Backend | Self-hosted Supabase, PostgreSQL 15+ with PostGIS, on Contabo/Coolify |
-| Edge Functions | Node.js 20 + Hono framework (Docker sidecar) |
+| Edge Functions | Node.js 24 + Hono framework (Docker sidecar) |
 | Subscriptions | RevenueCat |
 | Analytics | TelemetryDeck |
 | Marketing Site | Astro + Tailwind on Cloudflare Pages |
-| CI/CD | GitHub Actions, Fastlane, SwiftLint |
+| CI/CD | GitHub Actions, Fastlane, SwiftLint, ktlint |
 
 ## Project Structure
 
 ```
-Lociate/
+Loci/
 ├── CLAUDE.md                 # Project context for Claude Code
-├── prd.json                  # Ralph user stories (120 stories, 21 phases)
+├── prd.json                  # Ralph user stories
 ├── progress.txt              # Ralph progress tracker
 ├── ralph-prompt.md           # Prompt fed to each Ralph iteration
 ├── ralph.ps1                 # Ralph loop script (PowerShell/Windows)
@@ -36,13 +37,21 @@ Lociate/
 │   ├── Services/             # Business logic (Location, Audio, Sync, etc.)
 │   ├── Widget/               # WidgetKit extension
 │   └── Utilities/            # Helpers, extensions, constants
+├── android/                  # Android app
 ├── backend/
 │   ├── migrations/           # PostgreSQL schema migrations
-│   └── docker-compose.yml    # Supabase + edge functions
+│   ├── docker-compose.yml    # Local development
+│   └── docker-compose.prod.yml # Production, on Coolify
 ├── edge-functions/           # Node.js + Hono Docker sidecar
+├── docs/API_CONTRACT.md      # What the backend accepts and returns
+├── scripts/                  # Generators, migrations, checks
 ├── web/                      # Astro marketing site
 └── .github/workflows/        # CI/CD pipelines
 ```
+
+Shipping, signing, secrets and rollback are in [DEPLOYMENT.md](DEPLOYMENT.md), the store and
+server setup in [LAUNCH_RUNBOOK.md](LAUNCH_RUNBOOK.md), and vulnerability reports in
+[SECURITY.md](SECURITY.md).
 
 ---
 
@@ -91,13 +100,17 @@ python3 scripts/generate-app-icons.py
 cp android/local.properties.example android/local.properties   # then fill in
 cd android && ./gradlew assembleDebug
 ./gradlew testDebugUnitTest
+./gradlew ktlintCheck      # ktlintFormat fixes most findings
 ```
 
 A release build fails deliberately when `MAPS_API_KEY` is unset — a blank map
-screen in a shipped app is worse than a failed build. Pass
-`-PallowMissingMapsKey` only for a throwaway build.
+screen in a shipped app is worse than a failed build. It also fails without the upload
+key (`DEPLOYMENT.md` §3.1). Pass `-PallowMissingMapsKey -PallowUnsignedRelease` only for a
+throwaway build.
 
 ### Edge functions
+
+Node 24, as in CI.
 
 ```bash
 cd edge-functions
@@ -125,10 +138,18 @@ that one household cannot reach another's data. It needs PostgreSQL with PostGIS
 PGHOST=... PGUSER=postgres bash scripts/run-backend-tests.sh
 ```
 
+### Workflows and docs
+
+```bash
+python3 .github/scripts/check-workflows.py    # runner routing, action pins, permissions
+python3 .github/scripts/check-docs.py         # secret names, links and section numbers
+python3 -m unittest discover -s .github/scripts/tests
+```
+
 ### Marketing site
 
 ```bash
-cd web && npm ci && npm run build
+cd web && npm ci && npm test && npm run build && npm run check:site
 ```
 
 The build generates `.well-known/apple-app-site-association` and `assetlinks.json`
@@ -153,7 +174,7 @@ This project uses [Ralph](https://ghuntley.com/ralph/) by Snarktank for autonomo
 #### PowerShell (Windows)
 
 ```powershell
-# Run all 120 stories
+# Run all stories
 .\ralph.ps1
 
 # Run a specific number of stories
@@ -223,7 +244,7 @@ git log --oneline
 
 | File | Purpose |
 |------|---------|
-| `prd.json` | All 120 user stories with acceptance criteria. Source of truth for what to build. |
+| `prd.json` | All user stories with acceptance criteria. Source of truth for what to build. |
 | `progress.txt` | Human-readable progress tracker with phase groupings and context notes for Ralph. |
 | `ralph-prompt.md` | The exact prompt sent to Claude each iteration. Instructs it to find, implement, verify, and commit one story. |
 | `CLAUDE.md` | Project architecture, coding standards, and build commands. Auto-loaded by Claude Code every iteration. |
@@ -249,4 +270,4 @@ git log --oneline
 
 ## License
 
-Proprietary — Pearson Media LLC. All rights reserved.
+Proprietary, all rights reserved. See [LICENSE](LICENSE).

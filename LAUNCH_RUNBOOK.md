@@ -1,11 +1,9 @@
 # Lociate — Launch Runbook
 
-End-to-end walkthrough to take Lociate from an empty Apple Developer account + fresh Coolify VPS all the way to "submitted for review" on the App Store. This document is the operational companion to `DEPLOYMENT.md` — where that doc covers the *mechanics* of Fastlane Match, code signing, and the CI workflows, this one covers the *content* (App Store metadata, subscription products, descriptions) and the *deployment targets* (Coolify service env vars).
-
-Read them in order:
-
-1. **This doc** — overall sequence, App Store Connect content, Coolify deploy, env var reference
-2. **`DEPLOYMENT.md`** — detailed Fastlane Match setup, cert pinning hash extraction, PowerShell secret-loading scripts
+How to take Lociate from an empty Apple Developer account and a fresh VPS to a submission
+in both stores. This document covers the store listings, the subscription products and the
+server. `DEPLOYMENT.md` covers signing, certificate pins, GitHub secrets, the workflows,
+rollback and rotation, so those are linked from here and not repeated.
 
 ---
 
@@ -20,9 +18,9 @@ Read them in order:
 7. [Sign in with Apple — Backend Credentials](#7-sign-in-with-apple--backend-credentials)
 8. [Self-Hosted Supabase on Coolify](#8-self-hosted-supabase-on-coolify)
 9. [Edge Functions Sidecar on Coolify](#9-edge-functions-sidecar-on-coolify)
-10. [GitHub Actions — Secrets Reference](#10-github-actions--secrets-reference)
+10. [GitHub Actions secrets](#10-github-actions-secrets)
 11. [Final Pre-Submission Checklist](#11-final-pre-submission-checklist)
-12. [Appendix A — App Store Copy Templates](#appendix-a--app-store-copy-templates)
+12. [Appendix A — Store listing copy](#appendix-a--store-listing-copy)
 13. [Appendix B — Subscription Localized Metadata](#appendix-b--subscription-localized-metadata)
 14. [Appendix C — Privacy Questionnaire Answers](#appendix-c--privacy-questionnaire-answers)
 
@@ -39,7 +37,9 @@ Create these accounts before touching anything else. Free tier unless noted.
 | GitHub | Repo + Actions CI/CD | Free (public) / paid private |
 | RevenueCat | Subscription management | Free up to $2.5k MTR |
 | TelemetryDeck | Privacy-focused analytics | Free up to 1M signals/mo |
-| Anthropic API | Nightly loci analysis (Claude) | Usage-based |
+| Google Play Console | Play listing, subscriptions, releases | $25 once |
+| Firebase | Android push (FCM) | Free |
+| Sentry (optional) | Crash reports from the apps and the sidecar | Free tier |
 | Contabo VPS | Host Coolify + Supabase + edge functions | ~$7–15/mo |
 | Coolify | Self-hosted deploy platform | Free (OSS) |
 | Cloudflare | DNS, TLS, Pages for marketing site | Free |
@@ -50,9 +50,9 @@ Create these accounts before touching anything else. Free tier unless noted.
 You need at least two subdomains pointing at your Contabo VPS:
 
 - `api.lociate.app` → Supabase Kong gateway
-- `functions.lociate.app` → edge functions sidecar
+- `edge.lociate.app` → edge functions sidecar
 
-In Cloudflare, create **A records** (proxied or DNS-only — use DNS-only initially so Coolify's Let's Encrypt can validate, then toggle to proxied once TLS is stable).
+In Cloudflare, create **A records** as **DNS only**, and leave them that way. The apps pin the certificate chain, and turning the Cloudflare proxy on replaces that chain with Cloudflare's, which cuts off every installed app.
 
 ---
 
@@ -62,26 +62,11 @@ In Cloudflare, create **A records** (proxied or DNS-only — use DNS-only initia
 
 Go to <https://developer.apple.com/programs/enroll/>. Individual enrollment is faster (~24h); organization enrollment requires a D-U-N-S number and can take 2+ weeks. Note your **Team ID** (10-char alphanumeric, e.g. `A1B2C3D4E5`) from Membership Details — you'll need it everywhere.
 
-### 2.2 Register the App ID
+### 2.2 Register the App IDs and the App Group
 
-<https://developer.apple.com/account/resources/identifiers/list>
-
-| Field | Value |
-|---|---|
-| Description | Lociate |
-| Bundle ID | `app.lociate.ios` (explicit) |
-| Capabilities | Push Notifications, App Groups, Sign in with Apple, Background Modes, Associated Domains (if you add universal links later) |
-
-### 2.3 Register the App Group
-
-<https://developer.apple.com/account/resources/identifiers/list/applicationGroup>
-
-| Field | Value |
-|---|---|
-| Description | Lociate App Group |
-| Identifier | `group.app.lociate.ios` |
-
-Then edit the App ID above and enable this group under App Groups capability.
+`DEPLOYMENT.md` §2.1 lists all three: `group.app.lociate.ios`, `app.lociate.ios`, and
+`app.lociate.ios.widget` for the widget. The build cannot be signed until the widget has
+its own App ID.
 
 ### 2.4 APNs Auth Key (for push notifications)
 
@@ -112,22 +97,15 @@ Needed for Supabase Auth to validate Apple tokens server-side.
 
 You'll use this to mint the `APPLE_SECRET` JWT in [Section 7](#7-sign-in-with-apple--backend-credentials).
 
-### 2.7 App Store Connect API Key
+### 2.7 App Store Connect API key
 
-Used by Fastlane + GitHub Actions for TestFlight uploads and releases. **Reusable across all your apps.**
+Create it as described in `DEPLOYMENT.md` §2.2. The `ASC_API_KEY` secret is the `.p8` file
+**base64-encoded**; the raw file does not work.
 
-1. <https://appstoreconnect.apple.com/access/integrations/api>
-2. `+` → name `GitHub Actions CI`, role **App Manager**
-3. Download `.p8`. Record **Key ID** and **Issuer ID** (visible at top of page, UUID format).
+### 2.8 Code signing
 
-### 2.8 Code Signing Certificates (via Fastlane Match)
-
-Follow `DEPLOYMENT.md` §4 — it has the full PowerShell walkthrough. Summary:
-
-1. Create a **private** GitHub repo `lociate-certificates` (empty).
-2. `cd Lociate && fastlane match init` → choose git, paste repo URL.
-3. `fastlane match appstore` → generates distribution cert + provisioning profile, commits encrypted to the certs repo.
-4. Generate a GitHub PAT with `repo` scope for CI to read the certs repo.
+Follow `DEPLOYMENT.md` §2.3 on a Mac. It creates one distribution certificate and a profile
+for each of the two App IDs.
 
 ---
 
@@ -151,8 +129,8 @@ Follow `DEPLOYMENT.md` §4 — it has the full PowerShell walkthrough. Summary:
 | Field | Value |
 |---|---|
 | Subtitle | See Appendix A |
-| Category (Primary) | Productivity |
-| Category (Secondary) | Lifestyle |
+| Category (Primary) | Utilities |
+| Category (Secondary) | Travel |
 | Content Rights | Does not use third-party content |
 | Age Rating | See Appendix C |
 | Privacy Policy URL | `https://lociate.app/privacy` |
@@ -172,7 +150,7 @@ This is the data collection questionnaire. **Answer accurately** — see [Append
 
 When you create the first submission, you'll fill in:
 
-- **Screenshots**: 6.7" iPhone (1290×2796) required; 6.5" optional but recommended. 3–10 screenshots. Use Xcode Simulator → Device → Screenshot.
+- **Screenshots**: 6.9" iPhone (1320×2868 or 1290×2796), 3–10 of them. Upload these by hand; the release lane uploads the text only.
 - **App Preview Video** (optional but high-converting): 15–30s, portrait, shot at 1080×1920 or 1290×2796.
 - **Promotional Text** (170 chars, editable without resubmission) — see Appendix A
 - **Description** (4000 chars) — see Appendix A
@@ -250,7 +228,7 @@ Features → Subscriptions → `+` Subscription Group → name `Lociate Family`.
 | Reference Name | Lociate Family Yearly |
 | Product ID | `family_yearly` |
 | Duration | 1 Year |
-| Price | $49.99 USD |
+| Price | $44.99 USD |
 | Free Trial | 7 days |
 | Family Sharing | On |
 
@@ -266,7 +244,7 @@ Features → In-App Purchases → `+` → Non-Consumable:
 |---|---|
 | Reference Name | Lociate Lifetime Individual |
 | Product ID | `lifetime_individual` |
-| Price | $99.99 USD |
+| Price | $59.99 USD |
 | Family Sharing | Off |
 
 #### Product: `lifetime_family`
@@ -275,7 +253,7 @@ Features → In-App Purchases → `+` → Non-Consumable:
 |---|---|
 | Reference Name | Lociate Lifetime Family |
 | Product ID | `lifetime_family` |
-| Price | $149.99 USD |
+| Price | $89.99 USD |
 | Family Sharing | On |
 
 ### 4.5 Subscription Review Information
@@ -349,26 +327,20 @@ Offerings → default offering → add packages:
 | Custom: `family_yearly` | Annual | `family_yearly` |
 | Custom: `family_lifetime` | Lifetime | `lifetime_family` |
 
-### 5.6 Get the iOS API Key
+### 5.6 Get the public API keys
 
-Project Settings → API Keys → copy the **Public iOS SDK Key** (starts `appl_...`). This is `REVENUECAT_API_KEY` for GitHub Actions.
+Project Settings → API Keys → copy the **Public iOS SDK Key** (starts `appl_...`). This is `REVENUECAT_API_KEY` for GitHub Actions. Add a Google Play app to the same project, with the package `app.lociate.android` and the Play service account, and copy its **Public Google SDK Key** (`goog_...`) as `REVENUECAT_ANDROID_API_KEY`. Attach the Play products to the same entitlements and packages.
 
 ### 5.7 Configure Webhook → Your Edge Functions
 
 Project Settings → Integrations → Webhooks → `+`:
 
-- URL: `https://functions.lociate.app/api/webhook/revenuecat`
-- Authorization Header: `Authorization: Bearer <random-long-string-you-generate>`
+- URL: `https://edge.lociate.app/api/webhook/revenuecat`
+- Authorization header value: a random string from `openssl rand -hex 32`
 
-Generate the shared secret with:
-
-```bash
-openssl rand -hex 32
-```
-
-Save that value as:
-- `REVENUECAT_WEBHOOK_SECRET` in your Coolify edge-functions env
-- Paste into the RevenueCat webhook's Authorization header (without the `Bearer ` prefix if your edge function expects just the token — check `edge-functions/src/routes/sync-subscription.ts`)
+Save the same string as `REVENUECAT_WEBHOOK_SECRET` in Coolify. The sidecar compares the
+two exactly, so if you type `Bearer ` in RevenueCat it has to be in Coolify too. Press
+**Send test event**: the answer must be 200. A 401 means that the two values differ.
 
 ---
 
@@ -425,7 +397,9 @@ console.log(token);
 
 ## 8. Self-Hosted Supabase on Coolify
 
-Lociate's backend is defined in `backend/docker-compose.yml` — Postgres+PostGIS, GoTrue, PostgREST, Realtime, Storage, Kong gateway, plus the edge-functions sidecar.
+Lociate's backend is defined in `backend/docker-compose.prod.yml` — Postgres+PostGIS, GoTrue, PostgREST, Realtime, Storage, Kong gateway, Redis, plus the edge-functions sidecar. Use this file and no other on a server:
+`backend/docker-compose.yml` is for local development, publishes the database port, and
+falls back to weak default passwords.
 
 ### 8.1 Coolify Project Setup
 
@@ -438,12 +412,12 @@ Lociate's backend is defined in `backend/docker-compose.yml` — Postgres+PostGI
 **Option A — via Docker Compose (recommended):**
 
 1. In Coolify → New Resource → **Docker Compose**
-2. Source: Public Repository → `https://github.com/pearsonmedia/lociate-ios`
-3. Base directory: `/backend`
-4. Compose file: `docker-compose.yml`
-5. Domains:
-   - Map `kong` service port 8000 → `https://api.lociate.app`
-   - Map `edge-functions` service port 3000 → `https://functions.lociate.app` *(or deploy edge functions as a separate resource — see §9)*
+2. Source: Public Repository → `https://github.com/dj-pearson/Loci`
+3. Branch: `master`; base directory: `/backend`
+4. Compose file: `docker-compose.prod.yml`
+5. Set `KONG_DOMAIN=api.lociate.app` and `EDGE_DOMAIN=edge.lociate.app`. The Traefik labels
+   in the compose file do the routing and the certificates, so no domain mapping is needed
+   in the Coolify UI. The external Docker network `proxy` has to exist.
 
 **Option B — Coolify-native Supabase template:**
 
@@ -451,77 +425,72 @@ Coolify ships a Supabase one-click. If you use it, you'll miss the Lociate-speci
 
 ### 8.3 Environment Variables (Coolify → Environment Variables tab)
 
-Generate the secrets locally first:
+`backend/docker-compose.prod.yml` is the authority for what must be set: a deploy stops and
+names the first required variable that is missing. `backend/.env.example` shows the shape of
+each value. Generate the random ones first. Every command prints a single line, which
+matters because an environment value cannot contain a line break:
 
 ```bash
-# POSTGRES_PASSWORD
-openssl rand -base64 32
-
-# JWT_SECRET (used by GoTrue + PostgREST to sign/verify user JWTs)
-openssl rand -base64 64
-
-# REALTIME_ENC_KEY (16 bytes base64)
-openssl rand -base64 16
-
-# REALTIME_SECRET_KEY_BASE (64+ chars)
-openssl rand -base64 64
+openssl rand -hex 32   # POSTGRES_PASSWORD (hex: it is used inside a URL)
+openssl rand -hex 64   # JWT_SECRET
+openssl rand -hex 8    # REALTIME_ENC_KEY (exactly 16 characters)
+openssl rand -hex 64   # REALTIME_SECRET_KEY_BASE
+openssl rand -hex 32   # INTERNAL_JOB_TOKEN
 ```
 
 For `ANON_KEY` and `SERVICE_ROLE_KEY`, generate JWTs signed with `JWT_SECRET`. Supabase provides a generator: <https://supabase.com/docs/guides/self-hosting#api-keys> — paste your `JWT_SECRET`, it spits out both keys (expires 10 years out by default).
 
-#### Full env var table for `backend` Coolify resource
-
-| Variable | Example / Source | Notes |
+| Variable | Value | Notes |
 |---|---|---|
-| `POSTGRES_USER` | `postgres` | Keep default |
-| `POSTGRES_PASSWORD` | `openssl rand -base64 32` | **Secret** — min 20 chars |
-| `POSTGRES_DB` | `loci` | |
-| `POSTGRES_PORT` | `5432` | Leave internal; not exposed publicly |
-| `JWT_SECRET` | `openssl rand -base64 64` | **Secret** — min 32 chars. Same value used by Auth, REST, Realtime, Storage |
-| `ANON_KEY` | JWT signed with `JWT_SECRET`, role `anon` | Public-safe; also goes into GitHub Actions `SUPABASE_ANON_KEY` |
-| `SERVICE_ROLE_KEY` | JWT signed with `JWT_SECRET`, role `service_role` | **Never expose to client** — used server-side only |
-| `API_EXTERNAL_URL` | `https://api.lociate.app` | Full public URL including https |
-| `SITE_URL` | `https://lociate.app` | Redirect after auth |
-| `ADDITIONAL_REDIRECT_URLS` | `lociate://auth-callback` | The native app's URL scheme |
-| `APPLE_CLIENT_ID` | `app.lociate.ios` | Bundle ID, not Services ID |
-| `APPLE_SECRET` | JWT from §7 | **Secret** — rotate every 5 months |
-| `REALTIME_ENC_KEY` | `openssl rand -base64 16` | **Secret** |
-| `REALTIME_SECRET_KEY_BASE` | `openssl rand -base64 64` | **Secret** — min 64 chars |
-| `AUTH_PORT` | `9999` | Internal |
-| `REST_PORT` | `3001` | Internal |
-| `STORAGE_PORT` | `5000` | Internal |
-| `REALTIME_PORT` | `4000` | Internal |
-| `KONG_HTTP_PORT` | `8000` | Public — map to domain |
-| `KONG_HTTPS_PORT` | `8443` | Let Coolify handle TLS instead |
-| `EDGE_FUNCTIONS_PORT` | `3100` | Internal (or public if edge is in same compose) |
-| `ANTHROPIC_API_KEY` | `sk-ant-...` | **Secret** — only if edge-functions share this compose |
+| `POSTGRES_PASSWORD` | generated | **Secret** |
+| `POSTGRES_DB` | `lociate` | The default; set it only to change it |
+| `JWT_SECRET` | generated | **Secret**. Shared by Auth, REST, Realtime and Storage |
+| `ANON_KEY` | JWT, role `anon` | Public. The same value is the `SUPABASE_ANON_KEY` GitHub secret |
+| `SERVICE_ROLE_KEY` | JWT, role `service_role` | **Secret**. Bypasses every access rule |
+| `KONG_DOMAIN`, `EDGE_DOMAIN` | `api.lociate.app`, `edge.lociate.app` | Hostnames without `https://` |
+| `API_EXTERNAL_URL` | `https://api.lociate.app` | Also the `SUPABASE_URL` GitHub secret |
+| `SITE_URL` | `https://lociate.app` | |
+| `ADDITIONAL_REDIRECT_URLS` | `lociate://auth-callback` | |
+| `APPLE_CLIENT_ID` | `app.lociate.ios` | Bundle ID, not the Services ID |
+| `APPLE_SECRET` | JWT from §7 | **Secret**. Expires after 6 months |
+| `REALTIME_ENC_KEY`, `REALTIME_SECRET_KEY_BASE` | generated | **Secret** |
 | `REVENUECAT_WEBHOOK_SECRET` | from §5.7 | **Secret** |
+| `INTERNAL_JOB_TOKEN` | generated | **Secret**. Lets you start the digest by hand; leave it unset to disable that route |
+| `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | from §2.4; the topic is `app.lociate.ios` | iOS push. **Secret** (the first) |
+| `FCM_SERVICE_ACCOUNT_JSON` | Firebase service account | Android push. **Secret** |
+| `SENTRY_DSN` | Sentry | Optional |
 
 In Coolify: mark every "Secret" variable with the **Is Secret** toggle so it's masked in logs.
 
 ### 8.4 Run Database Migrations
 
-Migrations live in `backend/migrations/` and run automatically on first Postgres boot (mounted at `/docker-entrypoint-initdb.d`). For subsequent migrations (e.g. `009_login_attempts.sql` added later), run them manually:
+Production migrations never run by themselves. Run them after every deploy that adds a file
+to `backend/migrations/`, before relying on the new code. The database has no public port,
+so connect through an SSH tunnel to the Postgres container's address:
 
 ```bash
-# In Coolify, open a shell into the postgres container:
-psql -U postgres -d loci -f /docker-entrypoint-initdb.d/009_login_attempts.sql
+# on the server: docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <postgres container>
+ssh -N -L 5433:<container address>:5432 <user>@<server> &
+export PGHOST=localhost PGPORT=5433 PGUSER=postgres PGDATABASE=lociate
+read -rs PGPASSWORD && export PGPASSWORD
+scripts/apply-migrations.sh --dry-run
+scripts/apply-migrations.sh
+scripts/apply-migrations.sh --status
 ```
 
-Or use Coolify's DB Terminal → paste migration SQL.
+Take a backup before a migration on a database that holds real notes. Don't run the files
+with `psql` by hand, because the runner then has no record of them.
 
 ### 8.5 Create the Audio Storage Bucket
 
-Migration `005_storage_bucket.sql` should handle this, but verify:
+Migration `005_storage_bucket.sql` creates the private `loci-audio` bucket and later
+migrations adjust its access rules. Check the result:
 
 ```sql
--- In Supabase Studio SQL editor or psql:
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES ('loci-audio', 'loci-audio', false, 10485760, ARRAY['audio/mp4', 'audio/m4a', 'audio/aac'])
-ON CONFLICT (id) DO NOTHING;
+SELECT id, public, file_size_limit, allowed_mime_types FROM storage.buckets;
 ```
 
-RLS policies for the bucket are in the migration; confirm they're applied.
+`public` must be `f`.
 
 ### 8.6 Configure Apple Auth in GoTrue
 
@@ -537,97 +506,41 @@ Should return JSON listing `apple` in `external` providers.
 
 ## 9. Edge Functions Sidecar on Coolify
 
-The edge-functions service (Node 20 + Hono) can deploy two ways:
+The sidecar (Node and Hono) is part of `backend/docker-compose.prod.yml` and deploys with the
+rest of the stack. Its variables are in §8.3; the compose file passes them on and sets
+`SUPABASE_URL` to the internal Kong address.
 
-- **Bundled**: included in the `backend/docker-compose.yml` as a service. Simpler; everything in one Coolify resource.
-- **Separate**: deploy as its own Coolify resource pointed at `/edge-functions`. Better if you iterate on edge code faster than the DB.
+### 9.1 Routes
 
-Pick one. If separate, create a new Coolify Resource → **Dockerfile** → source repo → base directory `/edge-functions`.
+The apps call these through Kong as `https://api.lociate.app/functions/v1/api/...`.
+[docs/API_CONTRACT.md](docs/API_CONTRACT.md) has the request and response of each one.
 
-### 9.1 Env Vars for `edge-functions`
-
-| Variable | Example / Source | Notes |
-|---|---|---|
-| `NODE_ENV` | `production` | Set in Dockerfile; override if needed |
-| `PORT` | `3000` | Internal port the container listens on |
-| `SUPABASE_URL` | `http://kong:8000` (internal) **or** `https://api.lociate.app` (if on different network) | If bundled: use internal DNS `http://kong:8000` for zero latency |
-| `SUPABASE_SERVICE_KEY` | Same value as `SERVICE_ROLE_KEY` from §8.3 | **Secret** |
-| `ANTHROPIC_API_KEY` | `sk-ant-...` from <https://console.anthropic.com> | **Secret** — used by `/api/loci/analyze` |
-| `REVENUECAT_WEBHOOK_SECRET` | from §5.7 | **Secret** — validates RevenueCat callbacks |
-| `EDGE_FUNCTION_VERSION` | `1.0.0` | Surfaced by `/api/health` — bump on deploy |
-
-### 9.2 Public Routes (set up Coolify domain mapping)
-
-All served under `https://functions.lociate.app`:
-
-| Route | Purpose |
+| Route | Caller |
 |---|---|
-| `GET  /api/health` | Liveness probe (use for Coolify health check) |
-| `POST /api/auth/verify` | Custom auth validation |
-| `POST /api/household/invite` | Create household invite |
-| `POST /api/loci/contextual-select` | Pick best loci for current context |
-| `POST /api/loci/analyze` | Nightly AI categorization (Anthropic) |
-| `POST /api/webhook/revenuecat` | Sync subscription state from RevenueCat |
-| `POST /api/digest` | Generate weekly push digest |
-| `POST /api/account/delete` | GDPR/App Store account deletion |
+| `POST /api/household/invite/generate`, `/validate`, `/accept`, `/revoke` | Apps |
+| `POST /api/household/notify-share` | Apps |
+| `POST /api/account/delete` | Apps |
+| `POST /api/webhook/revenuecat` | RevenueCat, on `edge.lociate.app` |
+| `POST /api/digest/run` | You, with `INTERNAL_JOB_TOKEN` |
+| `GET /api/health` | Uptime monitor. 503 names the dependency that is down |
+| `GET /api/health/live` | Container health check. Says only that the process runs |
 
-### 9.3 Internal Cron Jobs
+### 9.2 Scheduled jobs
 
-`node-cron` fires these inside the container — no external scheduler needed:
+They run inside the container, so there is no external scheduler to set up:
 
-- `0 2 * * *` — nightly loci analysis (`processUserClusters`)
-- `0 10 * * 0` — Sunday 10 AM push digest (`generateDigests`)
-- `0 3 * * *` — daily login-attempt cleanup (30-day retention)
+- the weekly digest, checked every hour and sent at 10:00 on Sunday in each user's time zone
+- clean-up of old login attempts, daily
+- final removal of notes deleted more than 30 days ago, with their audio, daily
 
-Verify by tailing logs in Coolify after 2 AM VPS time.
-
-### 9.4 Health Check
-
-Coolify → edge-functions resource → Health Check:
-
-- Path: `/api/health`
-- Expected status: `200`
-- Interval: `30s`
+Each run logs `cron completed` with the job name.
 
 ---
 
-## 10. GitHub Actions — Secrets Reference
+## 10. GitHub Actions secrets
 
-Repo → Settings → Secrets and variables → Actions → New repository secret. Add each of these exactly.
-
-| Secret | Value | Source |
-|---|---|---|
-| `APPLE_TEAM_ID` | `A1B2C3D4E5` | §2.1 |
-| `ASC_KEY_ID` | 10-char key ID | §2.7 |
-| `ASC_ISSUER_ID` | UUID | §2.7 |
-| `ASC_API_KEY` | Contents of `.p8` file (**whole thing, including BEGIN/END lines**) | §2.7 |
-| `MATCH_GIT_URL` | `https://github.com/pearsonmedia/lociate-certificates.git` | §2.8 |
-| `MATCH_PASSWORD` | Strong passphrase | §2.8 |
-| `MATCH_GIT_BASIC_AUTHORIZATION` | `base64(username:PAT)` — see DEPLOYMENT.md §4 | §2.8 |
-| `SUPABASE_URL` | `https://api.lociate.app` | §8.3 (same value as `API_EXTERNAL_URL`) |
-| `SUPABASE_ANON_KEY` | anon JWT | §8.3 (same value as `ANON_KEY`) |
-| `REVENUECAT_API_KEY` | `appl_xxx...` | §5.6 |
-| `TELEMETRYDECK_APP_ID` | UUID | §6 |
-| `CERT_PIN_HASH` | SPKI SHA-256 base64 for `api.lociate.app` | DEPLOYMENT.md §5.3 |
-| `CERT_BACKUP_PIN_HASH` | ISRG Root X1 (pre-filled in DEPLOYMENT.md) | DEPLOYMENT.md §5.3 |
-| `SLACK_WEBHOOK_URL` | Optional — incoming webhook URL | Slack app config |
-
-### What each workflow needs
-
-- `ci.yml` (PR builds) — no secrets; just runs `xcodebuild` and SwiftLint
-- `deploy.yml` (push to main → TestFlight) — **all** of the above
-- `release.yml` (manual → App Store) — **all** of the above + uses `GITHUB_TOKEN` (auto-provided)
-
-### Setting secrets via GH CLI
-
-Instead of clicking through the UI 14 times:
-
-```bash
-gh secret set APPLE_TEAM_ID --body "A1B2C3D4E5"
-gh secret set ASC_KEY_ID --body "XXXXXXXXXX"
-gh secret set ASC_API_KEY < AuthKey_XXXXXXXXXX.p8
-# ...etc
-```
+`DEPLOYMENT.md` §6 has the only full table: every secret for both platforms, its format and
+the workflows that read it. `DEPLOYMENT.md` §7 describes the workflows.
 
 ---
 
@@ -637,15 +550,14 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 
 ### Backend
 - [ ] `https://api.lociate.app/auth/v1/settings` returns 200 with `apple` provider
-- [ ] `https://api.lociate.app/rest/v1/` returns 200 with Swagger JSON
-- [ ] `https://functions.lociate.app/api/health` returns 200
-- [ ] All 10 migrations applied (`\dt` shows users, loci, households, login_attempts, etc.)
+- [ ] `https://api.lociate.app/rest/v1/loci?select=id` with only the `apikey` header is refused, because `anon` has no table access
+- [ ] `https://edge.lociate.app/api/health` returns 200
+- [ ] `scripts/apply-migrations.sh --status` lists every file in `backend/migrations/` as applied
 - [ ] Storage bucket `loci-audio` exists and is **private**
 - [ ] RLS enabled on every table (`SELECT tablename FROM pg_tables WHERE schemaname='public' AND rowsecurity=false;` returns empty)
 
 ### iOS build
-- [ ] `fastlane match appstore --readonly` succeeds locally
-- [ ] `deploy.yml` green on main — build appears in TestFlight within ~20 min
+- [ ] The **TestFlight** workflow is green for the newest master commit, and the build shows up in TestFlight
 - [ ] Install TestFlight build on physical device; confirm:
   - [ ] Sign in with Apple works → user row appears in Supabase `auth.users`
   - [ ] Record voice note → audio uploads to `loci-audio` bucket
@@ -659,94 +571,37 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
 - [ ] App Privacy questionnaire complete ([Appendix C](#appendix-c--privacy-questionnaire-answers))
 - [ ] Age rating set
 - [ ] 3+ screenshots per required device size
-- [ ] Description, keywords, promo text filled ([Appendix A](#appendix-a--app-store-copy-templates))
+- [ ] Description, keywords, promo text filled ([Appendix A](#appendix-a--store-listing-copy))
 - [ ] Privacy policy + support URLs live and reachable
 - [ ] Demo account credentials entered in Review Information
 - [ ] Reviewer notes explain geofence testing ("Use Simulator → Features → Location → Custom to trigger geofences")
 - [ ] Build selected
 - [ ] Export compliance answered (ITSAppUsesNonExemptEncryption = false matches `Info.plist`)
 
-### GitHub Actions
-- [ ] `release.yml` dry-run: trigger via `workflow_dispatch` with `version=1.0.0`, `whats_new="Initial release"` — should upload a build marked for App Store (not TestFlight) and call `pilot.app_store_build_submit`
+### Android
+- [ ] The Play bundle from **Release - Google Play** installs from the internal track, signs in, records, and shows Play prices
+- [ ] `https://lociate.app/.well-known/assetlinks.json` contains the Play App Signing fingerprint, and a shared link opens the app
+
+### Submit
+- [ ] Run **Release - App Store** with version `1.0.0` and `first_release` ticked, and approve it. This submits the build for review, so leave it until everything above is done
+- [ ] After approval, press **Release this version** in App Store Connect. Nothing goes live before you do
 
 ---
 
-## Appendix A — App Store Copy Templates
+## Appendix A — Store listing copy
 
-*Drafts — tighten before submission. All lengths verified against App Store limits.*
+The listing text lives in the repository, and the App Store release workflow uploads it. Edit
+the files, not the App Store Connect form, or the next release overwrites your change.
 
-### Subtitle (30 chars max)
+| Store | Files |
+|---|---|
+| App Store | [Lociate/fastlane/metadata/en-US](Lociate/fastlane/metadata/en-US) |
+| Google Play | [android/fastlane/metadata/android/en-US](android/fastlane/metadata/android/en-US), pasted into Play Console by hand |
 
-```
-Voice notes for the places you love
-```
-
-*(35 chars — trim to):*
-
-```
-Voice notes tied to places
-```
-
-### Promotional Text (170 chars max, editable without resubmission)
-
-```
-Capture fleeting thoughts at the places that matter. Lociate plays your voice notes back when you return — no folders, no searching, just memory where you left it.
-```
-
-### Description (4000 chars max)
-
-```
-Lociate is the voice-first memory app for the places in your life.
-
-Some thoughts only make sense where you had them. The hardware store where you noticed the cracked step. The trail where a song finally clicked. The parking spot you'll absolutely forget in four hours. Lociate pins a voice note to that exact spot — and when you come back, it plays itself.
-
-No folders. No typing. No scrolling through a photo roll hoping the right memory surfaces. Just hold the button, talk, let it go. Your notes come back to you at the door.
-
-• VOICE-FIRST CAPTURE — Record in one tap. Transcription happens on-device via Apple Speech. Your voice never leaves your phone unless you choose to sync.
-
-• PROXIMITY PLAYBACK — Lociate watches for the pins you've made. Walk within range of one, get a gentle notification — or open the map and see them all.
-
-• PRIVATE BY DEFAULT — No social feed. No public profiles. No "who else was here." Lociate is your memory, for you.
-
-• HOUSEHOLDS — Share a grocery list at the store with your spouse. Leave a note at the cabin for whoever arrives next. Families can opt into a shared space with up to 6 people.
-
-• OFFLINE — Every feature works without a signal. Notes sync when you reconnect.
-
-• APPLE WATCH — Quick-record from your wrist. (Coming soon.)
-
-• WIDGETS — Your most-recent note, one tap from the home screen.
-
-FREE includes 10 saved places, unlimited recordings at those places, on-device transcription, and the full map experience.
-
-PREMIUM ($3.99/month or $29.99/year) unlocks unlimited places, AI-powered auto-categorization, cloud sync across devices, widget support, and full-text search.
-
-FAMILY ($5.99/month or $49.99/year) adds shared households for up to 6 members with Apple Family Sharing.
-
-Privacy matters. Lociate stores audio encrypted at rest, transcribes on-device by default, and has no ads or trackers — ever.
-
----
-
-Terms of Use: https://lociate.app/terms
-Privacy Policy: https://lociate.app/privacy
-```
-
-### Keywords (100 chars max, comma-separated, no spaces after commas)
-
-```
-voice,notes,memory,location,gps,geofence,reminder,journal,household,family,widget,audio,recording
-```
-
-*(97 chars — verify character count before submitting.)*
-
-### What's New — Version 1.0
-
-```
-Welcome to Lociate.
-
-Pin voice notes to places. Let them find you when you come back.
-
-This is the first release. We'd love your feedback — email support@lociate.app.
-```
+`python3 scripts/check-store-metadata.py` checks every length limit. Before the
+first submission, fill in the contact and the demo user under `review_information/`,
+`phone_number.txt` included. The demo password goes in the `APP_REVIEW_DEMO_PASSWORD` GitHub
+secret and never in the repository, which is public.
 
 ---
 
@@ -759,9 +614,9 @@ Each subscription in App Store Connect needs a **Display Name** (30 chars) and *
 | `premium_monthly` | Lociate Premium Monthly | Unlimited places, sync, search, widget |
 | `premium_yearly` | Lociate Premium Yearly | Unlimited places plus 37% off monthly |
 | `family_monthly` | Lociate Family Monthly | Premium for up to 6 family members |
-| `family_yearly` | Lociate Family Yearly | Family plan, 30% off monthly price |
-| `lifetime_individual` | Lociate Lifetime | Premium forever — no subscription |
-| `lifetime_family` | Lociate Family Lifetime | Family plan forever — no subscription |
+| `family_yearly` | Lociate Family Yearly | Family plan, 37% off the monthly price |
+| `lifetime_individual` | Lociate Lifetime | Premium forever, no subscription |
+| `lifetime_family` | Lociate Family Lifetime | Family plan forever, no subscription |
 
 ---
 
@@ -780,7 +635,7 @@ Based on the current architecture (Apple Speech on-device, self-hosted Supabase,
 | User Content | Other (transcripts) | Yes | Yes | No | App Functionality |
 | Identifiers | User ID | Yes | Yes | No | App Functionality |
 | Usage Data | Product Interaction | Yes (TelemetryDeck, anonymous) | No | No | Analytics |
-| Diagnostics | Crash Data | Yes (TelemetryDeck) | No | No | App Functionality |
+| Diagnostics | Crash Data | Yes, if `SENTRY_DSN` is set (Sentry) | No | No | App Functionality |
 | Purchases | Purchase History | Yes (RevenueCat) | Yes | No | App Functionality |
 
 ### Tracking
@@ -790,7 +645,7 @@ Based on the current architecture (Apple Speech on-device, self-hosted Supabase,
 ### Data Security
 
 - Encryption in transit: Yes (TLS 1.2+ with cert pinning)
-- Encryption at rest: Yes (Supabase Storage + Postgres)
+- Encryption at rest: on the phone, yes. On the server, only if the VPS disk is encrypted; check with the host before you claim it
 - Privacy policy URL: `https://lociate.app/privacy`
 
 ### Age Rating
@@ -803,8 +658,8 @@ Based on the current architecture (Apple Speech on-device, self-hosted Supabase,
 
 - **TestFlight build "missing compliance"** — `ITSAppUsesNonExemptEncryption=false` in `Info.plist` is already set; re-verify before panicking.
 - **Apple Sign In returns error in production** — 95% of the time it's `APPLE_SECRET` expired (6-month max). Regenerate per §7.
-- **RevenueCat webhook 401s** — `REVENUECAT_WEBHOOK_SECRET` mismatch between Coolify and RevenueCat Authorization header. Check both.
-- **Cert pinning fails in CI but works locally** — `CERT_PIN_HASH` was captured against a different cert than the one Coolify is currently serving. Re-run the extraction in `DEPLOYMENT.md` §5.3.
+- **RevenueCat webhook 401s** — `REVENUECAT_WEBHOOK_SECRET` differs from the Authorization header value in RevenueCat. They must be identical (§5.7).
+- **Cert pinning fails in CI but works locally** — `CERT_PIN_HASH` was captured against a different cert than the one Coolify is currently serving. Extract it again as in `DEPLOYMENT.md` §5.
 - **Reviewer rejects IAP** — 90% of the time it's missing subscription review screenshots per product. See §4.5.
 
-For everything else, `DEPLOYMENT.md` has the operational detail and troubleshooting sections.
+`DEPLOYMENT.md` §13 covers build and signing errors, §9 rollback, and §11 incidents.

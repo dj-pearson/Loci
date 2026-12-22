@@ -64,18 +64,19 @@ def check_checklist(text: str, used: dict[str, set[str]]) -> list[str]:
     if not section:
         return ["LAUNCH_CHECKLIST.md: section 7 is missing"]
     problems = []
-    covered = set()
+    listed: dict[str, set[str]] = {}
     for block in re.split(r"^(?=\*\*)", section[0], flags=re.M):
         heading, _, body = block.partition("\n")
         workflows = re.findall(r"[\w-]+\.yml", heading) if heading.startswith("**") else []
-        listed = set(re.findall(r"`(" + SECRET + r")`", body))
         for workflow in workflows:
-            covered.add(workflow)
-            for name in sorted(listed ^ used.get(workflow, set())):
-                where = "is listed but not read by" if name in listed else "is missing but read by"
-                problems.append(f"LAUNCH_CHECKLIST.md section 7: {name} {where} {workflow}")
+            names = re.findall(r"`(" + SECRET + r")`", body)
+            listed.setdefault(workflow, set()).update(names)
+    for workflow, names in listed.items():
+        for name in sorted(names ^ used.get(workflow, set())):
+            where = "is listed but not read by" if name in names else "is missing but read by"
+            problems.append(f"LAUNCH_CHECKLIST.md section 7: {name} {where} {workflow}")
     for workflow in ("android-release.yml", "release.yml", "testflight.yml"):
-        if workflow not in covered:
+        if workflow not in listed:
             problems.append(f"LAUNCH_CHECKLIST.md section 7: no heading names {workflow}")
     return problems
 
