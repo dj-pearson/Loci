@@ -10,47 +10,44 @@ struct BiometricLockView: View {
     @State private var hasAsked = false
 
     var body: some View {
-        ZStack {
-            Color(.systemBackground)
-                .ignoresSafeArea()
-
-            VStack(spacing: Theme.Spacing.lg) {
-                Image(systemName: biometricService.biometricType.systemImageName)
-                    .font(.system(size: 64))
-                    .foregroundStyle(Theme.primary)
+        ScrollView {
+            VStack(spacing: Space.md) {
+                BrandMark(size: 88)
+                    .padding(.bottom, Space.xs)
 
                 Text(String(localized: "Lociate is Locked"))
-                    .font(Theme.Typography.title)
+                    .font(.display)
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(String(localized: "Authenticate to access your notes"))
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.textSecondary)
+                    .font(.body)
+                    .foregroundStyle(Palette.inkSecondary)
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, Theme.Spacing.lg)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.signal)
                 }
-
-                Button {
-                    Task { await unlock() }
-                } label: {
-                    Label(
-                        String(localized: "Unlock with \(biometricService.biometricType.displayName)"),
-                        systemImage: biometricService.biometricType.systemImageName
-                    )
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Theme.primary)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Spacing.sm))
-                }
-                .disabled(biometricService.isAuthenticating)
-                .padding(.horizontal, Theme.Spacing.xl)
             }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Space.lg)
+            .padding(.top, 120)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .onPaper()
+        .pinnedActions {
+            Button {
+                Task { await unlock() }
+            } label: {
+                Label(
+                    String(localized: "Unlock with \(biometricService.biometricType.displayName)"),
+                    systemImage: biometricService.biometricType.systemImageName
+                )
+            }
+            .buttonStyle(.primary)
+            .disabled(biometricService.isAuthenticating)
         }
         .onChange(of: phase, initial: true) { _, phase in
             switch phase {

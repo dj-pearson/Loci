@@ -68,7 +68,7 @@ struct PostRecordingSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
+                VStack(spacing: Space.lg) {
                     if let notice {
                         RecordingNotice(text: notice)
                     }
@@ -79,11 +79,7 @@ struct PostRecordingSheet: View {
                     // Transcription preview
                     transcriptionSection
 
-                    // Audio playback
-                    playbackButton
-                    if let error = playerService.playbackError {
-                        RecordingNotice(text: error.message)
-                    }
+                    AudioPlaybackBar(playerService: playerService, audioURL: audioURL)
 
                     // Category picker
                     categorySection
@@ -96,9 +92,25 @@ struct PostRecordingSheet: View {
                         )
                     }
                 }
-                .padding(Theme.Spacing.md)
+                .padding(Space.md)
             }
-            .background(Theme.background)
+            .onPaper()
+            .pinnedActions {
+                Button {
+                    guard let noteCoordinate else { return }
+                    playerService.stop()
+                    onSave(selectedCategory, shareWithFamily, noteCoordinate)
+                } label: {
+                    if isSaving {
+                        ProgressView()
+                            .accessibilityLabel(String(localized: "Saving..."))
+                    } else {
+                        Text(String(localized: "Save Note"))
+                    }
+                }
+                .buttonStyle(.primary)
+                .disabled(noteCoordinate == nil || isSaving)
+            }
             .navigationTitle(String(localized: "New Voice Note"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -107,22 +119,8 @@ struct PostRecordingSheet: View {
                         playerService.stop()
                         onDiscard()
                     }
-                    .foregroundStyle(Theme.error)
+                    .tint(Palette.signal)
                     .disabled(isSaving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSaving {
-                        ProgressView()
-                            .accessibilityLabel(String(localized: "Saving..."))
-                    } else {
-                        Button(String(localized: "Save")) {
-                            guard let noteCoordinate else { return }
-                            playerService.stop()
-                            onSave(selectedCategory, shareWithFamily, noteCoordinate)
-                        }
-                        .fontWeight(.semibold)
-                        .disabled(noteCoordinate == nil)
-                    }
                 }
             }
         }
@@ -152,22 +150,39 @@ struct PostRecordingSheet: View {
         if noteCoordinate == nil {
             missingLocationSection
         } else {
-            HStack(spacing: Theme.Spacing.sm) {
-                Label(placeLabel, systemImage: placedCoordinate == nil ? "location.fill" : "mappin")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-                    .accessibilityLabel(String(localized: "Location: \(placeLabel)"))
-
-                Spacer()
-
-                Button(String(localized: "Move Pin")) {
-                    showPinPlacement = true
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xs) {
+                    place
+                    Spacer()
+                    movePinButton
                 }
-                .font(Theme.Typography.caption.weight(.medium))
-                .frame(minHeight: 44)
+                VStack(alignment: .leading, spacing: 0) {
+                    place
+                    movePinButton
+                }
             }
         }
+    }
+
+    private var place: some View {
+        Label {
+            Text(placeLabel)
+                .foregroundStyle(Palette.ink)
+        } icon: {
+            Image(systemName: placedCoordinate == nil ? "location.fill" : "mappin")
+                .foregroundStyle(Palette.brand)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "Location: \(placeLabel)"))
+    }
+
+    private var movePinButton: some View {
+        Button(String(localized: "Move Pin")) {
+            showPinPlacement = true
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(minHeight: TapTarget.minimum)
     }
 
     private var placeLabel: String {
@@ -178,180 +193,52 @@ struct PostRecordingSheet: View {
     }
 
     private var missingLocationSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Text(String(localized: "Where does this note belong?"))
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.textPrimary)
+                .font(.headline)
+                .foregroundStyle(Palette.ink)
 
             Text(isLocationAuthorized
                  ? String(localized: "Your location wasn't accurate enough to pin this note. Your recording is safe. Place the pin to save it.")
                  : String(localized: "Lociate can't see your location. Your recording is safe. Place the pin to save it."))
                 .font(.subheadline)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(Palette.ink)
 
-            Button {
+            Button(String(localized: "Place the Pin")) {
                 showPinPlacement = true
-            } label: {
-                Label(String(localized: "Place the Pin"), systemImage: "mappin")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.primary)
 
             if !isLocationAuthorized {
-                Button(String(localized: "Open Settings")) {
-                    AppSettings.open()
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                Button(String(localized: "Open Settings"), action: AppSettings.open)
+                    .buttonStyle(.secondary)
             }
         }
-        .padding(Theme.Spacing.md)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+        .card()
     }
 
     // MARK: - Transcription Section
 
     private var transcriptionSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Transcription"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            Text(transcription.isEmpty ? String(localized: "No transcription available") : transcription)
-                .font(Theme.Typography.body)
-                .foregroundStyle(transcription.isEmpty ? Theme.textSecondary : Theme.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Spacing.md)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        }
-    }
-
-    // MARK: - Playback Button
-
-    private var playbackButton: some View {
-        Button {
-            if playerService.isPlaying {
-                playerService.pause()
-            } else {
-                playerService.play(url: audioURL)
-            }
-        } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: playerService.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.title2)
-
-                if playerService.isPlaying {
-                    Text(String(localized: "Pause Preview"))
-                        .font(Theme.Typography.body)
-                } else {
-                    Text(String(localized: "Play Preview"))
-                        .font(Theme.Typography.body)
-                }
-
-                Spacer()
-
-                if playerService.duration > 0 {
-                    Text(formattedTime(playerService.currentTime))
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("/")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                    Text(formattedTime(playerService.duration))
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(playerService.isPlaying
-            ? String(localized: "Pause audio preview")
-            : String(localized: "Play audio preview"))
+        TranscriptText(text: transcription, font: .title3)
     }
 
     // MARK: - Category Section
 
     private var categorySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Category"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    ForEach(LocusCategory.allCases) { category in
-                        CategoryPill(
-                            category: category,
-                            isSelected: selectedCategory == category
-                        ) {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                selectedCategory = category
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 1)
-            }
+        TitledBlock(title: String(localized: "Category")) {
+            CategoryPicker(selection: $selectedCategory)
 
             if !suggestsCategories {
-                Button {
+                Button(String(localized: "Have Premium pick the category for you")) {
                     showPaywall = true
-                } label: {
-                    Text(String(localized: "Have Premium pick the category for you"))
-                        .font(Theme.Typography.caption)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
                 }
+                .font(.subheadline)
+                .frame(minHeight: TapTarget.minimum)
             }
         }
     }
-
-    // MARK: - Helpers
-
-    private func formattedTime(_ time: TimeInterval) -> String {
-        let totalSeconds = Int(time)
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
 }
-
-// MARK: - Category Pill
-
-private struct CategoryPill: View {
-    let category: LocusCategory
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: category.systemImageName)
-                    .font(.caption)
-                Text(category.displayName)
-                    .font(Theme.Typography.caption)
-                    .fontWeight(isSelected ? .semibold : .regular)
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(
-                isSelected ? category.color.opacity(0.15) : Color.clear,
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(isSelected ? category.color : Theme.textSecondary.opacity(0.3), lineWidth: 1)
-            )
-            .foregroundStyle(isSelected ? category.color : Theme.textSecondary)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(category.displayName)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
 #Preview {
     PostRecordingSheet(
         audioURL: URL(fileURLWithPath: "/tmp/test.m4a"),

@@ -1,10 +1,6 @@
 import SwiftUI
-import UIKit
 
-/// US-179: Dedicated account management hub. Accessible from the Settings
-/// account header card. Lets the signed-in user edit their display name,
-/// review their email + subscription, and jump to destructive flows like
-/// sign out or account deletion without hunting through Settings sections.
+/// The signed-in user: name, email, password, and the ways out (US-179).
 struct AccountView: View {
     @Environment(AuthService.self) private var authService
     @Environment(SubscriptionService.self) private var subscriptionService
@@ -18,9 +14,8 @@ struct AccountView: View {
     @FocusState private var nameFieldFocused: Bool
 
     var body: some View {
-        Form {
+        PaperForm {
             profileSection
-            subscriptionSection
             securitySection
             dangerSection
         }
@@ -47,35 +42,15 @@ struct AccountView: View {
     // MARK: - Profile Section
 
     private var profileSection: some View {
-        Section(String(localized: "Profile")) {
-            HStack(spacing: DesignSystem.Space.md) {
-                RoundedRectangle(cornerRadius: DesignSystem.Radius.md, style: .continuous)
-                    .fill(DesignSystem.Gradients.primary)
-                    .frame(width: 64, height: 64)
-                    .overlay(
-                        Text(account.initial)
-                            .font(.title.weight(.bold))
-                            .foregroundStyle(.white)
-                    )
-                    .elevation(.level2)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(account.displayName)
-                        .font(.headline)
-                    if let email = account.email {
-                        Text(email)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-
-                Spacer()
-            }
-            .padding(.vertical, DesignSystem.Space.xxs)
+        Section {
+            IdentityRow(
+                title: account.displayName,
+                subtitle: account.email ?? String(localized: "Signed in"),
+                icon: .letter(account.initial)
+            )
 
             if isEditingName {
-                HStack(spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     TextField(String(localized: "Display name"), text: $draftDisplayName)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
@@ -83,14 +58,18 @@ struct AccountView: View {
                         .submitLabel(.done)
                         .onSubmit { commitDisplayName() }
 
-                    Button(String(localized: "Save")) { commitDisplayName() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(draftDisplayName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    HStack(spacing: Space.lg) {
+                        Button(String(localized: "Save")) { commitDisplayName() }
+                            .fontWeight(.semibold)
+                            .disabled(draftDisplayName.trimmingCharacters(in: .whitespaces).isEmpty)
 
-                    Button(String(localized: "Cancel"), role: .cancel) {
-                        isEditingName = false
-                        nameFieldFocused = false
+                        Button(String(localized: "Cancel"), role: .cancel) {
+                            isEditingName = false
+                            nameFieldFocused = false
+                        }
                     }
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: TapTarget.minimum)
                 }
             } else {
                 Button {
@@ -99,25 +78,6 @@ struct AccountView: View {
                     Label(String(localized: "Edit Display Name"), systemImage: "pencil")
                 }
                 .disabled(authService.currentUser == nil)
-            }
-        }
-    }
-
-    // MARK: - Subscription Section
-
-    private var subscriptionSection: some View {
-        Section(String(localized: "Subscription")) {
-            HStack {
-                Label(String(localized: "Current Tier"), systemImage: tierIcon)
-                Spacer()
-                Text(tierDisplayName)
-                    .foregroundStyle(.secondary)
-            }
-
-            NavigationLink {
-                ManageSubscriptionView()
-            } label: {
-                Label(String(localized: "Manage Subscription"), systemImage: "creditcard")
             }
         }
     }
@@ -161,22 +121,6 @@ struct AccountView: View {
     }
 
     // MARK: - Helpers
-
-    private var tierDisplayName: String {
-        switch subscriptionService.currentTier {
-        case .free: String(localized: "Free")
-        case .premium: String(localized: "Premium")
-        case .family: String(localized: "Family")
-        }
-    }
-
-    private var tierIcon: String {
-        switch subscriptionService.currentTier {
-        case .free: "sparkles"
-        case .premium: "crown.fill"
-        case .family: "person.3.fill"
-        }
-    }
 
     private func beginEditingName() {
         draftDisplayName = authService.currentUser?.displayName ?? ""

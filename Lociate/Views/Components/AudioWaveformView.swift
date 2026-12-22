@@ -6,7 +6,6 @@ struct AudioWaveformView: View {
     let peaks: [Float]
     /// How much has been played, from 0 to 1.
     let progress: Double
-    var barColor: Color = Theme.primary
     var height: CGFloat = 40
 
     private let minimumBarHeight: CGFloat = 3
@@ -15,7 +14,7 @@ struct AudioWaveformView: View {
         HStack(alignment: .center, spacing: 2) {
             ForEach(peaks.indices, id: \.self) { index in
                 Capsule()
-                    .fill(isPlayed(index) ? barColor : barColor.opacity(0.3))
+                    .fill(isPlayed(index) ? Palette.brand : Palette.line)
                     .frame(maxWidth: .infinity)
                     .frame(height: max(minimumBarHeight, height * CGFloat(peaks[index])))
             }

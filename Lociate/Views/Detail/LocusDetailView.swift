@@ -20,12 +20,16 @@ struct LocusDeepLinkView: View {
         } else if syncManager.isSyncing {
             // A note someone just shared, opened from its notification.
             ProgressView(String(localized: "Getting the note..."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onPaper()
         } else {
-            ContentUnavailableView(
-                String(localized: "Locus Not Found"),
+            EmptyStateView(
                 systemImage: "mappin.slash",
-                description: Text(String(localized: "This note may have been deleted."))
+                title: String(localized: "Note Not Found"),
+                subtitle: String(localized: "This note may have been deleted.")
             )
+            .frame(maxHeight: .infinity)
+            .onPaper()
         }
     }
 }
@@ -62,35 +66,26 @@ struct LocusDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                // Category badge and date
+            VStack(alignment: .leading, spacing: Space.lg) {
                 headerSection
 
-                // Location info
-                locationSection
+                // What was said is what the user came back for.
+                TranscriptText(text: locus.transcription, font: .title3)
 
-                // Transcription
-                transcriptionSection
-
-                // Audio playback
                 AudioPlaybackBar(
                     playerService: viewModel.playerService,
                     audioURL: viewModel.audioURL,
-                    waveformColor: locus.category.color,
                     isInCloud: locus.remoteAudioPath != nil
                 )
 
-                // Map snippet
-                mapSnippet
-
-                // Shared info
-                if locus.isShared {
-                    sharedSection
-                }
+                placeSection
             }
-            .padding(Theme.Spacing.md)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            .padding(Space.md)
         }
-        .navigationTitle(locus.category.displayName)
+        .onPaper()
+        .navigationTitle(String(localized: "Note"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             AnalyticsService.shared.trackLocusViewed()
@@ -118,6 +113,7 @@ struct LocusDetailView: View {
                     } label: {
                         Image(systemName: "pencil")
                     }
+                    .accessibilityLabel(String(localized: "Edit"))
 
                     Button {
                         if locus.isArchived {
@@ -137,6 +133,7 @@ struct LocusDetailView: View {
                     } label: {
                         Image(systemName: "trash")
                     }
+                    .accessibilityLabel(String(localized: "Delete"))
                 }
             }
         }
@@ -187,102 +184,72 @@ struct LocusDetailView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        HStack {
-            HStack(spacing: 8) {
-                Image(systemName: locus.category.systemImageName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 28, minHeight: 28)
-                    .background(locus.category.color, in: Circle())
-
+        HStack(spacing: Space.sm) {
+            CategoryBadge(category: locus.category)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(locus.category.displayName)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(locus.category.color)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(locus.category.color.opacity(0.1), in: Capsule())
-
-            Spacer()
-
-            Text(locus.createdAt, style: .relative)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
-    // MARK: - Location
-
-    private var locationSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let name = locus.locationName {
-                Text(name)
-                    .font(Theme.Typography.headline)
-            }
-
-            Text(String(localized: "\(locus.latitude, specifier: "%.4f"), \(locus.longitude, specifier: "%.4f")"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
-    // MARK: - Transcription
-
-    private var transcriptionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Transcription"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            Text(locus.transcription.isEmpty
-                 ? String(localized: "No transcription available")
-                 : locus.transcription)
-                .font(Theme.Typography.body)
-                .foregroundStyle(locus.transcription.isEmpty ? Theme.textSecondary : Theme.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Spacing.md)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        }
-    }
-
-    // MARK: - Map Snippet
-
-    private var mapSnippet: some View {
-        Map(initialPosition: .region(
-            MKCoordinateRegion(
-                center: locus.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.005, longitudeDelta: 0.005)
-            )
-        )) {
-            Annotation("", coordinate: locus.coordinate) {
-                CategoryPinView(category: locus.category)
+                    .font(.sectionTitle)
+                    .foregroundStyle(Palette.ink)
+                Text(locus.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.inkSecondary)
+                if locus.isShared {
+                    Label(sharedText, systemImage: "person.2.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.brand)
+                }
             }
         }
-        .frame(height: 180)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Shared
-
-    private var sharedSection: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "person.2.fill")
-                .font(.caption)
-                .foregroundStyle(Theme.primary)
-
-            if !locus.isMine, let name = locus.createdByName {
-                Text(String(localized: "Shared by \(name)"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                Text(String(localized: "Shared with family"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+    private var sharedText: String {
+        if !locus.isMine, let name = locus.createdByName {
+            return String(localized: "Shared by \(name)")
         }
-        .padding(Theme.Spacing.sm)
-        .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
+        return String(localized: "Shared with family")
+    }
+
+    // MARK: - Place
+
+    private var placeSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Map(initialPosition: .region(
+                MKCoordinateRegion(
+                    center: locus.coordinate,
+                    span: MKCoordinateSpan(latitudeDelta: 0.005, longitudeDelta: 0.005)
+                )
+            )) {
+                Annotation("", coordinate: locus.coordinate, anchor: .bottom) {
+                    CategoryPinView(category: locus.category)
+                }
+            }
+            .frame(height: 200)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                if let name = locus.locationName {
+                    Text(name)
+                        .font(.headline)
+                        .foregroundStyle(Palette.ink)
+                }
+                Text(coordinateText)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+            .padding(Space.md)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var coordinateText: String {
+        [locus.latitude, locus.longitude]
+            .map { $0.formatted(.number.precision(.fractionLength(5)).locale(Locale(identifier: "en_US_POSIX"))) }
+            .joined(separator: ", ")
     }
 
     private func unarchive() {

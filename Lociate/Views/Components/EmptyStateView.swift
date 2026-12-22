@@ -2,40 +2,45 @@ import SwiftUI
 
 /// Says why there is nothing to see and, where it helps, offers the way out (US-171).
 struct EmptyStateView: View {
-    let systemImage: String
+    /// Nil shows the brand mark: nothing is wrong, there just are no notes yet.
+    var systemImage: String?
     let title: String
     let subtitle: String
     var buttonTitle: String?
     var onButtonTap: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: DesignSystem.Space.sm) {
-            Image(systemName: systemImage)
-                .font(.largeTitle)
-                .foregroundStyle(Theme.primary)
-                .accessibilityHidden(true)
+        VStack(spacing: Space.sm) {
+            Group {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.largeTitle)
+                        .foregroundStyle(Palette.brand)
+                } else {
+                    BrandMark(size: 64)
+                }
+            }
+            .padding(.bottom, Space.xxs)
+            .accessibilityHidden(true)
 
             Text(title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.center)
+                .font(.screenTitle)
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
 
             Text(subtitle)
                 .font(.body)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
+                .foregroundStyle(Palette.inkSecondary)
 
             if let buttonTitle, let onButtonTap {
-                Button(action: onButtonTap) {
-                    Text(buttonTitle)
-                        .fontWeight(.semibold)
-                        .frame(minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent)
-                .padding(.top, DesignSystem.Space.xs)
+                Button(buttonTitle, action: onButtonTap)
+                    .buttonStyle(.primary)
+                    .padding(.top, Space.sm)
             }
         }
-        .padding(DesignSystem.Space.lg)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 360)
+        .padding(Space.lg)
         .frame(maxWidth: .infinity)
     }
 }
@@ -45,9 +50,8 @@ struct EmptyStateView: View {
 extension EmptyStateView {
     static func map(onRecord: @escaping () -> Void) -> EmptyStateView {
         EmptyStateView(
-            systemImage: "mappin.and.ellipse",
-            title: String(localized: "Drop Your First Locus"),
-            subtitle: String(localized: "Record a voice note to pin it to your current location."),
+            title: String(localized: "Leave Your First Note"),
+            subtitle: String(localized: "Say it out loud. It stays pinned to where you are and finds you when you come back."),
             buttonTitle: String(localized: "Record Now"),
             onButtonTap: onRecord
         )
@@ -55,9 +59,8 @@ extension EmptyStateView {
 
     static func list(onRecord: @escaping () -> Void) -> EmptyStateView {
         EmptyStateView(
-            systemImage: "list.bullet.rectangle",
-            title: String(localized: "No Loci Yet"),
-            subtitle: String(localized: "Your voice notes will appear here once you start recording."),
+            title: String(localized: "No Notes Yet"),
+            subtitle: String(localized: "Your voice notes appear here once you have recorded one."),
             buttonTitle: String(localized: "Record a Voice Note"),
             onButtonTap: onRecord
         )

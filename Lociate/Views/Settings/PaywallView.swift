@@ -25,16 +25,18 @@ struct PaywallView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
+                VStack(spacing: Space.lg) {
                     header
                     offers
                     PlanComparisonView()
                     restoreAndLegalSection
                 }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.xl)
+                .padding(.horizontal, Space.md)
+                .padding(.bottom, Space.xl)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
-            .background(Theme.background)
+            .onPaper()
             .navigationTitle(String(localized: "Choose Your Plan"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -65,17 +67,18 @@ struct PaywallView: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(spacing: Space.xs) {
             Text(blockedFeature?.title ?? String(localized: "Premium and Family"))
-                .font(.title2.weight(.bold))
+                .font(.display)
+                .foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
 
             Text(blockedFeature?.message
                 ?? String(localized: "Keep as many notes as you like, on all your devices. Family adds sharing with up to 6 people."))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Palette.inkSecondary)
         }
         .multilineTextAlignment(.center)
-        .padding(.top, Theme.Spacing.md)
+        .padding(.top, Space.md)
     }
 
     // MARK: - Offers
@@ -94,14 +97,12 @@ struct PaywallView: View {
             billingPicker
             planCard(
                 title: String(localized: "Premium"),
-                systemImage: "star.fill",
                 tier: .premium,
                 monthly: plans[RevenueCatConfiguration.OfferingID.premiumMonthly],
                 yearly: plans[RevenueCatConfiguration.OfferingID.premiumYearly]
             )
             planCard(
                 title: String(localized: "Family"),
-                systemImage: "person.3.fill",
                 tier: .family,
                 monthly: plans[RevenueCatConfiguration.OfferingID.familyMonthly],
                 yearly: plans[RevenueCatConfiguration.OfferingID.familyYearly]
@@ -111,18 +112,16 @@ struct PaywallView: View {
     }
 
     private func notice(_ text: String) -> some View {
-        VStack(spacing: Theme.Spacing.md) {
+        VStack(spacing: Space.md) {
             Text(text)
+                .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
             Button(String(localized: "Try Again")) {
                 Task { await loadPlans() }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(.secondary)
         }
-        .frame(maxWidth: .infinity)
-        .padding(Theme.Spacing.lg)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large))
+        .card(padding: Space.lg)
     }
 
     private var billingPicker: some View {
@@ -139,29 +138,36 @@ struct PaywallView: View {
     @ViewBuilder
     private func planCard(
         title: String,
-        systemImage: String,
         tier: SubscriptionTier,
         monthly: SubscriptionService.Plan?,
         yearly: SubscriptionService.Plan?
     ) -> some View {
         // A plan the store does not offer is left out rather than shown without a price.
         if let plan = billing == .yearly ? yearly : monthly {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Label(title, systemImage: systemImage)
-                    .font(Theme.Typography.headline)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Label(title, systemImage: tier.systemImageName)
+                    .font(.headline)
+                    .foregroundStyle(Palette.brand)
 
                 Text(plan.offer.billedText)
-                    .font(.title2.weight(.bold))
+                    .font(.screenTitle)
+                    .foregroundStyle(Palette.ink)
 
                 if let percent = plan.offer.savingsPercent(comparedTo: monthly?.offer) {
-                    Text(String(localized: "\(percent)% less than paying monthly"))
+                    Text(String(localized: "\((Double(percent) / 100).formatted(.percent)) less than paying monthly"))
                         .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(Palette.inkSecondary)
                 }
 
                 ForEach(features(of: tier), id: \.self) { feature in
-                    Label(feature, systemImage: "checkmark")
-                        .font(Theme.Typography.body)
+                    Label {
+                        Text(feature)
+                            .foregroundStyle(Palette.ink)
+                    } icon: {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(Palette.brand)
+                    }
+                    .font(.body)
                 }
 
                 if isIncluded(tier) {
@@ -169,14 +175,12 @@ struct PaywallView: View {
                         ? String(localized: "This is your plan.")
                         : String(localized: "Your plan includes this."))
                         .font(.headline)
-                        .padding(.top, Theme.Spacing.sm)
+                        .padding(.top, Space.xs)
                 } else {
                     buyButton(for: plan)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large))
+            .card()
         }
     }
 
@@ -204,24 +208,22 @@ struct PaywallView: View {
     }
 
     private func buyButton(for plan: SubscriptionService.Plan) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Button {
                 Task { await buy(plan) }
             } label: {
                 Text(plan.offer.freeTrial == nil
                     ? String(localized: "Subscribe")
                     : String(localized: "Start Free Trial"))
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.primary)
             .disabled(subscriptionService.isLoading)
 
             Text(plan.offer.disclosure)
                 .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Palette.inkSecondary)
         }
-        .padding(.top, Theme.Spacing.sm)
+        .padding(.top, Space.xs)
     }
 
     // MARK: - Lifetime
@@ -232,9 +234,10 @@ struct PaywallView: View {
         let family = plans[RevenueCatConfiguration.OfferingID.lifetimeFamily]
 
         if individual != nil || family != nil {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: Space.md) {
                 Text(String(localized: "Pay Once"))
-                    .font(Theme.Typography.headline)
+                    .font(.sectionTitle)
+                    .foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
 
                 if let individual {
@@ -247,17 +250,15 @@ struct PaywallView: View {
                 if subscriptionService.currentTier != .free {
                     Text(String(localized: "This doesn't cancel a subscription you already have. Do that in your App Store settings."))
                         .font(.footnote)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(Palette.inkSecondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large))
+            .card()
         }
     }
 
     private func lifetimeRow(title: String, plan: SubscriptionService.Plan) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Button {
                 Task { await buy(plan) }
             } label: {
@@ -267,45 +268,45 @@ struct PaywallView: View {
                     Text(plan.offer.priceText)
                         .fontWeight(.bold)
                 }
-                .frame(minHeight: 32)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.secondary)
             .disabled(subscriptionService.isLoading)
 
             Text(plan.offer.disclosure)
                 .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 
     // MARK: - Restore & Legal
 
     private var restoreAndLegalSection: some View {
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(spacing: Space.xs) {
             Button {
                 Task { await restorePurchases() }
             } label: {
                 if subscriptionService.isLoading {
                     ProgressView()
-                        .frame(minHeight: 44)
+                        .frame(minHeight: TapTarget.minimum)
                 } else {
                     Text(String(localized: "Restore Purchases"))
-                        .frame(minHeight: 44)
+                        .frame(minHeight: TapTarget.minimum)
                 }
             }
             .disabled(subscriptionService.isLoading)
 
-            HStack(spacing: Theme.Spacing.lg) {
+            // Side by side until the text is too large for that.
+            FlowLayout(spacing: Space.lg) {
                 Link(destination: URL(string: "https://lociate.app/terms")!) {
                     Text(String(localized: "Terms of Service"))
-                        .frame(minHeight: 44)
+                        .frame(minHeight: TapTarget.minimum)
                 }
                 Link(destination: URL(string: "https://lociate.app/privacy")!) {
                     Text(String(localized: "Privacy Policy"))
-                        .frame(minHeight: 44)
+                        .frame(minHeight: TapTarget.minimum)
                 }
             }
-            .font(.footnote)
+            .font(.subheadline)
         }
     }
 

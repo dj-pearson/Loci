@@ -69,7 +69,7 @@ struct CreateHouseholdView: View {
     // MARK: - Create Form
 
     private var createFormView: some View {
-        Form {
+        PaperForm {
             if !authService.isAuthenticated {
                 Section {
                     Text(String(localized: "You need an account to create a family."))
@@ -92,24 +92,15 @@ struct CreateHouseholdView: View {
             } footer: {
                 Text(String(localized: "You can invite up to 5 other family members to share voice notes at your favorite places."))
             }
-
-            Section {
-                Button {
-                    createHousehold()
-                } label: {
-                    HStack {
-                        Spacer()
-                        if viewModel.isLoading {
-                            ProgressView()
-                        } else {
-                            Text(String(localized: "Create Family"))
-                                .fontWeight(.semibold)
-                        }
-                        Spacer()
-                    }
-                }
-                .disabled(!canCreate)
+        }
+        .pinnedActions {
+            Button {
+                createHousehold()
+            } label: {
+                BusyLabel(title: String(localized: "Create Family"), isBusy: viewModel.isLoading)
             }
+            .buttonStyle(.primary)
+            .disabled(!canCreate)
         }
     }
 
@@ -123,77 +114,45 @@ struct CreateHouseholdView: View {
     // MARK: - Invite Code View
 
     private var inviteCodeView: some View {
-        VStack(spacing: Theme.Spacing.lg) {
-            Spacer()
+        ScrollView {
+            VStack(spacing: Space.md) {
+                ScreenHeader(
+                    systemImage: "person.2.fill",
+                    title: String(localized: "Family Created!"),
+                    text: String(localized: "Share this code with your family members so they can join.")
+                )
 
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(Theme.success)
+                InviteCodeText(code: viewModel.inviteCode)
+                    .font(.largeTitle.monospaced().weight(.bold))
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Space.sm)
+                    .card()
 
-            Text(String(localized: "Family Created!"))
-                .font(Theme.Typography.title)
-                .fontWeight(.bold)
-
-            Text(String(localized: "Share this code with your family members so they can join."))
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.Spacing.lg)
-
-            inviteCodeCard
-
-            Text(String(localized: "Code expires in 48 hours"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.warning)
-
-            shareButton
-
-            regenerateButton
-
-            Spacer()
+                Text(String(localized: "Code expires in 48 hours"))
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+            .padding(Space.lg)
         }
-        .padding(Theme.Spacing.md)
-    }
+        .onPaper()
+        .pinnedActions {
+            ShareLink(
+                item: shareText,
+                subject: Text(String(localized: "Join my family on Lociate")),
+                message: Text(shareText)
+            ) {
+                Label(String(localized: "Share Invite Code"), systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.primary)
+            .disabled(viewModel.inviteCode == nil)
 
-    private var inviteCodeCard: some View {
-        Text(displayInviteCode)
-            .font(.system(size: 36, weight: .bold, design: .monospaced))
-            .tracking(8)
-            .padding(.vertical, Theme.Spacing.md)
-            .padding(.horizontal, Theme.Spacing.xl)
-            .background(Theme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
-                    .strokeBorder(Theme.primary.opacity(0.3), lineWidth: 1)
-            )
-    }
-
-    private var shareButton: some View {
-        ShareLink(
-            item: shareText,
-            subject: Text(String(localized: "Join my family on Lociate")),
-            message: Text(shareText)
-        ) {
-            Label(String(localized: "Share Invite Code"), systemImage: "square.and.arrow.up")
-                .font(Theme.Typography.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.Spacing.sm)
+            Button(String(localized: "Regenerate Code")) {
+                regenerateCode()
+            }
+            .buttonStyle(.secondary)
+            .disabled(viewModel.isLoading)
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(viewModel.inviteCode == nil)
-        .padding(.horizontal, Theme.Spacing.lg)
-    }
-
-    private var regenerateButton: some View {
-        Button {
-            regenerateCode()
-        } label: {
-            Label(String(localized: "Regenerate Code"), systemImage: "arrow.clockwise")
-                .font(Theme.Typography.body)
-        }
-        .disabled(viewModel.isLoading)
-        .padding(.top, Theme.Spacing.sm)
     }
 
     // MARK: - Actions
@@ -235,12 +194,22 @@ struct CreateHouseholdView: View {
 
     // MARK: - Computed Properties
 
-    private var displayInviteCode: String {
-        viewModel.inviteCode ?? "------"
-    }
-
     private var shareText: String {
         let code = viewModel.inviteCode ?? ""
         return String(localized: "Join my family on Lociate! Use invite code: \(code)")
+    }
+}
+
+/// An invite code, or dashes while there is none. VoiceOver spells it.
+struct InviteCodeText: View {
+    let code: String?
+
+    var body: some View {
+        Text(code ?? String(repeating: "-", count: AppConstants.inviteCodeLength))
+            .kerning(4)
+            .lineLimit(1)
+            .foregroundStyle(Palette.ink)
+            .speechSpellsOutCharacters()
+            .textSelection(.enabled)
     }
 }

@@ -1,90 +1,106 @@
 import SwiftUI
 
-/// What each plan includes, side by side.
+/// What each plan includes: a table, or a list at the largest text sizes, where three
+/// columns would not fit.
 struct PlanComparisonView: View {
+    private struct Feature: Identifiable {
+        let name: String
+        let plans: [SubscriptionTier]
+
+        var id: String { name }
+    }
+
+    private static let plans: [SubscriptionTier] = [.free, .premium, .family]
+
+    private let features = [
+        Feature(name: String(localized: "Unlimited notes"), plans: [.premium, .family]),
+        Feature(name: String(localized: "Sync and backup"), plans: [.premium, .family]),
+        Feature(name: String(localized: "Search"), plans: [.premium, .family]),
+        Feature(name: String(localized: "Home screen widget"), plans: [.premium, .family]),
+        Feature(name: String(localized: "Categories picked for you"), plans: [.premium, .family]),
+        Feature(name: String(localized: "Create a family"), plans: [.family]),
+    ]
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        VStack(spacing: 0) {
-            Text(String(localized: "Feature Comparison"))
-                .font(Theme.Typography.headline)
-                .fontWeight(.bold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, Theme.Spacing.sm)
+        VStack(alignment: .leading, spacing: Space.sm) {
+            Text(String(localized: "Compare the Plans"))
+                .font(.sectionTitle)
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
 
-            // Header row
-            HStack {
-                Text(String(localized: "Feature"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(String(localized: "Free"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(width: 55)
-                Text(String(localized: "Premium"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(width: 65)
-                Text(String(localized: "Family"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(width: 55)
+            Text(String(localized: "The free plan has \(AppConstants.maxFreeLocis.formatted()) notes on one iPhone."))
+                .font(.subheadline)
+                .foregroundStyle(Palette.inkSecondary)
+
+            if dynamicTypeSize.isAccessibilitySize {
+                list
+            } else {
+                table
             }
-            .padding(.vertical, Theme.Spacing.sm)
-            .padding(.horizontal, Theme.Spacing.sm)
-            .background(Theme.surface)
-
-            comparisonRow(String(localized: "Loci limit"), free: "\(AppConstants.maxFreeLocis)", premium: "\u{221E}", family: "\u{221E}")
-            comparisonRow(String(localized: "AI categorization"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Cloud sync"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Widget"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Search"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Family sharing"), free: false, premium: false, family: true)
         }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
-                .stroke(Color(.separator), lineWidth: 0.5)
-        )
+        .card()
     }
 
-    private func comparisonRow(_ feature: String, free: String, premium: String, family: String) -> some View {
-        HStack {
-            Text(feature)
-                .font(Theme.Typography.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(free)
-                .font(Theme.Typography.caption)
-                .frame(width: 55)
-            Text(premium)
-                .font(Theme.Typography.caption)
-                .frame(width: 65)
-            Text(family)
-                .font(Theme.Typography.caption)
-                .frame(width: 55)
+    private var table: some View {
+        Grid(alignment: .leading, horizontalSpacing: Space.sm, verticalSpacing: Space.sm) {
+            GridRow {
+                Color.clear
+                    .gridCellUnsizedAxes([.horizontal, .vertical])
+                ForEach(Self.plans, id: \.self) { plan in
+                    Text(plan.displayName)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.ink)
+                        .gridColumnAlignment(.center)
+                }
+            }
+            .accessibilityHidden(true)
+
+            ForEach(features) { feature in
+                Divider()
+                    .overlay(Palette.line)
+                GridRow {
+                    Text(feature.name)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(Self.plans, id: \.self) { plan in
+                        Image(systemName: feature.plans.contains(plan) ? "checkmark" : "minus")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(feature.plans.contains(plan) ? Palette.brand : Palette.inkSecondary)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(feature.name)
+                .accessibilityValue(names(of: feature.plans))
+            }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, Theme.Spacing.sm)
     }
 
-    private func comparisonRow(_ feature: String, free: Bool, premium: Bool, family: Bool) -> some View {
-        HStack {
-            Text(feature)
-                .font(Theme.Typography.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            comparisonIcon(free)
-                .frame(width: 55)
-            comparisonIcon(premium)
-                .frame(width: 65)
-            comparisonIcon(family)
-                .frame(width: 55)
+    private var list: some View {
+        ForEach(features) { feature in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(feature.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                Text(names(of: feature.plans))
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+            .accessibilityElement(children: .combine)
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, Theme.Spacing.sm)
     }
 
-    private func comparisonIcon(_ available: Bool) -> some View {
-        Image(systemName: available ? "checkmark.circle.fill" : "minus.circle")
-            .foregroundStyle(available ? Theme.success : Theme.textSecondary.opacity(0.5))
-            .font(.caption)
+    private func names(of plans: [SubscriptionTier]) -> String {
+        plans.map(\.displayName).formatted(.list(type: .and))
     }
+}
+
+#Preview {
+    ScrollView {
+        PlanComparisonView()
+            .padding()
+    }
+    .background(Palette.paper)
 }

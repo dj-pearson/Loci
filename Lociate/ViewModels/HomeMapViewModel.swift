@@ -206,24 +206,6 @@ final class HomeMapViewModel {
         return result
     }
 
-    // MARK: - Category Filtering
-
-    func toggleCategory(_ category: LocusCategory) {
-        if selectedCategories.contains(category) {
-            selectedCategories.remove(category)
-        } else {
-            selectedCategories.insert(category)
-        }
-    }
-
-    func selectAllCategories() {
-        selectedCategories = Set(LocusCategory.allCases)
-    }
-
-    func clearAllCategories() {
-        selectedCategories.removeAll()
-    }
-
     // MARK: - Map Actions
 
     func centerOnUserLocation() {

@@ -46,12 +46,13 @@ struct RecordingProgressOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.3)
+            Palette.paper.opacity(0.85)
                 .ignoresSafeArea()
 
             ProgressView(message)
-                .padding(Theme.Spacing.lg)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                .tint(Palette.brand)
+                .foregroundStyle(Palette.ink)
+                .padding(Space.lg)
         }
     }
 }
@@ -83,11 +84,7 @@ struct RecordingNotice: View {
     let text: String
 
     var body: some View {
-        Label(text, systemImage: "info.circle.fill")
-            .font(.footnote)
-            .foregroundStyle(Theme.textPrimary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+        Notice(systemImage: "info.circle.fill", text: text)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 }

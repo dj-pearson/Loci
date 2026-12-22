@@ -118,7 +118,7 @@ final class SettingsViewModel {
     func clearCacheMessage(modelContext: ModelContext) -> String {
         do {
             let count = try clearCache(modelContext: modelContext)
-            return String(localized: "\(count) audio file(s) deleted.")
+            return String(localized: "deleted_recordings_count", count: count)
         } catch {
             return String(localized: "Your notes could not be read, so nothing was deleted.")
         }

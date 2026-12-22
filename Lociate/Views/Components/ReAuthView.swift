@@ -20,21 +20,17 @@ struct ReAuthView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.largeTitle)
-                        .imageScale(.large)
-                        .foregroundStyle(Theme.primary)
-                        .accessibilityHidden(true)
-
-                    Text(String(localized: "Sign in again to delete your account. This makes sure that it's you."))
-                        .font(Theme.Typography.body)
-                        .multilineTextAlignment(.center)
+                VStack(spacing: Space.md) {
+                    ScreenHeader(
+                        systemImage: "lock.shield.fill",
+                        title: String(localized: "Confirm Your Identity"),
+                        text: String(localized: "Sign in again to delete your account. This makes sure that it's you.")
+                    )
 
                     if let errorMessage {
                         Text(errorMessage)
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.error)
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.signal)
                             .multilineTextAlignment(.center)
                     }
 
@@ -45,9 +41,11 @@ struct ReAuthView: View {
                         passwordForm
                     }
                 }
-                .padding(Theme.Spacing.lg)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+                .padding(Space.lg)
             }
-            .navigationTitle(String(localized: "Confirm Your Identity"))
+            .onPaper()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -67,32 +65,21 @@ struct ReAuthView: View {
         } onCompletion: { result in
             finishAppleSignIn(result)
         }
-        .signInWithAppleButtonStyle(.black)
-        .frame(height: 50)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+        .appleButtonLook()
     }
 
     private var passwordForm: some View {
-        VStack(spacing: Theme.Spacing.md) {
+        VStack(spacing: Space.md) {
             SecureField(String(localized: "Password"), text: $password)
-                .textFieldStyle(.roundedBorder)
                 .textContentType(.password)
                 .submitLabel(.go)
                 .onSubmit(verifyPassword)
+                .field()
 
             Button(action: verifyPassword) {
-                Group {
-                    if authService.isLoading {
-                        ProgressView()
-                    } else {
-                        Text(String(localized: "Continue"))
-                            .font(Theme.Typography.headline)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                BusyLabel(title: String(localized: "Continue"), isBusy: authService.isLoading)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.primary)
+            .buttonStyle(.primary)
             .disabled(password.isEmpty)
         }
     }

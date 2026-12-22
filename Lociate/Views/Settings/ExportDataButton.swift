@@ -59,7 +59,7 @@ struct ExportDataButton: View {
         var lines = [String(localized: "The text of these notes is in the export, but their recordings are not:")]
         lines += names.prefix(limit)
         if names.count > limit {
-            lines.append(String(localized: "And \(names.count - limit) more, marked in loci.json."))
+            lines.append(String(localized: "export_missing_count", count: names.count - limit))
         }
         return lines.joined(separator: "\n")
     }

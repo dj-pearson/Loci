@@ -20,11 +20,9 @@ struct LocusListView: View {
     @State private var sortOrder: LocusSortOrder = .newest
     @State private var locusToDelete: Locus?
     @State private var showDeleteConfirmation = false
-    @State private var archivedLocus: Locus?
-    @State private var showUndoSnackbar = false
+    @State private var undoableChange: UndoableChange?
     @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
-    @State private var appearedItems: Set<UUID> = []
     @State private var searchText = ""
     @State private var debouncedSearchText = ""
     @State private var pendingSearchDebounce: Task<Void, Never>?
@@ -32,8 +30,6 @@ struct LocusListView: View {
     // MARK: - US-181: Bulk Selection
     @State private var isEditingSelection = false
     @State private var selectedLocusIDs: Set<UUID> = []
-    @State private var bulkArchivedLoci: [Locus] = []
-    @State private var showBulkUndoSnackbar = false
     @State private var showBulkDeleteConfirmation = false
     @State private var showBulkShareSheet = false
     @State private var bulkShareText: String = ""
@@ -71,45 +67,43 @@ struct LocusListView: View {
         let contents = contents
 
         return List {
+            if !allLoci.isEmpty {
+                Section {
+                    CategoryFilterBar(
+                        selectedCategories: $viewModel.selectedCategories,
+                        lociCounts: Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +),
+                        showFamilyLoci: hasHousehold ? $viewModel.showFamilyLoci : nil
+                    )
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listSectionSpacing(Space.xs)
+            }
+
             if !canSearch && !allLoci.isEmpty {
                 Section {
                     searchUpgradeRow
                 }
+                .listRowBackground(Palette.card)
             }
 
             if notificationService.authorizationStatus == .denied && showNotificationBanner {
                 Section {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "bell.slash")
-                            .foregroundStyle(Theme.warning)
-                            .font(.body)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(String(localized: "Proximity alerts are off"))
-                                .font(.subheadline.weight(.medium))
-                            Text(String(localized: "Enable notifications to be reminded when you return to a saved location."))
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-
-                        Spacer(minLength: 0)
-
-                        Button {
-                            showNotificationBanner = false
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption2)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.vertical, Theme.Spacing.xs)
+                    Notice(
+                        systemImage: "bell.slash.fill",
+                        title: String(localized: "Proximity alerts are off"),
+                        text: String(localized: "Enable notifications to be reminded when you return to a saved location."),
+                        actionTitle: String(localized: "Open Settings"),
+                        action: AppSettings.open,
+                        onDismiss: { showNotificationBanner = false }
+                    )
+                    .listRowInsets(EdgeInsets())
                 }
             }
 
             ForEach(contents.sections(), id: \.title) { section in
                 Section {
-                    ForEach(Array(section.loci.enumerated()), id: \.element.id) { index, locus in
+                    ForEach(section.loci) { locus in
                         Button {
                             if isEditingSelection {
                                 toggleSelection(for: locus)
@@ -117,7 +111,7 @@ struct LocusListView: View {
                                 navigationRouter.listPath.append(.note(locus.id))
                             }
                         } label: {
-                            HStack(spacing: Theme.Spacing.sm) {
+                            HStack(spacing: Space.xs) {
                                 // US-181: Selection indicator visible only in edit mode.
                                 if isEditingSelection {
                                     Image(systemName: selectedLocusIDs.contains(locus.id)
@@ -125,13 +119,9 @@ struct LocusListView: View {
                                           : "circle")
                                         .font(.title3)
                                         .foregroundStyle(selectedLocusIDs.contains(locus.id)
-                                                         ? Theme.primary
-                                                         : Theme.textSecondary)
-                                        .accessibilityLabel(
-                                            selectedLocusIDs.contains(locus.id)
-                                                ? String(localized: "Selected")
-                                                : String(localized: "Not selected")
-                                        )
+                                                         ? Palette.brand
+                                                         : Palette.inkSecondary)
+                                        .accessibilityHidden(true)
                                 }
                                 LocusRowView(
                                     locus: locus,
@@ -140,14 +130,9 @@ struct LocusListView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .opacity(appearedItems.contains(locus.id) || reduceMotion ? 1 : 0)
-                        .offset(y: appearedItems.contains(locus.id) || reduceMotion ? 0 : 10)
-                        .onAppear {
-                            guard !reduceMotion, !appearedItems.contains(locus.id) else { return }
-                            withAnimation(.easeOut(duration: 0.3).delay(Double(min(index, 8)) * 0.05)) {
-                                appearedItems.insert(locus.id)
-                            }
-                        }
+                        .accessibilityAddTraits(
+                            isEditingSelection && selectedLocusIDs.contains(locus.id) ? .isSelected : []
+                        )
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if locus.isMine {
                                 Button(role: .destructive) {
@@ -156,13 +141,14 @@ struct LocusListView: View {
                                 } label: {
                                     Label(String(localized: "Delete"), systemImage: "trash")
                                 }
+                                .tint(Palette.signal)
 
                                 Button {
                                     archiveLocus(locus)
                                 } label: {
                                     Label(String(localized: "Archive"), systemImage: "archivebox")
                                 }
-                                .tint(.yellow)
+                                .tint(Palette.inkSecondary)
                             }
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -177,7 +163,7 @@ struct LocusListView: View {
                                         systemImage: "person.2"
                                     )
                                 }
-                                .tint(.green)
+                                .tint(Palette.brand)
                             }
                         }
                         .modifier(LocusContextMenu(
@@ -204,16 +190,21 @@ struct LocusListView: View {
                 } header: {
                     if !section.title.isEmpty {
                         Text(section.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .textCase(nil)
                     }
                 }
+                .listRowBackground(Palette.card)
             }
         }
         .listStyle(.insetGrouped)
+        .onPaper()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // US-181: Toggle bulk-edit mode.
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : Motion.quick) {
                         isEditingSelection.toggle()
                         if !isEditingSelection { selectedLocusIDs.removeAll() }
                     }
@@ -261,9 +252,9 @@ struct LocusListView: View {
 
                     Spacer()
 
-                    Text(String(localized: "\(selectedLocusIDs.count) selected"))
+                    Text(String(localized: "selected_count", count: selectedLocusIDs.count))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSecondary)
 
                     Spacer()
 
@@ -273,6 +264,7 @@ struct LocusListView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .accessibilityLabel(String(localized: "Share"))
                     .disabled(selectedLocusIDs.isEmpty)
 
                     Button {
@@ -280,6 +272,7 @@ struct LocusListView: View {
                     } label: {
                         Image(systemName: "archivebox")
                     }
+                    .accessibilityLabel(String(localized: "Archive"))
                     .disabled(selectedOwnLoci().isEmpty)
 
                     Button(role: .destructive) {
@@ -287,6 +280,7 @@ struct LocusListView: View {
                     } label: {
                         Image(systemName: "trash")
                     }
+                    .accessibilityLabel(String(localized: "Delete"))
                     .disabled(selectedOwnLoci().isEmpty)
                 }
             }
@@ -298,21 +292,7 @@ struct LocusListView: View {
         .overlay {
             emptyState(for: contents)
         }
-        .overlay(alignment: .bottom) {
-            if showUndoSnackbar, let locus = archivedLocus {
-                UndoSnackbar(
-                    message: String(localized: "Voice note archived"),
-                    onUndo: {
-                        undoArchive(locus)
-                    },
-                    onDismiss: {
-                        showUndoSnackbar = false
-                        archivedLocus = nil
-                    }
-                )
-                .padding(.bottom, Theme.Spacing.lg)
-            }
-        }
+        .undoSnackbar($undoableChange)
         .alert(
             String(localized: "Delete Voice Note"),
             isPresented: $showDeleteConfirmation,
@@ -335,29 +315,16 @@ struct LocusListView: View {
             String(localized: "Delete Voice Notes"),
             isPresented: $showBulkDeleteConfirmation
         ) {
-            Button(String(localized: "Delete \(selectedOwnLoci().count)"), role: .destructive) {
+            Button(String(localized: "delete_notes_count", count: selectedOwnLoci().count), role: .destructive) {
                 deleteSelected()
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text(String(localized: "This will permanently delete \(selectedOwnLoci().count) voice notes and their audio."))
+            Text(String(localized: "delete_notes_warning", count: selectedOwnLoci().count))
         }
         .sheet(isPresented: $showBulkShareSheet) {
             ShareSheet(items: [bulkShareText])
                 .makesWayForLinks()
-        }
-        .overlay(alignment: .bottom) {
-            if showBulkUndoSnackbar {
-                UndoSnackbar(
-                    message: String(localized: "\(bulkArchivedLoci.count) voice notes archived"),
-                    onUndo: { undoBulkArchive() },
-                    onDismiss: {
-                        withAnimation { showBulkUndoSnackbar = false }
-                        bulkArchivedLoci.removeAll()
-                    }
-                )
-                .padding(.bottom, Theme.Spacing.lg)
-            }
         }
         .modifier(SearchableNotes(isAvailable: canSearch, text: $searchText))
         .onChange(of: searchText) { _, newValue in
@@ -382,11 +349,11 @@ struct LocusListView: View {
         } label: {
             HStack {
                 Label(String(localized: "Search your notes"), systemImage: "magnifyingglass")
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(Palette.inkSecondary)
                 Spacer()
                 Text(String(localized: "Premium"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.primary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.brand)
             }
             .contentShape(Rectangle())
         }
@@ -425,23 +392,18 @@ struct LocusListView: View {
         }
     }
 
-    private func archiveLocus(_ locus: Locus) {
-        guard attempt({ try repository.setArchived(true, for: [locus]) }) else { return }
+    private func archive(_ loci: [Locus], message: String) {
+        guard attempt({ try repository.setArchived(true, for: loci) }) else { return }
         HapticManager.archive()
-        archivedLocus = locus
-        withAnimation {
-            showUndoSnackbar = true
+        undoableChange = UndoableChange(message: message) {
+            if attempt({ try repository.setArchived(false, for: loci) }) {
+                HapticManager.saveSuccess()
+            }
         }
     }
 
-    private func undoArchive(_ locus: Locus) {
-        if attempt({ try repository.setArchived(false, for: [locus]) }) {
-            HapticManager.saveSuccess()
-        }
-        withAnimation {
-            showUndoSnackbar = false
-            archivedLocus = nil
-        }
+    private func archiveLocus(_ locus: Locus) {
+        archive([locus], message: String(localized: "Voice note archived"))
     }
 
     private func toggleSharing(_ locus: Locus) {
@@ -482,28 +444,13 @@ struct LocusListView: View {
         selectedLoci().filter(\.isMine)
     }
 
-    /// Archives every selected locus in a single SwiftData save; stores the
-    /// batch for a single-tap bulk undo.
+    /// Archives every selected note in one save, with one undo for all of them.
     private func archiveSelected() {
         let targets = selectedOwnLoci()
         guard !targets.isEmpty else { return }
-
-        guard attempt({ try repository.setArchived(true, for: targets) }) else { return }
-
-        bulkArchivedLoci = targets
+        archive(targets, message: String(localized: "archived_notes_count", count: targets.count))
         selectedLocusIDs.removeAll()
         isEditingSelection = false
-        HapticManager.archive()
-
-        withAnimation { showBulkUndoSnackbar = true }
-    }
-
-    private func undoBulkArchive() {
-        if attempt({ try repository.setArchived(false, for: bulkArchivedLoci) }) {
-            HapticManager.saveSuccess()
-        }
-        bulkArchivedLoci.removeAll()
-        withAnimation { showBulkUndoSnackbar = false }
     }
 
     /// Permanently deletes every selected locus in a single save. No undo —

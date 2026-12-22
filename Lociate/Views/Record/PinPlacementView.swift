@@ -43,10 +43,12 @@ struct PinPlacementView: View {
                      ? String(localized: "Move the map until the pin is where this note belongs.")
                      : String(localized: "Zoom in to place the pin."))
                     .font(.subheadline)
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(Theme.Spacing.md)
+                    .padding(Space.md)
             }
+            .background(Palette.paper.ignoresSafeArea())
             .navigationTitle(String(localized: "Place the Pin"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -83,9 +85,7 @@ struct PinPlacementView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .overlay {
-                Image(systemName: "mappin")
-                    .font(.largeTitle)
-                    .foregroundStyle(Theme.error)
+                PinView(color: Palette.brand, systemImage: nil, height: 56)
                     // The tip of the pin, not its middle, marks the spot.
                     .alignmentGuide(VerticalAlignment.center) { $0[.bottom] }
                     .allowsHitTesting(false)

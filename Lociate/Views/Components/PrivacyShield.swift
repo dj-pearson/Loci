@@ -89,15 +89,9 @@ private struct PrivacyShieldView: View {
 /// US-175: What the app switcher shows.
 private struct PrivacyCover: View {
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "mappin.and.ellipse")
-                .font(.largeTitle.weight(.semibold))
-                .foregroundStyle(Theme.primary)
-            Text(verbatim: "Lociate")
-                .font(.title3.weight(.semibold))
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
+        BrandMark(size: 88)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.paper)
         .accessibilityHidden(true)
     }
 }

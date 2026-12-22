@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The one way to delete an account. Settings and the account screen both show it.
+/// The one way to delete an account.
 struct DeleteAccountButton: View {
     @Environment(AuthService.self) private var authService
 
-    var onDeleted: () -> Void = {}
+    let onDeleted: () -> Void
 
     @State private var isConfirming = false
     @State private var isDeleting = false

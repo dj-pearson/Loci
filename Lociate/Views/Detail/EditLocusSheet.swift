@@ -40,12 +40,21 @@ struct EditLocusSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    // Category picker
-                    categorySection
+                VStack(alignment: .leading, spacing: Space.lg) {
+                    TitledBlock(title: String(localized: "Transcription")) {
+                        TextEditor(text: $editedTranscription)
+                            .font(.body)
+                            .foregroundStyle(Palette.ink)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 140)
+                            .padding(Space.xs)
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                            .accessibilityLabel(String(localized: "Transcription"))
+                    }
 
-                    // Transcription editor
-                    transcriptionSection
+                    TitledBlock(title: String(localized: "Category")) {
+                        CategoryPicker(selection: $selectedCategory)
+                    }
 
                     // Share with family toggle
                     if let householdName = households.first?.name {
@@ -58,8 +67,10 @@ struct EditLocusSheet: View {
                     // Re-record option
                     reRecordSection
                 }
-                .padding(Theme.Spacing.md)
+                .padding(Space.md)
             }
+            .onPaper()
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "Edit Voice Note"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -94,78 +105,16 @@ struct EditLocusSheet: View {
         .makesWayForLinks(hasUnsavedWork: hasChanges || showReRecordSheet)
     }
 
-    // MARK: - Category Section
-
-    private var categorySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Category"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LocusCategory.allCases) { category in
-                        let isSelected = selectedCategory == category
-
-                        Button {
-                            selectedCategory = category
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: category.systemImageName)
-                                    .font(.caption2.weight(.semibold))
-                                    .imageScale(.small)
-                                Text(category.displayName)
-                                    .font(.caption.weight(.medium))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? category.color : Theme.surface)
-                            )
-                            .foregroundStyle(isSelected ? .white : Theme.textPrimary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Transcription Section
-
-    private var transcriptionSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Transcription"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            TextEditor(text: $editedTranscription)
-                .font(Theme.Typography.body)
-                .frame(minHeight: 120)
-                .padding(8)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-                .scrollContentBackground(.hidden)
-        }
-    }
-
     // MARK: - Re-record Section
 
     private var reRecordSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Button {
                 showReRecordConfirmation = true
             } label: {
-                HStack {
-                    Image(systemName: "mic.badge.plus")
-                    Text(String(localized: "Re-record Audio"))
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.primary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Theme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                Label(String(localized: "Re-record Audio"), systemImage: "mic.fill")
             }
+            .buttonStyle(.secondary)
             .confirmationDialog(
                 String(localized: "Re-record Audio"),
                 isPresented: $showReRecordConfirmation,
@@ -211,8 +160,8 @@ struct EditLocusSheet: View {
             })
 
             Text(String(localized: "Replaces the existing recording and transcription."))
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
+                .font(.footnote)
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 

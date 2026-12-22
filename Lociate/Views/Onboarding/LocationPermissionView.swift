@@ -16,43 +16,23 @@ struct LocationPermissionView: View {
     @State private var hasFinished = false
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.lg) {
-            Spacer()
-
-            Image(systemName: "location.circle.fill")
-                .font(.system(size: 80))
-                .foregroundStyle(Theme.primary)
-                .accessibilityHidden(true)
-
-            Text(title)
-                .font(Theme.Typography.largeTitle)
-                .fontWeight(.bold)
-                .multilineTextAlignment(.center)
-
-            Text(explanation)
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.Spacing.xl)
-
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                bulletPoint(
-                    icon: "bell",
+        OnboardingPage(symbol: "location.fill", title: title, text: explanation) {
+            VStack(alignment: .leading, spacing: Space.md) {
+                OnboardingPoint(
+                    systemImage: "bell",
                     text: String(localized: "iOS watches the places nearest you and wakes Lociate when you reach one.")
                 )
-                bulletPoint(
-                    icon: "map",
+                OnboardingPoint(
+                    systemImage: "map",
                     text: String(localized: "Lociate doesn't keep a record of where you go.")
                 )
-                bulletPoint(
-                    icon: "lock.shield",
+                OnboardingPoint(
+                    systemImage: "lock.shield",
                     text: String(localized: "Notes keep their place. Apple looks up its name, and synced notes go to our server.")
                 )
             }
-            .padding(.horizontal, Theme.Spacing.xl)
-
-            Spacer()
-
+            .padding(.top, Space.xs)
+        } actions: {
             buttons
         }
         .onChange(of: locationService.authorizationStatus) {
@@ -68,44 +48,25 @@ struct LocationPermissionView: View {
         }
     }
 
+    @ViewBuilder
     private var buttons: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            if let actionTitle = locationService.accessActionTitle {
-                primaryButton(actionTitle) {
-                    isWaitingForAlways = locationService.accessStep == .askAlways
-                    locationService.performAccessStep()
-                }
-
-                Button {
-                    if locationService.accessStep == .askWhenInUse {
-                        onSkip()
-                    } else {
-                        finish()
-                    }
-                } label: {
-                    Text(locationService.accessStep == .askWhenInUse
-                         ? String(localized: "Maybe Later")
-                         : String(localized: "Continue"))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-            } else {
-                primaryButton(String(localized: "Continue"), action: finish)
+        if let actionTitle = locationService.accessActionTitle {
+            Button(actionTitle) {
+                isWaitingForAlways = locationService.accessStep == .askAlways
+                locationService.performAccessStep()
             }
-        }
-        .padding(.horizontal, Theme.Spacing.xl)
-        .padding(.bottom, Theme.Spacing.xl)
-    }
+            .buttonStyle(.primary)
 
-    private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Theme.primary, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-                .foregroundStyle(.white)
+            if locationService.accessStep == .askWhenInUse {
+                Button(String(localized: "Maybe Later"), action: onSkip)
+                    .buttonStyle(.secondary)
+            } else {
+                Button(String(localized: "Continue"), action: finish)
+                    .buttonStyle(.secondary)
+            }
+        } else {
+            Button(String(localized: "Continue"), action: finish)
+                .buttonStyle(.primary)
         }
     }
 
@@ -131,19 +92,6 @@ struct LocationPermissionView: View {
         guard !hasFinished else { return }
         hasFinished = true
         onComplete()
-    }
-
-    private func bulletPoint(icon: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            Image(systemName: icon)
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.primary)
-                .frame(width: 24)
-
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Theme.textPrimary)
-        }
     }
 }
 

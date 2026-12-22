@@ -29,18 +29,21 @@ struct ArchivedNotesView: View {
             NavigationLink(value: AppRoute.note(locus.id)) {
                 LocusRowView(locus: locus, userLocation: locationService.currentLocation)
             }
+            .listRowBackground(Palette.card)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 unarchiveButton(for: locus)
-                    .tint(Theme.primary)
+                    .tint(Palette.brand)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 deleteButton(for: locus)
+                    .tint(Palette.signal)
             }
             .contextMenu {
                 unarchiveButton(for: locus)
                 deleteButton(for: locus)
             }
         }
+        .onPaper()
         .overlay {
             if loci.isEmpty {
                 EmptyStateView.archive()

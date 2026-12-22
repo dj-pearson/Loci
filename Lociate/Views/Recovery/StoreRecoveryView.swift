@@ -16,13 +16,14 @@ struct StoreRecoveryView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PaperForm {
                 Section {
                     Text(String(localized: "Your notes could not be opened"))
-                        .font(.title2.weight(.semibold))
+                        .font(.screenTitle)
+                        .accessibilityAddTraits(.isHeader)
                     // swiftlint:disable:next line_length
                     Text(String(localized: "Your notes and recordings are still on this device. Restarting your phone or updating Lociate may fix this."))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSecondary)
                     Button(String(localized: "Try Again"), action: onRetry)
                 }
 
@@ -72,19 +73,19 @@ struct StoreRecoveryView: View {
             if let export {
                 if export.files.isEmpty {
                     Text(String(localized: "No recordings could be read."))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSecondary)
                 } else {
                     ShareLink(items: export.files) {
                         Label(
-                            String(localized: "Save \(export.files.count) recordings"),
+                            String(localized: "save_recordings_count", count: export.files.count),
                             systemImage: "square.and.arrow.up"
                         )
                     }
                 }
                 if export.failedCount > 0 {
-                    Text(String(localized: "\(export.failedCount) recordings could not be read."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(String(localized: "unreadable_recordings_count", count: export.failedCount))
+                        .font(.footnote)
+                        .foregroundStyle(Palette.inkSecondary)
                 }
             } else {
                 Button {

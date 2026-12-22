@@ -57,5 +57,9 @@
 		<key>ImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Overpass-Bold.ttf</string>
+	</array>
 </dict>
 </plist>

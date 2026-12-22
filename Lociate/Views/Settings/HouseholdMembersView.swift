@@ -11,8 +11,7 @@ struct HouseholdMembersView: View {
     @State private var showDeleteConfirmation = false
 
     var body: some View {
-        List {
-            memberCountSection
+        PaperForm {
             membersSection
             inviteCodeSection
             dangerSection
@@ -70,30 +69,10 @@ struct HouseholdMembersView: View {
         }
     }
 
-    // MARK: - Member Count
-
-    private var memberCountSection: some View {
-        Section {
-            HStack {
-                Label(
-                    String(localized: "\(viewModel.memberCount) of \(AppConstants.maxHouseholdMembers) members"),
-                    systemImage: "person.2"
-                )
-                .font(Theme.Typography.headline)
-
-                Spacer()
-
-                if viewModel.isLoading {
-                    ProgressView()
-                }
-            }
-        }
-    }
-
     // MARK: - Members List
 
     private var membersSection: some View {
-        Section(String(localized: "Members")) {
+        Section {
             ForEach(sortedMembers, id: \.id) { member in
                 memberRow(member)
             }
@@ -107,29 +86,29 @@ struct HouseholdMembersView: View {
                 }
             }
             .deleteDisabled(!viewModel.isOwner)
+        } header: {
+            Text(String(localized: "Members"))
+        } footer: {
+            Text(String(localized: "\(viewModel.memberCount.formatted()) of \(AppConstants.maxHouseholdMembers.formatted()) places taken"))
         }
     }
 
     private func memberRow(_ member: HouseholdMember) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: member.role == .owner ? "crown.fill" : "person.fill")
-                .foregroundStyle(member.role == .owner ? Theme.warning : Theme.textSecondary)
-                .frame(width: 24)
-
+        Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.displayName)
-                    .font(Theme.Typography.body)
-
+                    .font(.body)
                 Text(member.role == .owner
                     ? String(localized: "Owner")
                     : String(localized: "Member"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
             }
-
-            Spacer()
+        } icon: {
+            Image(systemName: "person.crop.circle.fill")
+                .foregroundStyle(member.role == .owner ? Palette.brand : Palette.inkSecondary)
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Invite Code Section
@@ -140,9 +119,8 @@ struct HouseholdMembersView: View {
             Section(String(localized: "Invite Code")) {
                 if let code = viewModel.inviteCode {
                     HStack {
-                        Text(code)
-                            .font(.system(size: 20, weight: .bold, design: .monospaced))
-                            .tracking(4)
+                        InviteCodeText(code: code)
+                            .font(.title3.monospaced().weight(.bold))
 
                         Spacer()
 
@@ -151,7 +129,10 @@ struct HouseholdMembersView: View {
                             subject: Text(String(localized: "Join my family on Lociate"))
                         ) {
                             Image(systemName: "square.and.arrow.up")
+                                .frame(width: TapTarget.minimum, height: TapTarget.minimum)
                         }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(String(localized: "Share Invite Code"))
                     }
 
                     Button {

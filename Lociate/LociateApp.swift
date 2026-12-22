@@ -39,6 +39,8 @@ struct LociateApp: App {
         CrashReportingService.configure()
         BuildSecretsValidator.validate()
 
+        AppAppearance.apply()
+
         _store = State(initialValue: Self.openStore())
     }
 
@@ -169,7 +171,6 @@ struct ContentView: View {
     // configured. LociateApp owns the instance and injects it above.
     @Environment(SubscriptionService.self) private var subscriptionService
     @Environment(HouseholdViewModel.self) private var householdViewModel
-    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil }) private var loci: [Locus]
 
     @State private var mapViewModel: HomeMapViewModel?
     @State private var settingsViewModel = SettingsViewModel()
@@ -220,23 +221,15 @@ struct ContentView: View {
         return TabView(selection: $router.selectedTab) {
             // Map Tab
             NavigationStack(path: $router.mapPath) {
-                ZStack(alignment: .top) {
+                Group {
                     if let vm = mapViewModel {
                         HomeMapView(
                             viewModel: vm,
                             navigationRouter: navigationRouter
                         )
                     }
-
-                    if let vm = mapViewModel {
-                        CategoryFilterBar(
-                            selectedCategories: Bindable(vm).selectedCategories,
-                            lociCounts: lociCountsByCategory,
-                            showFamilyLoci: hasHousehold ? Bindable(vm).showFamilyLoci : nil
-                        )
-                        .background(.ultraThinMaterial)
-                    }
                 }
+                .toolbar(.hidden, for: .navigationBar)
                 .appRoutes()
             }
             .tabItem {
@@ -254,7 +247,7 @@ struct ContentView: View {
                         locationService: locationService,
                         navigationRouter: navigationRouter
                     )
-                    .navigationTitle(String(localized: "Loci"))
+                    .navigationTitle(String(localized: "Notes"))
                     .appRoutes()
                 }
             }
@@ -281,7 +274,6 @@ struct ContentView: View {
             .accessibilityLabel(String(localized: "Settings"))
             .accessibilityHint(String(localized: "App preferences and account"))
         }
-        .symbolRenderingMode(.hierarchical)
         .sheet(item: $router.rootSheet) { sheet in
             switch sheet {
             case .paywall(let feature):
@@ -297,18 +289,6 @@ struct ContentView: View {
             navigationRouter.mainScreenDidAppear()
             audioCacheManager.cleanupIfNeeded(modelContext: modelContext)
         }
-    }
-
-    private var hasHousehold: Bool {
-        householdViewModel.hasHousehold
-    }
-
-    private var lociCountsByCategory: [LocusCategory: Int] {
-        var counts: [LocusCategory: Int] = [:]
-        for locus in loci {
-            counts[locus.category, default: 0] += 1
-        }
-        return counts
     }
 }
 

@@ -6,20 +6,20 @@ struct ShareWithFamilyToggle: View {
 
     var body: some View {
         Toggle(isOn: $isShared) {
-            HStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: Space.xs) {
                 Image(systemName: "person.2.fill")
-                    .foregroundStyle(Theme.secondary)
+                    .foregroundStyle(Palette.brand)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(localized: "Share with Family"))
-                        .font(Theme.Typography.body)
+                        .font(.body)
                     Text(householdName)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                        .font(.footnote)
+                        .foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
-        .padding(Theme.Spacing.md)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+        .tint(Palette.brand)
+        .card()
         .accessibilityLabel(String(localized: "Share this voice note with \(householdName)"))
     }
 }

@@ -90,7 +90,7 @@ enum BlockedFeature: String, Sendable {
     var title: String {
         switch self {
         case .lociLimit:
-            String(localized: "Loci Limit Reached")
+            String(localized: "Free Limit Reached")
         case .aiCategorization:
             String(localized: "AI Categorization")
         case .cloudSync:
@@ -107,17 +107,17 @@ enum BlockedFeature: String, Sendable {
     var message: String {
         switch self {
         case .lociLimit:
-            String(localized: "You've reached the free limit of \(AppConstants.maxFreeLocis) loci. Upgrade to Premium for unlimited voice notes.")
+            String(localized: "The free plan has room for \(AppConstants.maxFreeLocis.formatted()) notes. Premium has no limit.")
         case .aiCategorization:
-            String(localized: "AI categorization is a Premium feature. Upgrade to automatically organize your loci.")
+            String(localized: "Premium picks a category for each note from what you said.")
         case .cloudSync:
             String(localized: "Cloud sync requires a Premium subscription. Upgrade to back up and sync across devices.")
         case .widget:
-            String(localized: "The home screen widget is a Premium feature. Upgrade to see nearby loci at a glance.")
+            String(localized: "The home screen widget is a Premium feature. Upgrade to see nearby notes at a glance.")
         case .search:
             String(localized: "Full-text search requires a Premium subscription. Upgrade to search all your voice notes.")
         case .familySharing:
-            String(localized: "Family sharing requires a Family plan. Upgrade to share loci with up to 6 family members.")
+            String(localized: "Family sharing requires a Family plan. Upgrade to share notes with up to 6 family members.")
         }
     }
 }

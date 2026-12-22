@@ -1,31 +1,25 @@
 import MapKit
 import SwiftUI
 
+/// Several notes too close together to show apart.
 struct ClusterAnnotationView: View {
     let count: Int
-    let dominantCategory: LocusCategory
     var onTap: (() -> Void)?
 
-    private let size: CGFloat = 44
-
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(dominantCategory.color.opacity(0.85))
-                .frame(width: size, height: size)
-                .overlay(
-                    Circle()
-                        .strokeBorder(.white, lineWidth: 2)
-                )
-                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-
-            Text("\(count)")
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-        }
-        .onTapGesture {
-            onTap?()
-        }
+        Text(count, format: .number)
+            .font(.headline)
+            // The circles must not cover the map they are on.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(Palette.brand)
+            .padding(.horizontal, Space.xs)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(Palette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.brand, lineWidth: 3))
+            .contentShape(Capsule())
+            .onTapGesture {
+                onTap?()
+            }
     }
 }
 
@@ -39,14 +33,6 @@ struct LocusCluster: Identifiable {
         let avgLat = loci.map(\.latitude).reduce(0, +) / Double(loci.count)
         let avgLon = loci.map(\.longitude).reduce(0, +) / Double(loci.count)
         return CLLocationCoordinate2D(latitude: avgLat, longitude: avgLon)
-    }
-
-    var dominantCategory: LocusCategory {
-        var counts: [LocusCategory: Int] = [:]
-        for locus in loci {
-            counts[locus.category, default: 0] += 1
-        }
-        return counts.max(by: { $0.value < $1.value })?.key ?? .general
     }
 
     var boundingRegion: MKCoordinateRegion {
@@ -124,9 +110,8 @@ enum LocusClusterEngine {
 
 #Preview {
     HStack(spacing: 20) {
-        ClusterAnnotationView(count: 3, dominantCategory: .food)
-        ClusterAnnotationView(count: 12, dominantCategory: .travel)
-        ClusterAnnotationView(count: 99, dominantCategory: .warning)
+        ClusterAnnotationView(count: 3)
+        ClusterAnnotationView(count: 99)
     }
     .padding()
 }

@@ -18,9 +18,8 @@ struct SyncSection: View {
             case .shared, .everything:
                 lastSyncRow
                 if let problem = syncManager.problem {
-                    Label(problem.message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Theme.warning)
+                    Notice(systemImage: "exclamationmark.triangle.fill", text: problem.message)
+                        .listRowInsets(EdgeInsets())
                     if problem == .tierLimit {
                         seePlansButton
                     }
@@ -51,16 +50,10 @@ struct SyncSection: View {
     }
 
     private var lastSyncRow: some View {
-        HStack {
+        LabeledContent {
+            Text(syncManager.lastSyncDate?.formatted(.relative(presentation: .named)) ?? String(localized: "Never"))
+        } label: {
             Label(String(localized: "Last Sync"), systemImage: "arrow.triangle.2.circlepath")
-            Spacer()
-            if let date = syncManager.lastSyncDate {
-                Text(date, format: .relative(presentation: .named))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(String(localized: "Never"))
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 

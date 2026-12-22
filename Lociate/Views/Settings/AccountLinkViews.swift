@@ -13,8 +13,8 @@ struct CheckYourEmailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                AccountMessage(
+            VStack(spacing: Space.lg) {
+                ScreenHeader(
                     systemImage: "envelope",
                     title: String(localized: "Check Your Email"),
                     text: explanation
@@ -22,24 +22,22 @@ struct CheckYourEmailView: View {
 
                 if let status {
                     Text(status)
-                        .font(.callout)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.center)
                 }
-
-                Button {
-                    Task { await sendAgain() }
-                } label: {
-                    if authService.isLoading {
-                        ProgressView()
-                            .frame(minHeight: 44)
-                    } else {
-                        Text(String(localized: "Send It Again"))
-                            .frame(minHeight: 44)
-                    }
-                }
-                .disabled(authService.isLoading)
             }
-            .padding(Theme.Spacing.lg)
+            .padding(Space.lg)
+        }
+        .onPaper()
+        .pinnedActions {
+            Button {
+                Task { await sendAgain() }
+            } label: {
+                BusyLabel(title: String(localized: "Send It Again"), isBusy: authService.isLoading)
+            }
+            .buttonStyle(.secondary)
+            .disabled(authService.isLoading)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -108,9 +106,10 @@ struct AccountLinkView: View {
 
     private func message(systemImage: String, title: String, text: String) -> some View {
         ScrollView {
-            AccountMessage(systemImage: systemImage, title: title, text: text)
-                .padding(Theme.Spacing.lg)
+            ScreenHeader(systemImage: systemImage, title: title, text: text)
+                .padding(Space.lg)
         }
+        .onPaper()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(String(localized: "Done")) { dismiss() }
@@ -137,7 +136,7 @@ private struct NewPasswordView: View {
     }
 
     var body: some View {
-        Form {
+        PaperForm {
             Section {
                 SecureField(String(localized: "New Password"), text: $password)
                     .textContentType(.newPassword)
@@ -146,17 +145,17 @@ private struct NewPasswordView: View {
                     .submitLabel(.done)
                     .onSubmit(submit)
             } footer: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     if !password.isEmpty {
                         PasswordStrengthView(password: password)
                     }
                     if !confirmation.isEmpty && password != confirmation {
                         Text(String(localized: "Passwords do not match"))
-                            .foregroundStyle(Theme.error)
+                            .foregroundStyle(Palette.signal)
                     }
                     if let errorMessage {
                         Text(errorMessage)
-                            .foregroundStyle(Theme.error)
+                            .foregroundStyle(Palette.signal)
                     }
                 }
             }
@@ -197,29 +196,5 @@ private struct NewPasswordView: View {
                 errorMessage = authService.errorMessage ?? error.localizedDescription
             }
         }
-    }
-}
-
-private struct AccountMessage: View {
-    let systemImage: String
-    let title: String
-    let text: String
-
-    var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: systemImage)
-                .font(.largeTitle)
-                .foregroundStyle(Theme.primary)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.title2.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Text(text)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Theme.Spacing.lg)
     }
 }

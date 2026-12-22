@@ -57,40 +57,14 @@ struct LocationAccessNotice: View {
 
     var body: some View {
         if locationService.accessStep != .complete, dismissedStatus != status {
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                Image(systemName: "location.slash.fill")
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(locationService.accessExplanation)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.textPrimary)
-
-                    if let title = locationService.accessActionTitle {
-                        Button(title) {
-                            locationService.performAccessStep()
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .frame(minHeight: 44)
-                    }
-                }
-
-                Spacer(minLength: 0)
-
-                Button {
-                    dismissedStatus = status
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(String(localized: "Dismiss"))
-            }
-            .padding(.leading, Theme.Spacing.md)
-            .padding(.top, Theme.Spacing.sm)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+            Notice(
+                systemImage: "location.slash.fill",
+                text: locationService.accessExplanation,
+                actionTitle: locationService.accessActionTitle,
+                action: locationService.accessActionTitle == nil ? nil : locationService.performAccessStep,
+                onDismiss: { dismissedStatus = status }
+            )
+            .floatingCard()
         }
     }
 }

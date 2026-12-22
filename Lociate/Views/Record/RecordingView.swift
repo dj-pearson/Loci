@@ -12,19 +12,17 @@ struct RecordingView: View {
     var onDismiss: (() -> Void)?
 
     @State private var locationName: String?
-    @State private var detectedCategory: LocusCategory = .general
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(NavigationRouter.self) private var router
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                // Background gradient based on detected category
-                backgroundGradient
-                    .ignoresSafeArea()
-
-                recordingControls
+            RecordingStage(
+                viewModel: viewModel,
+                title: String(localized: "What should you remember here?"),
+                text: String(localized: "Say it out loud. The note stays pinned to this place and finds you when you come back.")
+            ) {
+                locationHeader
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -78,42 +76,6 @@ struct RecordingView: View {
         }
     }
 
-    private var recordingControls: some View {
-        VStack(spacing: Theme.Spacing.lg) {
-            // Location name at top
-            locationHeader
-
-            Spacer()
-
-            // Transcription area
-            transcriptionArea
-
-            Spacer()
-
-            // Record button centered
-            RecordButton(
-                isRecording: viewModel.isRecording,
-                amplitude: viewModel.amplitude
-            ) {
-                Task {
-                    if viewModel.isRecording {
-                        await viewModel.stopRecording()
-                    } else {
-                        await viewModel.startRecording()
-                    }
-                }
-            }
-            .disabled(viewModel.progressMessage != nil)
-
-            // Duration timer below button
-            durationLabel
-
-            Spacer()
-                .frame(height: Theme.Spacing.xl)
-        }
-        .padding(.horizontal, Theme.Spacing.lg)
-    }
-
     // MARK: - Review
 
     /// A finished recording opens the review sheet however the recording ended. Only
@@ -158,126 +120,33 @@ struct RecordingView: View {
         )
         .recordingErrorAlert(viewModel)
         .interactiveDismissDisabled()
-        .presentationDetents([.medium, .large])
-        .onAppear {
-            detectedCategory = viewModel.suggestedCategory(for: result.transcription)
-        }
     }
 
     // MARK: - Location Header
 
     private var locationHeader: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            // US-180: Different icon when we're pinning at a non-current
-            // location so the user sees they're recording about a place
-            // they long-pressed, not about where they are right now.
-            Image(systemName: viewModel.pinnedCoordinate != nil ? "mappin.circle.fill" : "location.fill")
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            if viewModel.pinnedCoordinate != nil {
-                Text(String(localized: "Pinned at"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            if let name = locationName {
-                Text(name)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            } else if viewModel.expectedCoordinate == nil && !viewModel.isLocationAuthorized {
-                Text(String(localized: "Location is off. You can place the pin after recording."))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                Text(String(localized: "Locating..."))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+        Label {
+            Text(locationText)
+        } icon: {
+            // US-180: A long-press on the map pins somewhere else than where the user is.
+            Image(systemName: viewModel.pinnedCoordinate == nil ? "location.fill" : "mappin")
+                .foregroundStyle(Palette.brand)
         }
-        .padding(.top, Theme.Spacing.md)
+        .font(.subheadline)
+        .foregroundStyle(Palette.inkSecondary)
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Transcription Area
-
-    private var transcriptionArea: some View {
-        Group {
-            if viewModel.isRecording && !viewModel.transcription.isEmpty {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        Text(viewModel.transcription)
-                            .font(Theme.Typography.body)
-                            .foregroundStyle(Theme.textPrimary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .id("transcriptionEnd")
-                    }
-                    .frame(maxHeight: 200)
-                    .onChange(of: viewModel.transcription) {
-                        if reduceMotion {
-                            proxy.scrollTo("transcriptionEnd", anchor: .bottom)
-                        } else {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo("transcriptionEnd", anchor: .bottom)
-                            }
-                        }
-                    }
-                }
-                .transition(.opacity)
-            } else if !viewModel.isRecording {
-                Text(String(localized: "Tap to record a voice note"))
-                    .font(Theme.Typography.headline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .transition(.opacity)
-            } else {
-                // Recording but no transcription yet
-                Text(viewModel.isTranscriptionAvailable
-                     ? String(localized: "Listening...")
-                     : String(localized: "Recording. Transcription isn't available for your language on this iPhone, but the audio is kept."))
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.textSecondary)
-                    .transition(.opacity)
-            }
+    private var locationText: String {
+        if let locationName {
+            return viewModel.pinnedCoordinate == nil
+                ? locationName
+                : String(localized: "Pinned at \(locationName)")
         }
-        .animation(.easeInOut(duration: 0.3), value: viewModel.isRecording)
-        .animation(.easeInOut(duration: 0.3), value: viewModel.transcription.isEmpty)
-    }
-
-    // MARK: - Duration Label
-
-    private var durationLabel: some View {
-        Group {
-            if viewModel.isRecording {
-                Text(formattedDuration)
-                    .font(.system(.title3, design: .monospaced))
-                    .foregroundStyle(Theme.textSecondary)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel(String(localized: "Recording duration: \(formattedDuration)"))
-            } else {
-                // Reserve space so layout doesn't jump
-                Text(" ")
-                    .font(.system(.title3, design: .monospaced))
-            }
+        if viewModel.expectedCoordinate == nil && !viewModel.isLocationAuthorized {
+            return String(localized: "Location is off. You can place the pin after recording.")
         }
-        .animation(.easeInOut(duration: 0.3), value: viewModel.isRecording)
-    }
-
-    // MARK: - Background Gradient
-
-    private var backgroundGradient: some View {
-        LinearGradient(
-            colors: [
-                detectedCategory.color.opacity(0.08),
-                Theme.background,
-                Theme.background
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: detectedCategory)
+        return String(localized: "Locating...")
     }
 
     // MARK: - Helpers
@@ -287,13 +156,6 @@ struct RecordingView: View {
     private var locationTaskID: String {
         guard let coordinate = viewModel.expectedCoordinate else { return "none" }
         return ReverseGeocodingService.cacheKey(for: coordinate)
-    }
-
-    private var formattedDuration: String {
-        let totalSeconds = Int(viewModel.recordingDuration)
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 
     private func updateLocationName() async {

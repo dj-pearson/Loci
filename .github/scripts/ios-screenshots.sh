@@ -11,7 +11,7 @@ app="$1"
 out="$2"
 bundle_id=app.lociate.ios
 
-all=(map emptyMap list emptyList noSearchResults detail sharedDetail archive settings paywall
+all=(map emptyMap list emptyList detail sharedDetail archive settings paywall
   record recording review placePin edit account household createHousehold joinHousehold
   alertSettings securityLog signIn signUp checkEmail onboarding onboardingLocation
   onboardingEnd locked recovery)

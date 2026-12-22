@@ -13,7 +13,7 @@ import SwiftUI
 @MainActor
 enum DemoMode {
     enum Screen: String {
-        case map, emptyMap, list, emptyList, noSearchResults, detail, sharedDetail, archive, settings
+        case map, emptyMap, list, emptyList, detail, sharedDetail, archive, settings
         case paywall, record, recording, review, placePin, edit
         case account, household, createHousehold, joinHousehold, alertSettings, securityLog
         case signIn, signUp, checkEmail, onboarding, onboardingLocation, onboardingEnd, locked, recovery
@@ -207,7 +207,7 @@ struct DemoRootView: View {
     @ViewBuilder
     private var content: some View {
         switch screen {
-        case .map, .emptyMap, .list, .emptyList, .noSearchResults, .detail, .sharedDetail, .archive, .settings, .paywall:
+        case .map, .emptyMap, .list, .emptyList, .detail, .sharedDetail, .archive, .settings, .paywall:
             ContentView()
         case .record, .recording, .review:
             if let recorder {
@@ -255,7 +255,7 @@ struct DemoRootView: View {
 
     private func open() async {
         switch screen {
-        case .list, .emptyList, .noSearchResults:
+        case .list, .emptyList:
             router.selectedTab = .list
         case .settings:
             router.selectedTab = .settings
