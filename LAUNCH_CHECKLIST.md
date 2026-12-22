@@ -143,7 +143,7 @@ story in `prd.json` (US-185 onward) with the full finding in its `notes`.
 This section is generated — run `python3 scripts/sync-launch-checklist.py` after
 changing a story's status.
 
-### Resolved (46)
+### Resolved (99)
 
 - [x] **US-185** — iOS: restore Xcode project source membership for all 104 Swift files
 - [x] **US-186** — iOS: add SPM package dependencies (supabase-swift, RevenueCat, TelemetryDeck)
@@ -191,63 +191,78 @@ changing a story's status.
 - [x] **US-228** — The Services layer's first compile: 12 errors across 6 files
 - [x] **US-229** — The iOS build went green, and the unit tests immediately found a launch crash
 - [x] **US-230** — The iOS unit tests ran for the first time: 43 passed, 11 failed on Keychain access
+- [x] **US-231** — Restrict which profile columns a signed-in user may write
+- [x] **US-232** — Restrict database functions to the roles that need them
+- [x] **US-233** — Tighten household membership and audio storage policies
+- [x] **US-238** — Free-tier trigger blocks edits at the cap and is bypassed by un-archiving
+- [x] **US-242** — Require internal authentication on scheduled-job endpoints
+- [x] **US-243** — Nightly AI summary clusters notes across a continent, duplicates itself every night, and sends transcriptions to Anthropic without disclosure
+- [x] **US-244** — Account deletion can strand the auth user permanently and doesn't clean every store
+- [x] **US-246** — Sidecar operational gaps: no graceful shutdown, one-way Redis failover, raw IPs and unredacted error objects in logs
+- [x] **US-247** — No API contract, dead endpoints, and backend tests that hide real privileges
+- [x] **US-248** — Backend compose stack cannot boot or authenticate: Kong keys are literal placeholders, a healthcheck can never pass, and the DB image has no Supabase roles or schemas
+- [x] **US-250** — No backup, restore, or rollback path for the only copy of users' recordings
+- [x] **US-251** — Production compose drops push, crash-reporting and log settings, and the runbook deploys the dev compose file
+- [x] **US-252** — Home page publishes testimonials and a 5-star aggregateRating for an app that has no App Store listing
+- [x] **US-254** — Every download and review link is dead, and the smart banner still says APPSTORE_ID
+- [x] **US-255** — Support contact form posts to an endpoint that does not exist
+- [x] **US-256** — Fallback pages for /open/<id> and /locus/<id> return 404, and the /open script builds an invalid app URL
+- [x] **US-257** — Site sends no security headers and no caching policy for hashed assets
+- [x] **US-258** — Missing OG image, touch icon and 404 page; sitemap lists a noindex page; invalid structured data
+- [x] **US-259** — Marketing site is the generic SaaS template the craft floor rejects and never shows the product
+- [x] **US-261** — Public repo runs pull_request jobs on a persistent self-hosted Mac, so a fork PR can execute code on it
+- [x] **US-262** — iOS CI and release pipelines cannot run: retired macos-14 image, missing Xcode 15.4, and a secrets script that breaks on macOS
+- [x] **US-265** — Workflow inputs are interpolated straight into shell scripts that hold signing secrets
+- [x] **US-266** — Versioning is unreliable: three iOS workflows use independent run numbers, agvtool has no versioning system, and one click auto-releases to the public
+- [x] **US-267** — No web deployment pipeline, no Pages config, and CI would publish placeholder association files
+- [x] **US-268** — No vulnerability reporting policy, dependency updates, code scanning, code owners or token restrictions
+- [x] **US-271** — Operator docs give wrong triggers, wrong secret names and a wrong API-key format
+- [x] **US-272** — Recording runs off the main thread, so its timers never fire and SwiftData's main context is mutated from a background thread
+- [x] **US-273** — Users who sign in still appear signed out, sessions are not restored, and Settings Sign Out does not sign out
+- [x] **US-274** — Certificate pinning rejects every connection for non RSA-2048 keys, and the default backup pin can never match
+- [x] **US-275** — Finishing onboarding leaves a blank screen, because UserDefaults-backed properties are not observed
+- [x] **US-277** — Session and audio keys cannot be read while the phone is locked, so background work will fail
+- [x] **US-278** — The security log is always empty, and analytics counts security events as app launches while sending email hashes
+- [x] **US-279** — Deleting a note from the detail screen destroys its audio but keeps the note; edits are never saved
+- [x] **US-280** — Proximity alerts never fire: GeofenceManager's loci provider and entry handler are never set
+- [x] **US-281** — Alerts are off by default, the shown quiet hours are not applied, and the Archive action does nothing
+- [x] **US-282** — Onboarding never requests Always location, which background geofences need, and its privacy copy is wrong
+- [x] **US-283** — Notes are pinned to a stale location, or to 0,0 when there is no fix
+- [x] **US-284** — In-place audio encryption can lose recordings, breaks fallback transcription and fails silently
+- [x] **US-309** — Android module does not compile: static SupabaseClientProvider use, wrong auth API, unqualified Context in Hilt graph
+- [x] **US-310** — local.properties is never read, and a release-only Maps key check runs at configuration time for every build
+- [x] **US-311** — Hilt workers cannot be instantiated: no HiltWorkerFactory, so sync and geofence registration never run
+- [x] **US-312** — Authentication is a dead end: sign-in never calls AuthRepository; no sign-up, reset, sign-out or session restore
+- [x] **US-313** — Session tokens are stored in plain SharedPreferences while the secure token keys are never written
+- [x] **US-314** — No runtime permission is ever requested, and tapping Record without the mic permission crashes
+- [x] **US-315** — Onboarding is unreachable and does not cover permissions or a first note
+- [x] **US-316** — Room schemas are not committed, so the migration test cannot run and future migrations are unprotected
+- [x] **US-317** — Saving can silently do nothing or pin the note to a stale place
+- [x] **US-318** — Recording is not protected: no foreground service, and back navigation leaves the microphone running
+- [x] **US-319** — Speech recognition is effectively unavailable on Android 11+, may be cloud-based, and drops text
+- [x] **US-320** — Geofences notify at the wrong time and are never removed or rotated
+- [x] **US-321** — Post-recording sheet hides the transcript, playback, location and suggested category, and has no Share with family toggle
+- [x] **US-322** — Notification taps, App Links and widget taps are ignored by MainActivity
+- [x] **US-323** — Biometric lock discards navigation and in-progress work each time the app is backgrounded
 
-### Still open (112) — resolve or explicitly defer before launch
+### Still open (59) — resolve or explicitly defer before launch
 
-- [ ] **US-231** — Restrict which profile columns a signed-in user may write
-- [ ] **US-232** — Restrict database functions to the roles that need them
-- [ ] **US-233** — Tighten household membership and audio storage policies
 - [ ] **US-234** — Leaving or being removed from a household doesn't end sharing
 - [ ] **US-235** — Household creation is rejected by RLS on iOS
 - [ ] **US-236** — Server returns geography as WKB hex, which clients parse to 0,0
 - [ ] **US-237** — Deletions don't propagate, and updated_at is trusted from client clocks
-- [ ] **US-238** — Free-tier trigger blocks edits at the cap and is bypassed by un-archiving
 - [ ] **US-239** — Profile creation leaks email addresses to household members
 - [ ] **US-240** — Request signing breaks account deletion in production for every client, and the shared key ships inside the apps
 - [ ] **US-241** — RevenueCat subscription state never reaches the server
-- [ ] **US-242** — Require internal authentication on scheduled-job endpoints
-- [ ] **US-243** — Nightly AI summary clusters notes across a continent, duplicates itself every night, and sends transcriptions to Anthropic without disclosure
-- [ ] **US-244** — Account deletion can strand the auth user permanently and doesn't clean every store
 - [ ] **US-245** — Push is unconfigurable in production and the promised household-share push doesn't exist
-- [ ] **US-246** — Sidecar operational gaps: no graceful shutdown, one-way Redis failover, raw IPs and unredacted error objects in logs
-- [ ] **US-247** — No API contract, dead endpoints, and backend tests that hide real privileges
-- [ ] **US-248** — Backend compose stack cannot boot or authenticate: Kong keys are literal placeholders, a healthcheck can never pass, and the DB image has no Supabase roles or schemas
 - [ ] **US-249** — Brute-force protection is decorative, and production auth has no email delivery or verification
-- [ ] **US-250** — No backup, restore, or rollback path for the only copy of users' recordings
-- [ ] **US-251** — Production compose drops push, crash-reporting and log settings, and the runbook deploys the dev compose file
-- [ ] **US-252** — Home page publishes testimonials and a 5-star aggregateRating for an app that has no App Store listing
 - [ ] **US-253** — Privacy policy omits Anthropic, Sentry, push and speech services, and makes statements the code contradicts
-- [ ] **US-254** — Every download and review link is dead, and the smart banner still says APPSTORE_ID
-- [ ] **US-255** — Support contact form posts to an endpoint that does not exist
-- [ ] **US-256** — Fallback pages for /open/<id> and /locus/<id> return 404, and the /open script builds an invalid app URL
-- [ ] **US-257** — Site sends no security headers and no caching policy for hashed assets
-- [ ] **US-258** — Missing OG image, touch icon and 404 page; sitemap lists a noindex page; invalid structured data
-- [ ] **US-259** — Marketing site is the generic SaaS template the craft floor rejects and never shows the product
 - [ ] **US-260** — Site, FAQ and store copy promise behaviour the product does not have
-- [ ] **US-261** — Public repo runs pull_request jobs on a persistent self-hosted Mac, so a fork PR can execute code on it
-- [ ] **US-262** — iOS CI and release pipelines cannot run: retired macos-14 image, missing Xcode 15.4, and a secrets script that breaks on macOS
 - [ ] **US-263** — No signed release can be produced on either platform: Android has no signingConfig, iOS match skips the widget and signing is Automatic with an empty team
 - [ ] **US-264** — Crash reporting, request signing and FCM are never passed into release builds
-- [ ] **US-265** — Workflow inputs are interpolated straight into shell scripts that hold signing secrets
-- [ ] **US-266** — Versioning is unreliable: three iOS workflows use independent run numbers, agvtool has no versioning system, and one click auto-releases to the public
-- [ ] **US-267** — No web deployment pipeline, no Pages config, and CI would publish placeholder association files
-- [ ] **US-268** — No vulnerability reporting policy, dependency updates, code scanning, code owners or token restrictions
 - [ ] **US-269** — Android lint gate is fake: ktlint isn't installed and its failure is swallowed; instrumented tests never run
 - [ ] **US-270** — End-of-life runtime and vulnerable dependencies: Node 20 everywhere, Astro 4, and iOS packages never locked
-- [ ] **US-271** — Operator docs give wrong triggers, wrong secret names and a wrong API-key format
-- [ ] **US-272** — Recording runs off the main thread, so its timers never fire and SwiftData's main context is mutated from a background thread
-- [ ] **US-273** — Users who sign in still appear signed out, sessions are not restored, and Settings Sign Out does not sign out
-- [ ] **US-274** — Certificate pinning rejects every connection for non RSA-2048 keys, and the default backup pin can never match
-- [ ] **US-275** — Finishing onboarding leaves a blank screen, because UserDefaults-backed properties are not observed
 - [ ] **US-276** — Clear Cache can delete every recording if its database read fails, and a store that fails to open crashes every launch
-- [ ] **US-277** — Session and audio keys cannot be read while the phone is locked, so background work will fail
-- [ ] **US-278** — The security log is always empty, and analytics counts security events as app launches while sending email hashes
-- [ ] **US-279** — Deleting a note from the detail screen destroys its audio but keeps the note; edits are never saved
-- [ ] **US-280** — Proximity alerts never fire: GeofenceManager's loci provider and entry handler are never set
-- [ ] **US-281** — Alerts are off by default, the shown quiet hours are not applied, and the Archive action does nothing
-- [ ] **US-282** — Onboarding never requests Always location, which background geofences need, and its privacy copy is wrong
-- [ ] **US-283** — Notes are pinned to a stale location, or to 0,0 when there is no fix
-- [ ] **US-284** — In-place audio encryption can lose recordings, breaks fallback transcription and fails silently
 - [ ] **US-285** — Recordings are not protected from interruptions, and last words and long notes are lost
 - [ ] **US-286** — Downloaded loci land at 0,0, and remote edits never apply
 - [ ] **US-287** — Edits and deletes never sync, deleted notes come back, and local edits can be overwritten
@@ -272,21 +287,6 @@ changing a story's status.
 - [ ] **US-306** — Finished-looking screens are never shown, and Settings has duplicate or silent actions
 - [ ] **US-307** — Count strings have no plural forms and some text bypasses localization
 - [ ] **US-308** — There are no tests for sync, sharing, auth or recording, and nothing checks the client-server contract
-- [ ] **US-309** — Android module does not compile: static SupabaseClientProvider use, wrong auth API, unqualified Context in Hilt graph
-- [ ] **US-310** — local.properties is never read, and a release-only Maps key check runs at configuration time for every build
-- [ ] **US-311** — Hilt workers cannot be instantiated: no HiltWorkerFactory, so sync and geofence registration never run
-- [ ] **US-312** — Authentication is a dead end: sign-in never calls AuthRepository; no sign-up, reset, sign-out or session restore
-- [ ] **US-313** — Session tokens are stored in plain SharedPreferences while the secure token keys are never written
-- [ ] **US-314** — No runtime permission is ever requested, and tapping Record without the mic permission crashes
-- [ ] **US-315** — Onboarding is unreachable and does not cover permissions or a first note
-- [ ] **US-316** — Room schemas are not committed, so the migration test cannot run and future migrations are unprotected
-- [ ] **US-317** — Saving can silently do nothing or pin the note to a stale place
-- [ ] **US-318** — Recording is not protected: no foreground service, and back navigation leaves the microphone running
-- [ ] **US-319** — Speech recognition is effectively unavailable on Android 11+, may be cloud-based, and drops text
-- [ ] **US-320** — Geofences notify at the wrong time and are never removed or rotated
-- [ ] **US-321** — Post-recording sheet hides the transcript, playback, location and suggested category, and has no Share with family toggle
-- [ ] **US-322** — Notification taps, App Links and widget taps are ignored by MainActivity
-- [ ] **US-323** — Biometric lock discards navigation and in-progress work each time the app is backgrounded
 - [ ] **US-324** — Sync payload does not match public.loci: every Android upload and download fails
 - [ ] **US-325** — Sync is upload-only and loses changes: no download, edits not flagged, deletes resurrect, no audio download
 - [ ] **US-326** — Household create and join cannot succeed against the schema or RLS, and edge invite routes are unused

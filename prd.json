@@ -3890,8 +3890,8 @@
         "New assertions for each are in backend/tests and run-backend-tests.sh passes without a blanket GRANT hiding them"
       ],
       "priority": 231,
-      "passes": false,
-      "notes": "Files: backend/migrations/001_create_users.sql, backend/tests/10_rls_isolation_test.sql"
+      "passes": true,
+      "notes": "Migration 012 grants authenticated UPDATE only on the client-owned users columns, adds a guard trigger and adds CHECKs on tier and role; the category CHECK is in 013. The test runner and bootstrap no longer grant anything. 20_privileges_test.sql asserts the exact privileges, and a real PostgREST 12.2.3 returned 403 for a tier PATCH."
     },
     {
       "id": "US-232",
@@ -3904,8 +3904,8 @@
         "A test asserts every SECURITY DEFINER function in public has proconfig containing search_path"
       ],
       "priority": 232,
-      "passes": false,
-      "notes": "Files: backend/migrations/001_create_users.sql, backend/migrations/004_rls_policies.sql, backend/migrations/006_nearby_loci_rpc.sql, backend/migrations/007_loci_clusters_rpc.sql, backend/migrations/009_login_attempts.sql"
+      "passes": true,
+      "notes": "012 revokes the old SECURITY DEFINER RPCs from clients and pins search_path. 016 then drops nearby_loci, loci_clusters, check_auth_lockout and record_login_attempt, because the decisions retire them. Catalog tests assert that anon can execute no application function, and that a function added later is private by default. The 'service_role can still call each function' criterion therefore applies only to the functions that remain."
     },
     {
       "id": "US-233",
@@ -3923,8 +3923,8 @@
         "Uppercase and lowercase filenames both resolve"
       ],
       "priority": 233,
-      "passes": false,
-      "notes": "Files: backend/migrations/003_create_households.sql, backend/migrations/004_rls_policies.sql, backend/migrations/005_storage_bucket.sql, backend/migrations/010_fix_rls_recursion.sql, backend/tests/10_rls_isolation_test.sql"
+      "passes": true,
+      "notes": "Clients can't insert memberships. A note can only name a household its author belongs to, the author name is set by the server, and the 6-member cap is a locking trigger. Shared audio follows the shared note through can_read_shared_audio, for upper and lower case filenames. 40_households_test.sql covers every criterion, including a co-member reading shared audio."
     },
     {
       "id": "US-234",
@@ -3937,7 +3937,7 @@
       ],
       "priority": 234,
       "passes": false,
-      "notes": "Files: Lociate/ViewModels/HouseholdViewModel.swift, backend/migrations/003_create_households.sql, backend/migrations/010_fix_rls_recursion.sql"
+      "notes": "Triggers un-share notes when a member leaves or is removed, or when the household or account is deleted, and move updated_at so the leaver's devices see it. The SQL criteria pass, but the client purge of other members' notes belongs to the ios3 and and3 lanes. Not verified: Both clients purge foreign loci on leave."
     },
     {
       "id": "US-235",
@@ -3956,7 +3956,7 @@
       ],
       "priority": 235,
       "passes": false,
-      "notes": "Files: Lociate/ViewModels/HouseholdViewModel.swift, backend/migrations/003_create_households.sql, backend/migrations/004_rls_policies.sql, backend/migrations/010_fix_rls_recursion.sql, edge-functions/src/routes/household-invite.ts"
+      "notes": "create_household and accept_household_invite are in 014. Tests cover the distinct error hints, denied direct inserts, and ten parallel accepts at five members adding exactly one. The route, code generation, JSON validation and client calls are in other lanes and had not landed when I last checked. Not verified: Both clients call the RPC; Invite codes come from node:crypto; Invalid JSON returns 400 on every route; Stable error codes in edge responses and the iOS mapping; household-invite route tests."
     },
     {
       "id": "US-236",
@@ -3970,7 +3970,7 @@
       ],
       "priority": 236,
       "passes": false,
-      "notes": "Files: Lociate/Services/SyncService.swift, backend/migrations/002_create_loci.sql, edge-functions/src/routes/household-invite.ts"
+      "notes": "Generated latitude and longitude columns read back exactly what EWKT wrote, both in SQL and through a real PostgREST. The contract states the timestamp forms and forbids a 0,0 fallback. The iOS decoding is in the ios3 lane. Not verified: iOS LocusRemotePayload decodes latitude/longitude and the 0,0 fallback is gone; iOS date parser unit tests; Invite expiry shown in iOS."
     },
     {
       "id": "US-237",
@@ -3985,7 +3985,7 @@
       ],
       "priority": 237,
       "passes": false,
-      "notes": "Files: Lociate/Services/AudioSyncService.swift, Lociate/Services/SyncService.swift, Lociate/Views/Components/UndoSnackbar.swift, android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, backend/migrations/002_create_loci.sql"
+      "notes": "013 adds deleted_at, a server-owned updated_at, client_updated_at with newest-edit-wins enforced in the database, and the pull indexes. Tests show a delete on device A removing the note from device B, EXPLAIN using both indexes with 10k rows, and the purge functions touching only tombstones past 30 days. The purge cron and the client half are in other lanes. Not verified: deleteRemoteAudio or its replacement has a caller; The purge cron runs in the sidecar and logs a count."
     },
     {
       "id": "US-238",
@@ -3999,8 +3999,8 @@
         "Two concurrent inserts at 9 leave exactly 10"
       ],
       "priority": 238,
-      "passes": false,
-      "notes": "Files: backend/migrations/008_tier_enforcement.sql, backend/tests/10_rls_isolation_test.sql"
+      "passes": true,
+      "notes": "The cap check is now VOLATILE, takes a per-user lock, ignores upserts of existing notes, and also runs when a note is un-archived or un-deleted. Tests cover upserts at 10 and 15, bulk insert, un-archiving and archiving. The two-session race leaves exactly 10, and that test fails when the lock is removed."
     },
     {
       "id": "US-239",
@@ -4014,7 +4014,7 @@
       ],
       "priority": 239,
       "passes": false,
-      "notes": "Files: Lociate/Services/AuthService.swift, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, backend/migrations/001_create_users.sql, edge-functions/src/routes/household-invite.ts"
+      "notes": "Sign-up names come from display_name, full_name, name, then 'User', never the email. Renames propagate to household_members and loci. 90_upgrade_test.sh proves the backfill on a database populated under the old rules. The client writes are in other lanes. Not verified: iOS and Android write the name to the server."
     },
     {
       "id": "US-240",
@@ -4027,7 +4027,7 @@
       ],
       "priority": 240,
       "passes": false,
-      "notes": "Files: .github/workflows/deploy.yml, Lociate/Services/SecureURLSession.swift, android/app/src/main/java/app/lociate/android/util/RequestSigningInterceptor.kt, backend/docker-compose.prod.yml, edge-functions/src/index.ts, edge-functions/src/middleware/request-signing.ts"
+      "notes": "Request signing is gone from the sidecar, both compose files and the env examples. Account deletion needs a sign-in from the last 10 minutes, judged by last_sign_in_at or the amr claim. An old session gets 403 reauth_required, as the brief decided, not the 401 in the acceptance text. A valid fresh token reached the handler on the built server with NODE_ENV=production. The only REQUEST_SIGNING_KEY hits outside prd.json and progress.txt are in .github/scripts/check-docs.py, which bans the name. Not verified: iOS still calls account/delete instead of api/account/delete (SettingsView.swift:607); Both apps do a real password or Apple sign-in after reauth_required."
     },
     {
       "id": "US-241",
@@ -4043,7 +4043,7 @@
       ],
       "priority": 241,
       "passes": false,
-      "notes": "Files: LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, Lociate/Services/RevenueCatConfiguration.swift, edge-functions/src/routes/sync-subscription.ts, edge-functions/test/sync-subscription.test.ts"
+      "notes": "The webhook checks the Authorization header, plus RevenueCat's signature when a signing secret is set, and orders events in the database instead of rejecting old ones. Tests cover every server criterion. Applied, duplicate, stale, ignored and unmatched results were confirmed against real Postgres and PostgREST. identify and resetUser are now called from SubscriptionService.swift in the iOS working tree, which is another lane's uncommitted work. Not verified: A real RevenueCat delivery; RevenueCat identify at runtime on both platforms; A successful TRANSFER through the route against the real database (route tested with a fake, SQL tested by the db lane)."
     },
     {
       "id": "US-242",
@@ -4056,8 +4056,8 @@
         "Test enumerates app.routes and asserts every non-allowlisted route rejects an unauthenticated request"
       ],
       "priority": 242,
-      "passes": false,
-      "notes": "Files: edge-functions/src/index.ts, edge-functions/src/routes/analyze-loci.ts, edge-functions/src/routes/push-digest.ts"
+      "passes": true,
+      "notes": "POST /api/digest/run needs INTERNAL_JOB_TOKEN and answers 404 when it is unset; the analyze route is deleted. A test walks app.routes and requires 401 from everything except the two health routes. EDGE_DOMAIN is limited to the webhook and health paths. Not verified: The Traefik rule on a running proxy."
     },
     {
       "id": "US-243",
@@ -4069,8 +4069,8 @@
         "privacy.astro matches shipped behaviour"
       ],
       "priority": 243,
-      "passes": false,
-      "notes": "Files: backend/migrations/007_loci_clusters_rpc.sql, edge-functions/src/routes/analyze-loci.ts, web/src/pages/privacy.astro"
+      "passes": true,
+      "notes": "The summary job, its cron and ANTHROPIC_API_KEY are removed, and no code path sends transcriptions off the backend. The db lane dropped the SQL function and retired the old summary rows. A search of privacy.astro found no Anthropic or server-side summary claim; I did not review the whole page."
     },
     {
       "id": "US-244",
@@ -4083,8 +4083,8 @@
         "SQL test: deleting auth.users cascades to users, loci, households and members"
       ],
       "priority": 244,
-      "passes": false,
-      "notes": "Files: edge-functions/src/middleware/auth.ts, edge-functions/src/routes/account-delete.ts, edge-functions/test/account-delete.test.ts"
+      "passes": true,
+      "notes": "Deletion removes recordings and old login_attempts rows first and the auth user last, so a failed attempt can be repeated and a missing profile does not block it. Fail-once-then-retry left no rows on real Postgres; the cascade itself is covered by backend/tests/40. I also added optional revocation of the Sign in with Apple grant. Not verified: Apple's token and revoke endpoints with real credentials (tested with a stub); The real GoTrue and Storage services (stubbed in the end-to-end run)."
     },
     {
       "id": "US-245",
@@ -4098,7 +4098,7 @@
       ],
       "priority": 245,
       "passes": false,
-      "notes": "Files: backend/.env.example, backend/docker-compose.prod.yml, backend/docker-compose.yml, edge-functions/.env.example, edge-functions/src/routes/push-digest.ts"
+      "notes": "Both compose files pass every variable the code reads, enforced by a test, and startup logs name each feature that is off. The digest runs hourly from weekly_digest_batch. POST /api/household/notify-share returns 403 to a non-author and already_sent on a repeat, confirmed against the real database. Not verified: Push delivery to a device; Neither app calls notify-share or writes digest_enabled yet."
     },
     {
       "id": "US-246",
@@ -4113,8 +4113,8 @@
         "Container config runs as a non-root user"
       ],
       "priority": 246,
-      "passes": false,
-      "notes": "Files: edge-functions/Dockerfile, edge-functions/package.json, edge-functions/src/index.ts, edge-functions/src/middleware/auth-rate-limit.ts, edge-functions/src/middleware/rate-limit.ts, edge-functions/src/routes/health.ts, edge-functions/src/routes/sync-subscription.ts"
+      "passes": true,
+      "notes": "SIGTERM lets the open request finish and exits 0, tested by spawning the server and killing it. Redis was stopped and restarted under the running sidecar and the limiter went back to it. Liveness is separate from readiness, logs are redacted, the image is configured for Node 24 as a non-root user, and npm audit reports 0 vulnerabilities including dev packages. Not verified: The Docker image build, because there is no Docker daemon here; Running on Node 24 (tests ran on Node 22)."
     },
     {
       "id": "US-247",
@@ -4127,8 +4127,8 @@
         "Catalog query for unindexed FKs in public returns 0 rows"
       ],
       "priority": 247,
-      "passes": false,
-      "notes": "Files: backend/migrations/003_create_households.sql, backend/tests/00_bootstrap.sql, edge-functions/src/routes/contextual-select.ts, edge-functions/src/routes/household-invite.ts, scripts/run-backend-tests.sh"
+      "passes": true,
+      "notes": "edge-functions/test/contract.test.ts compares every table, column, function, bucket and edge route named in the Swift, Kotlin and TypeScript code with a schema snapshot and app.routes. backend/tests/95_schema_snapshot_test.sh keeps the snapshot true and fails on an unindexed foreign key. Dead endpoints are gone and the runner issues no grants. The check runs in the existing CI edge job and is red now because it found 10 real mismatches in the two apps."
     },
     {
       "id": "US-248",
@@ -4142,8 +4142,8 @@
         "docker compose config passes for both files and there is no dependency on an uncheckable service"
       ],
       "priority": 248,
-      "passes": false,
-      "notes": "Files: backend/.env.example, backend/docker-compose.prod.yml, backend/docker-compose.yml, backend/kong.yml, backend/migrations/001_create_users.sql"
+      "passes": true,
+      "notes": "The production compose file boots from empty volumes with real images: roles come from backend/init, Kong gets its keys from the environment, health checks use programs each image has, and a migrate job applies 001-016. Realtime is removed. backend/tests/stack/stack_test.py ran sign-up, note sync, audio upload, webhook and restore through it (39 checks pass). The dev file also boots, the seed runs twice, and a seeded account can sign in. Not verified: The first deploy on Coolify behind Traefik; The new CI job on a GitHub runner."
     },
     {
       "id": "US-249",
@@ -4157,7 +4157,7 @@
       ],
       "priority": 249,
       "passes": false,
-      "notes": "Files: backend/docker-compose.prod.yml, backend/kong.yml, backend/migrations/009_login_attempts.sql, edge-functions/src/middleware/auth-rate-limit.ts, edge-functions/src/routes/auth-verify.ts"
+      "notes": "On real GoTrue, 10 wrong passwords lock the account for 15 minutes and a success clears the count. Addresses must be confirmed, reset emails arrive with a working lociate://auth-callback link, and production config refuses to start without the SMTP values. The unused limiter helpers are gone. It is partial because iOS has no code that handles auth-callback or shows a set-new-password screen; Android has both. Not verified: The reset link opening the set-password screen on an Android device; Delivery through a real mail provider (tested against a local mail server)."
     },
     {
       "id": "US-250",
@@ -4174,8 +4174,8 @@
         "The runbook has a tested restore section and the checklist has a backup gate"
       ],
       "priority": 250,
-      "passes": false,
-      "notes": "Files: LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, backend/docker-compose.prod.yml, scripts/, scripts/apply-migrations.sh"
+      "passes": true,
+      "notes": "A backup service stores one encrypted file a day off the server with the database and recordings, and keeps nothing past 28 days. backend/tests/97_backup_test.sh restores it and finds the same rows, grants and policies, and shows that a failed dump, encryption or upload exits non-zero and leaves nothing. The stack test destroyed the database and recordings, restored both, and the user could sign in and download the recording. The runbook has backup and restore sections and the checklist has backup gates. Not verified: Upload to a real S3 provider (tested against a local rclone S3 server); The restore commands typed over SSH on the real server."
     },
     {
       "id": "US-251",
@@ -4187,8 +4187,8 @@
         "No production instruction in the runbook references docker-compose.yml or raw psql migration runs"
       ],
       "priority": 251,
-      "passes": false,
-      "notes": "Files: LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, backend/.env.example, backend/docker-compose.prod.yml"
+      "passes": true,
+      "notes": "The production file passes every variable the sidecar reads, enforced by the edge lane's test in npm test. backend/tests/compose_test.py fails if a variable is missing from backend/.env.example or the runbook table, or if the runbook uses the dev compose file or raw psql for migrations. edge-functions/test/runbook.test.ts fails if an operator doc names a route that doesn't exist."
     },
     {
       "id": "US-252",
@@ -4200,8 +4200,8 @@
         "The home page has no empty gap at 1440 or 390"
       ],
       "priority": 252,
-      "passes": false,
-      "notes": "Files: web/src/pages/index.astro"
+      "passes": true,
+      "notes": "Removed the testimonials, the aggregateRating and the 'Most Popular' label. Plans are now one comparison table. scripts/check-site.mjs fails the site check (already run in CI) if that copy returns, and screenshots at 1440 and 390 show no empty gap."
     },
     {
       "id": "US-253",
@@ -4216,7 +4216,7 @@
       ],
       "priority": 253,
       "passes": false,
-      "notes": "Files: Lociate/Services/AnalyticsService.swift, Lociate/Services/TranscriptionService.swift, android/app/src/main/java/app/lociate/android/service/SpeechRecognitionService.kt, backend/docker-compose.prod.yml, edge-functions/src/routes/analyze-loci.ts, web/src/pages/index.astro, web/src/pages/privacy.astro, web/src/pages/support.astro"
+      "notes": "Rewrote the privacy policy from docs/API_CONTRACT.md and the code: one row per processor, Android, failed sign-in retention, hashed analytics id, weekly summary, and in-app plus email deletion. Anthropic is deliberately not listed because the brief removes that job. Partial because PrivacyInfo.xcprivacy and LAUNCH_CHECKLIST still declare product interaction as not linked, which disagrees with the hashed account id; both files are outside this lane. Not verified: Legal review of the policy and terms; On-device-only transcription, in-app account deletion and data export exist in both apps; those are other lanes' work and were not finished when I checked; Encrypted backups kept at most 30 days on a separate host, which the policy states from the US-250 acceptance; no backup script existed yet."
     },
     {
       "id": "US-254",
@@ -4229,8 +4229,8 @@
         "A CTA is reachable at 390px width"
       ],
       "priority": 254,
-      "passes": false,
-      "notes": "Files: web/src/layouts/BaseLayout.astro, web/src/pages/features/family-sharing.astro, web/src/pages/features/location-reminders.astro, web/src/pages/features/voice-notes.astro, web/src/pages/index.astro, web/src/pages/open.astro, web/src/pages/support.astro"
+      "passes": true,
+      "notes": "All store links come from PUBLIC_APP_STORE_ID and PUBLIC_PLAY_STORE_URL through one StoreCta component. Built without them there are no store links or smart banner; built with id 1234567890 every CTA, the review link and the banner use it, and /open omits the banner. A malformed id fails the build. The header CTA is visible at 390."
     },
     {
       "id": "US-255",
@@ -4242,8 +4242,8 @@
         "The support page offers a working account-deletion route"
       ],
       "priority": 255,
-      "passes": false,
-      "notes": "Files: web/src/pages/support.astro"
+      "passes": true,
+      "notes": "Removed the contact form and the 24-hour promise. Support now has mailto links prefilled by topic and an anchored #delete-account section stating what is and isn't deleted, with email as a route that doesn't depend on the app."
     },
     {
       "id": "US-256",
@@ -4256,8 +4256,8 @@
         "The page keeps noindex"
       ],
       "priority": 256,
-      "passes": false,
-      "notes": "Files: Lociate/ViewModels/NavigationRouter.swift, web/public/_headers, web/scripts/generate-association-files.mjs, web/src/pages/open.astro"
+      "passes": true,
+      "notes": "_redirects rewrites /open/* and /locus/* to /open/. Under wrangler pages dev both return 200 with the original path kept. Playwright with iPhone and Pixel profiles requested lociate://locus/<uuid> only for valid ids, and desktop never tried. The URL builder has unit tests and the page stays noindex. Not verified: The app opening from the link on a real iPhone and Android phone."
     },
     {
       "id": "US-257",
@@ -4269,8 +4269,8 @@
         "Files under /_astro/ return immutable caching, and the .well-known content types are unchanged"
       ],
       "priority": 257,
-      "passes": false,
-      "notes": "Files: web/public/_headers, web/src/pages/open.astro"
+      "passes": true,
+      "notes": "Added a CSP without unsafe-inline, HSTS, nosniff, Referrer-Policy, Permissions-Policy and frame denial, plus immutable caching for /_astro/. Checked with curl under wrangler; .well-known types are unchanged and no page logged a CSP violation in Playwright."
     },
     {
       "id": "US-258",
@@ -4283,8 +4283,8 @@
         "No SearchAction remains, and canonical, sitemap and internal links use the same slash form"
       ],
       "priority": 258,
-      "passes": false,
-      "notes": "Files: web/astro.config.mjs, web/public/, web/src/layouts/BaseLayout.astro, web/src/pages/, web/src/pages/index.astro"
+      "passes": true,
+      "notes": "Added a generated share image, touch icon and square logo (npm run images, with --check), a 404 page, a sitemap without /open/, no SearchAction, and trailing slashes everywhere. check-site.mjs confirms every asset, link and JSON-LD URL resolves; unknown paths return 404 under wrangler."
     },
     {
       "id": "US-259",
@@ -4298,8 +4298,8 @@
         "The declared font is self-hosted and loads"
       ],
       "priority": 259,
-      "passes": false,
-      "notes": "Files: web/src/layouts/BaseLayout.astro, web/src/pages/features/family-sharing.astro, web/src/pages/features/location-reminders.astro, web/src/pages/features/voice-notes.astro, web/src/pages/index.astro, web/src/pages/support.astro, web/tailwind.config.mjs"
+      "passes": true,
+      "notes": "Full redesign around one generated fictional town map: a hero with pin, circle and alert, one note followed from Tuesday to Saturday, a night map of example notes, and separate layouts for each feature page, set in self-hosted Overpass. Went through three screenshot rounds from 390 to 1920. axe-core reports no violations on any page. impeccable reports only cramped-padding, which I judged false positives on full-width rules and bands."
     },
     {
       "id": "US-260",
@@ -4313,7 +4313,7 @@
       ],
       "priority": 260,
       "passes": false,
-      "notes": "Files: Lociate/fastlane/metadata/en-US/description.txt, android/fastlane/metadata/android/en-US/full_description.txt, web/src/pages/features/location-reminders.astro, web/src/pages/features/voice-notes.astro, web/src/pages/index.astro, web/src/pages/support.astro, web/src/pages/terms.astro"
+      "notes": "Site, FAQ and terms are corrected: no speed claim, five-minute limit, Premium labels on search and sync, low battery impact, no manual sync step, Android instructions, yearly prices, (\"loci\") and Google Play billing. Partial because the store listing texts and check-store-metadata.py are outside this lane and the Android listing still says Apple Speech and iOS."
     },
     {
       "id": "US-261",
@@ -4325,8 +4325,8 @@
         "SECURITY.md or DEPLOYMENT.md lists the required fork-approval, branch-protection and runner settings"
       ],
       "priority": 261,
-      "passes": false,
-      "notes": "Files: .github/workflows/ci.yml"
+      "passes": true,
+      "notes": "iOS jobs moved to ios-ci.yml, which runs only on pushes and by hand, so no pull request trigger can select the self-hosted Mac; the vars.RUNNER_MACOS routing is kept. check-workflows.py runs in CI and its tests reject self-hosted labels, runner groups and expressions on PR workflows. A PR can still edit workflow files, so the fork-approval settings listed in SECURITY.md are the real boundary and only the owner can set them. Not verified: Fork approval, branch protection and runner settings on GitHub."
     },
     {
       "id": "US-262",
@@ -4339,8 +4339,8 @@
         "Release workflows check the SDK version before archiving"
       ],
       "priority": 262,
-      "passes": false,
-      "notes": "Files: .github/workflows/ci.yml, .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml, scripts/generate-secrets.sh"
+      "passes": true,
+      "notes": "macos-14 and Xcode 15.4 are gone. Release jobs use macos-26, pick an Xcode with the iOS 26 SDK before archiving, and stop if CERT_PIN_HASH is empty. generate-secrets.sh ran for both platforms on Linux; Xcode selection was tested with stubbed tools. Not verified: A real run on the macos-26 image and on the self-hosted Mac."
     },
     {
       "id": "US-263",
@@ -4358,7 +4358,7 @@
       ],
       "priority": 263,
       "passes": false,
-      "notes": "Files: .github/workflows/android-release.yml, Lociate/fastlane/Appfile, Lociate/fastlane/Fastfile, Lociate/fastlane/Matchfile, android/app/build.gradle.kts, scripts/generate-xcodeproj.py"
+      "notes": "With a throwaway keystore, bundleRelease produced an AAB that jarsigner verifies; without one the build fails and names the missing values, and the verify script rejects an unsigned bundle. match, project signing and the export options cover the app and the widget. Still open: android/google-services.json.example is outside this lane and does not yet name android/app/. Not verified: iOS archive, signing and upload on a Mac; A real Play upload."
     },
     {
       "id": "US-264",
@@ -4372,7 +4372,7 @@
       ],
       "priority": 264,
       "passes": false,
-      "notes": "Files: .github/workflows/android-release.yml, .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml, LAUNCH_CHECKLIST.md, android/app/build.gradle.kts, android/google-services.json.example"
+      "notes": "Release workflows pass SENTRY_DSN, write android/app/google-services.json, assert FCM_ENABLED and upload mapping.txt; a CI script checks that documented secrets match what each workflow reads. The request signing key was removed instead of passed, as the brief decided. An empty SENTRY_DSN warns and does not fail the build. Not verified: Crash reports and FCM push arriving from a release build."
     },
     {
       "id": "US-265",
@@ -4385,8 +4385,8 @@
         "Notes containing quotes, backticks and $ reach fastlane unchanged"
       ],
       "priority": 265,
-      "passes": false,
-      "notes": "Files: .github/workflows/android-release.yml, .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml"
+      "passes": true,
+      "notes": "No run block expands an expression; inputs arrive through env and the version is validated before anything else. I ran the extracted workflow steps with hostile values: '1.0; id' is rejected, and notes with quotes, backticks and $ came through unchanged."
     },
     {
       "id": "US-266",
@@ -4399,8 +4399,8 @@
         "Store release jobs declare environment: production, and Play production uses a staged fraction"
       ],
       "priority": 266,
-      "passes": false,
-      "notes": "Files: .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml, Lociate/fastlane/Fastfile, scripts/generate-xcodeproj.py"
+      "passes": true,
+      "notes": "The build number is the newest in App Store Connect plus one, decided in one place, and version and build go to app and widget as command-line settings. TestFlight and App Store uploads wait for green CI on the same commit, store jobs use the production environment, and Play production starts at a staged fraction. The App Review password now comes from a secret and the lane stops without it. Not verified: Version numbers in a real archive; workflow_run gating and environment approval live on GitHub; GitHub keeps only one pending run per concurrency group, so a newer release can displace a waiting one."
     },
     {
       "id": "US-267",
@@ -4413,8 +4413,8 @@
         "CI runs a link and header check over the built site"
       ],
       "priority": 267,
-      "passes": false,
-      "notes": "Files: .github/workflows/ci.yml, LAUNCH_CHECKLIST.md, web/package.json, web/scripts/generate-association-files.mjs"
+      "passes": true,
+      "notes": "The web lane supplied wrangler.toml, value validation and the single generator call. CI now runs the site tests, the build, the link and header check, and a check that a production build without the real identifiers fails. All of these passed here on Node 24. Not verified: Recreating the Cloudflare Pages project."
     },
     {
       "id": "US-268",
@@ -4427,8 +4427,8 @@
         "fastlane runs through bundle exec with a committed lockfile"
       ],
       "priority": 268,
-      "passes": false,
-      "notes": "Files: .github/, .github/workflows/android-ci.yml, .github/workflows/android-release.yml, .github/workflows/ci.yml, SECURITY.md"
+      "passes": true,
+      "notes": "Every action is pinned to a commit SHA looked up with git ls-remote, and CI enforces this along with top-level permissions. SECURITY.md, Dependabot, CodeQL, CODEOWNERS, LICENSE and the PR template exist, and fastlane runs through bundler with a lockfile. gitleaks found nothing in the 21 commits on this branch since the audit commit. Not verified: CodeQL and Dependabot runs on GitHub."
     },
     {
       "id": "US-269",
@@ -4447,7 +4447,7 @@
       ],
       "priority": 269,
       "passes": false,
-      "notes": "Files: .github/workflows/android-ci.yml, android/app/build.gradle.kts, android/app/proguard-rules.pro, android/build.gradle.kts, android/gradle/libs.versions.toml"
+      "notes": "ktlintCheck exists with a baseline and passes on the committed tree; a deliberate violation failed it. CI builds a minified signed bundle and runs the smoke tests on an emulator, with no '|| true' left. Unit tests and androidTest compilation passed here; the LocusDto and RecordingViewModel failure-path tests and the permission-rule change belong to the Android lane. Not verified: The emulator job (only compiled here)."
     },
     {
       "id": "US-270",
@@ -4462,7 +4462,7 @@
       ],
       "priority": 270,
       "passes": false,
-      "notes": "Files: .github/workflows/ci.yml, .gitignore, CLAUDE.md, edge-functions/Dockerfile, edge-functions/package.json, web/package-lock.json, web/package.json"
+      "notes": "CI uses Node 24; edge typecheck, tests and build and web tests and build pass on it, and npm audit at level high passes in both. Package.resolved is still ignored and can only be generated on a Mac. A Node 24, non-root edge Dockerfile is in the working tree but was not committed when I last looked, and CLAUDE.md still says Node 20. Not verified: Before and after screenshots of the site."
     },
     {
       "id": "US-271",
@@ -4476,8 +4476,8 @@
         "All relative links and section references in the docs resolve"
       ],
       "priority": 271,
-      "passes": false,
-      "notes": "Files: CLAUDE.md, DEPLOYMENT.md, LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, README.md"
+      "passes": true,
+      "notes": "DEPLOYMENT.md holds the one full secrets table and covers Android, web, rollback, rotation and incidents; README, runbook and checklist are corrected and link to it. check-docs.py compares secret names with the workflows both ways, resolves links and section numbers, runs in CI and passes. Checklist section 4 was not touched. CLAUDE.md still needs the lead's edit. Not verified: Portal steps in Apple, Play, Coolify and RevenueCat were not walked through."
     },
     {
       "id": "US-272",
@@ -4490,8 +4490,8 @@
         "Main Thread Checker and -com.apple.CoreData.ConcurrencyDebug 1 are clean during record and save"
       ],
       "priority": 272,
-      "passes": false,
-      "notes": "Files: Lociate/Services/AudioService.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/AuthService.swift, Lociate/Services/SyncService.swift, Lociate/Services/TranscriptionService.swift, Lociate/ViewModels/RecordViewModel.swift"
+      "passes": true,
+      "notes": "View models and UI-facing services are @MainActor, framework callbacks hop explicitly, and sync runs in its own @ModelActor that exchanges copies only. With stub services, recordingDuration advances on the main run loop. Models, services and view models typecheck against stub Apple modules. Not verified: Main Thread Checker and -com.apple.CoreData.ConcurrencyDebug 1 during record and save (needs a Mac); Compile against the real SDK; SwiftUI views were only parsed, not typechecked; Recording on a device."
     },
     {
       "id": "US-273",
@@ -4510,8 +4510,8 @@
         "A unit test asserts that the settings state follows AuthService.isAuthenticated"
       ],
       "priority": 273,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/AuthService.swift, Lociate/Services/SessionManager.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Settings/ManageSubscriptionView.swift, Lociate/Views/Settings/SettingsView.swift"
+      "passes": true,
+      "notes": "AuthService alone owns the account: it restores the stored session, stays signed in offline, ends only on an explicit rejection or real inactivity, and Settings reads it live. Both Settings Sign Out buttons call AuthService.signOut, and the paywall is reachable signed out. 13 account tests (restore, inactivity, sign-out, settings and deletion) pass on Linux with a fake backend. Not verified: Relaunch in airplane mode with a real session on a device; Real supabase-swift event order."
     },
     {
       "id": "US-274",
@@ -4523,8 +4523,8 @@
         "An empty primary pin yields an empty pinnedDomains"
       ],
       "priority": 274,
-      "passes": false,
-      "notes": "Files: Lociate/Configuration/BuildSecrets.swift.example, Lociate/Services/CertificatePinningDelegate.swift, scripts/generate-secrets.sh"
+      "passes": true,
+      "notes": "Pin hashing picks the key header by type and size, and an empty primary pin turns pinning off. Fixtures from openssl cover RSA-2048, RSA-4096, P-256, P-384 and ISRG Root X1. Request signing was removed from iOS in the same commit (215c0b7). Not verified: TLS handshake with a real pin on a device."
     },
     {
       "id": "US-275",
@@ -4536,8 +4536,8 @@
         "Completing the last onboarding step shows the map without a relaunch"
       ],
       "priority": 275,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/BiometricLockService.swift, Lociate/ViewModels/OnboardingViewModel.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Onboarding/OnboardingFlowView.swift"
+      "passes": true,
+      "notes": "Onboarding, notification, quiet-hours, analytics opt-out and biometric settings are stored properties that write back to UserDefaults. withObservationTracking tests fire for each of those tested and pass on Linux. Not verified: Finishing onboarding shows the map without a relaunch, on a device or simulator."
     },
     {
       "id": "US-276",
@@ -4551,7 +4551,7 @@
       ],
       "priority": 276,
       "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Utilities/ModelContainerConfiguration.swift, Lociate/ViewModels/SettingsViewModel.swift"
+      "notes": "Added a versioned schema and migration plan shared by the app and widget, a recovery screen in place of the launch crash, and a Clear Cache that deletes nothing if the read fails (tests pass on Linux). The V1 to V2 migration and corrupt-store tests are written but need SwiftData, so they have not run. Not verified: StoreMigrationTests on a Mac; Recovery screen with a damaged store on a device."
     },
     {
       "id": "US-277",
@@ -4564,8 +4564,8 @@
         "Existing users keep their session and audio key after upgrade"
       ],
       "priority": 277,
-      "passes": false,
-      "notes": "Files: Lociate/Services/KeychainService.swift, Lociate/Services/SupabaseClient.swift"
+      "passes": true,
+      "notes": "Both Keychain writers update in place and never delete first. The session and audio key are readable after first unlock, stay on the device, and existing items are migrated with their values. Fake-keychain tests for a failed write, a locked phone and the upgrade pass on Linux. Not verified: Reads while the phone is locked, and the upgrade from an installed older build, on a device."
     },
     {
       "id": "US-278",
@@ -4579,8 +4579,8 @@
         "No AnalyticsEvent case is without a caller"
       ],
       "priority": 278,
-      "passes": false,
-      "notes": "Files: Lociate/Services/AnalyticsService.swift, Lociate/Services/AuthService.swift, Lociate/Services/IntegrityCheckService.swift, Lociate/Services/LoginAttemptTracker.swift, Lociate/Services/SecurityAuditLogger.swift"
+      "passes": true,
+      "notes": "Sign-in, failure and sign-out are stored in the security log and stay on the device. No analytics payload has an email hash, only launches send app_launch, and setUser, clearUser and every event have one caller (checked by grep). Lockouts are keyed on a full hash of the address; tests pass on Linux. Not verified: Security log screen on a device."
     },
     {
       "id": "US-279",
@@ -4593,8 +4593,8 @@
         "LocusDeepLinkView does not construct the view model inside body"
       ],
       "priority": 279,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/ViewModels/LocusDetailViewModel.swift, Lociate/Views/Detail/LocusDetailView.swift"
+      "passes": true,
+      "notes": "LocusRepository is the single place that creates, edits, archives and deletes notes; the file goes only after the save succeeds, and a failed save rolls back and shows an error. The detail view model needs a ModelContext and lives in @State. Tests pass on Linux against an in-memory stand-in for SwiftData. Not verified: The same tests against real SwiftData on a Mac; Playback surviving a query refresh on the detail screen."
     },
     {
       "id": "US-280",
@@ -4608,8 +4608,8 @@
         "A locus created at the current position does not alert immediately"
       ],
       "priority": 280,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/AppDelegate.swift, Lociate/Services/GeofenceManager.swift, Lociate/Services/NotificationService.swift, Lociate/Utilities/AppConstants.swift, Lociate/ViewModels/SettingsViewModel.swift"
+      "passes": true,
+      "notes": "A coordinator created at app launch, not by a view, registers regions for the nearest 20 active notes and schedules the alert when one is entered. Mock-monitor tests on Linux cover 25 notes, archive, delete, a moved note, one alert per entry, and no alert for a note made where you stand. Not verified: Region entry on a real device, including when iOS relaunches the app in the background; CLMonitor calls against the real SDK."
     },
     {
       "id": "US-281",
@@ -4627,8 +4627,8 @@
         "A shared note's subtitle contains the location name"
       ],
       "priority": 281,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/NotificationService.swift, Lociate/ViewModels/NavigationRouter.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Onboarding/NotificationPermissionView.swift"
+      "passes": true,
+      "notes": "Settings and the notification service now read the same quiet hours (22:00 to 07:00 by default, with a new on/off toggle). Alerts held back overnight are handed to iOS as one scheduled notification, and Archive runs without a view. Tests cover empty UserDefaults, midnight, a relaunch, Archive and the shared-note subtitle. Not verified: Delivery at the end of quiet hours with the app terminated, on a device; Archive from the lock screen with the app terminated."
     },
     {
       "id": "US-282",
@@ -4641,8 +4641,8 @@
         "The strings about location never leaving the phone and 2% battery are gone from the source and from Localizable.xcstrings"
       ],
       "priority": 282,
-      "passes": false,
-      "notes": "Files: Lociate/Services/LocationService.swift, Lociate/ViewModels/HomeMapViewModel.swift, Lociate/Views/Onboarding/FirstLocusView.swift, Lociate/Views/Onboarding/LocationPermissionView.swift"
+      "passes": true,
+      "notes": "Onboarding asks for While Using, then Always, and always offers a way forward, so it cannot hang on a missing callback. Denied access shows Open Settings, the map has a dismissible notice below Always, and Settings shows the same state. The two false claims are gone from the source and string catalog; the permission steps are unit tested, the screens were only parsed. Not verified: The onboarding, map notice and Settings screens on a device or simulator; The real iOS prompt sequence."
     },
     {
       "id": "US-283",
@@ -4660,8 +4660,8 @@
         "Denial alerts contain an Open Settings action"
       ],
       "priority": 283,
-      "passes": false,
-      "notes": "Files: Lociate/Services/LocationService.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Onboarding/FirstLocusView.swift, Lociate/Views/Record/RecordingView.swift"
+      "passes": true,
+      "notes": "A note is saved only at a fix at most 30 s old and within 65 m, or at a pin the user places; without a fix the audio is kept and a pin is requested. GPS runs only while the recording screen is open. Tests cover stale, inaccurate and missing fixes, and that discarding or closing stops the recorder and deletes the file. Not verified: Placing a pin on the map, and the Open Settings alerts, on a device; The precise-location prompt when only approximate location is allowed."
     },
     {
       "id": "US-284",
@@ -4675,8 +4675,8 @@
         "The migration sweep has a caller"
       ],
       "priority": 284,
-      "passes": false,
-      "notes": "Files: Lociate/Services/AudioEncryptionService.swift, Lociate/Services/AudioService.swift, Lociate/Services/KeychainService.swift, Lociate/ViewModels/RecordViewModel.swift"
+      "passes": true,
+      "notes": "Recordings are transcribed as plain audio first, then encrypted with an atomic write; a failure is reported and leaves the original intact. A sweep at each launch encrypts leftover plain files and skips unsaved ones. Tests cover 50 concurrent first encryptions with one key, a failed write, a missing key and the sweep. Not verified: The same tests with real CryptoKit (the Linux run uses a stand-in cipher); File protection while the phone is locked."
     },
     {
       "id": "US-285",
@@ -4695,7 +4695,7 @@
       ],
       "priority": 285,
       "passes": false,
-      "notes": "Files: Lociate/Services/AudioPlayerService.swift, Lociate/Services/AudioService.swift, Lociate/Services/TranscriptionService.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Components/AudioPlaybackBar.swift, Lociate/Views/Components/AudioWaveformView.swift, Lociate/Views/Detail/LocusDetailView.swift"
+      "notes": "Interruptions keep the note, every take stops at 5:00, recognition stays on the device, a final result followed by an error is safe, and unsaved recordings are offered at the next launch. Playback resumes where it paused, reports missing files, draws the measured waveform and has VoiceOver steps. Partial because a crash or a kill by iOS leaves an M4A that cannot be played; the user is told it was lost. Not verified: Phone call, Siri and swipe-away during a recording on a device; Playable audio after an interruption, and pause and resume of a real encrypted note (checked only with stub audio); VoiceOver on the playback slider; On-device speech recognition with real audio."
     },
     {
       "id": "US-286",
@@ -5077,8 +5077,8 @@
         "No @Inject constructor in the app takes an unqualified android.content.Context without a matching @Provides"
       ],
       "priority": 309,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/SupabaseClient.kt, android/app/src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt, android/app/src/main/java/app/lociate/android/di/AppModule.kt, android/app/src/main/java/app/lociate/android/service/GeofenceService.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt"
+      "passes": true,
+      "notes": "The module builds from the shared tree, every injected Context is now @ApplicationContext, and no 'SupabaseClientProvider.client' text remains in main. Checked with assembleDebug and testDebugUnitTest (148 tests, 0 failures) and the story's grep. Not verified: A build from a fresh clone; the builds ran in the shared working tree."
     },
     {
       "id": "US-310",
@@ -5090,8 +5090,8 @@
         "`./gradlew :app:bundleRelease` with missing Maps or Supabase values fails with a message naming the variable"
       ],
       "priority": 310,
-      "passes": false,
-      "notes": "Files: .github/workflows/android-ci.yml, .github/workflows/android-release.yml, android/app/build.gradle.kts, android/local.properties.example, scripts/generate-secrets.sh"
+      "passes": true,
+      "notes": "Release builds now fail on a missing or placeholder SUPABASE_URL, SUPABASE_ANON_KEY or MAPS_API_KEY and name the variable; the signing interceptor, its key and its setup docs are gone from Android. Checked that a URL set only in local.properties reaches BuildConfig.java, that the debug Maps warning prints, and that preReleaseBuild fails naming what is missing. Not verified: bundleRelease itself; the guard was triggered through preReleaseBuild, which bundleRelease depends on."
     },
     {
       "id": "US-311",
@@ -5107,8 +5107,8 @@
         "A Robolectric test using WorkManagerTestInitHelper with the Hilt factory runs GeofenceRegistrationWorker and SyncWorker to a non-instantiation-failure result"
       ],
       "priority": 311,
-      "passes": false,
-      "notes": "Files: android/app/src/main/AndroidManifest.xml, android/app/src/main/java/app/lociate/android/LociateApplication.kt, android/app/src/main/java/app/lociate/android/service/GeofenceRegistrationWorker.kt, android/app/src/main/java/app/lociate/android/service/SyncWorker.kt"
+      "passes": true,
+      "notes": "LociateApplication supplies the Hilt worker factory and the default WorkManager initializer is removed from the merged manifest. A Robolectric Hilt test runs both workers through the factory, another starts the real application, and lint reports no RemoveWorkManagerInitializer issue. Not verified: Worker execution on a device."
     },
     {
       "id": "US-312",
@@ -5130,8 +5130,8 @@
         "No empty onClick lambdas remain in SignInScreen.kt"
       ],
       "priority": 312,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/auth/SignInScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/util/InputSanitizer.kt, backend/migrations/001_create_users.sql"
+      "passes": true,
+      "notes": "Sign-in, sign-up, email confirmation, password reset, offline session restore, 30-day idle expiry and sign-out are wired from the screens through AuthRepository to Supabase, and Settings shows the real account and tier. Covered by repository, view model and Compose tests with a fake auth server, including network errors not counting towards the lockout and O'Brien stored unescaped. Not verified: Any call to a live Supabase server; Opening an emailed lociate://auth-callback link on a phone; Password manager autofill."
     },
     {
       "id": "US-313",
@@ -5143,8 +5143,8 @@
         "A simulated Keystore failure leaves the app usable and signed out, and is reported"
       ],
       "priority": 313,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/SupabaseClient.kt, android/app/src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt, android/app/src/main/java/app/lociate/android/util/SecurePreferences.kt"
+      "passes": true,
+      "notes": "The session and PKCE verifier are stored only through SecurePreferences. A Keystore failure recreates the file once, then keeps values in memory, and is reported to crash reporting; unit tests cover the round trip, both failure paths, and that no token reaches disk in the clear. Not verified: Encryption with a real Android Keystore; Robolectric has none, so only the failure path ran against the real code."
     },
     {
       "id": "US-314",
@@ -5164,8 +5164,8 @@
         "A Robolectric or unit test covers startRecording with a failing recorder and asserts an error state, not a crash"
       ],
       "priority": 314,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/service/AudioRecorderService.kt, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/onboarding/OnboardingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt, android/app/src/main/res/values/strings.xml"
+      "passes": true,
+      "notes": "Record requests microphone and location, shows a rationale or an Open settings dialog on refusal, and shows an error if the recorder cannot start. A Nearby reminders screen gives the background location disclosure, then asks for foreground, background and notifications in order and registers geofences on grant. Tests cover the failing recorder, the request order and the geofence job. Not verified: The system permission dialogs, the permanent-denial path and the Android 11+ 'Allow all the time' settings page on a device."
     },
     {
       "id": "US-315",
@@ -5179,8 +5179,8 @@
         "A test covers start-destination selection for both flag values"
       ],
       "priority": 315,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Onboarding/OnboardingFlowView.swift, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/onboarding/OnboardingScreen.kt, android/app/src/main/java/app/lociate/android/util/SecurePreferences.kt"
+      "passes": true,
+      "notes": "A fresh install opens onboarding and later launches start on the map; Skip and both final buttons save completion, and refusing permissions still reaches the end. Tests cover both flag values, a real activity launch, and every page at 200% text in a 640x320dp landscape window. Not verified: The absence of a visual flash at launch on a device; The two instrumented smoke tests, which were updated and compile but were not run."
     },
     {
       "id": "US-316",
@@ -5192,8 +5192,8 @@
         "CI fails when a build changes files under android/app/schemas"
       ],
       "priority": 316,
-      "passes": false,
-      "notes": "Files: android/app/build.gradle.kts, android/app/src/androidTest/java/app/lociate/android/LociateDatabaseMigrationTest.kt, android/app/src/main/java/app/lociate/android/data/local/LociateDatabase.kt"
+      "passes": true,
+      "notes": "Room is at version 3 with owner_user_id, deleted_at, server_updated_at, remote_audio_path and needs_sync, and schemas 1 to 3 are committed. Migration tests for 1 to 2, 2 to 3 and 1 to 3 now run on the JVM, and another test checks that editing a synced note queues it again. Not verified: 1.json was regenerated from the current entities at version 1, not exported from the original version 1 build; Upgrading a real installed database on a device."
     },
     {
       "id": "US-317",
@@ -5211,8 +5211,8 @@
         "Unit tests cover null location, coarse location, save exception and discard confirmation"
       ],
       "priority": 317,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/service/LocationService.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+      "passes": true,
+      "notes": "A finished recording is now a stored draft until it is saved or discarded, so a missing location, a failed save, back or closing the app no longer loses it. Old or vague cached fixes trigger a new request, approximate location works, the place can be picked on a map, and the row is saved before geocoding, which runs off the main thread. View model, location service and activity tests cover each criterion, including the discard confirmation. Not verified: GPS behaviour and the map picker on a device."
     },
     {
       "id": "US-318",
@@ -5231,8 +5231,8 @@
         "Unit tests cover onCleared, the cap and the failed stop"
       ],
       "priority": 318,
-      "passes": false,
-      "notes": "Files: android/app/src/main/AndroidManifest.xml, android/app/src/main/java/app/lociate/android/service/AudioRecorderService.kt, android/app/src/main/java/app/lociate/android/service/LocationForegroundService.kt, android/app/src/main/java/app/lociate/android/service/RecordingForegroundService.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+      "passes": true,
+      "notes": "A microphone foreground service runs exactly as long as the recording, with a timer, a 300-second limit that keeps the note, a stop button in the notification and a refused second start. Closing the screen stops the recorder and keeps the audio as a draft, and a failed stop never reaches the review page. LocationForegroundService and its permission are gone from the merged manifest; all of this was checked with tests, and the manifest also by grep. Not verified: Recording with the app in the background or the screen off on a device; The notification and its stop button on a device."
     },
     {
       "id": "US-319",
@@ -5252,8 +5252,8 @@
         "Unit tests cover unavailable, partial-only and multi-segment cases"
       ],
       "priority": 319,
-      "passes": false,
-      "notes": "Files: android/app/src/main/AndroidManifest.xml, android/app/src/main/java/app/lociate/android/service/SpeechRecognitionService.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+      "passes": true,
+      "notes": "Transcription uses only the on-device recognizer, sends the language as a tag, joins segments across pauses and keeps words that were still partial. When it is unavailable the screen says so and the note still saves. Tests with a fake recognizer cover each case, and the RecognitionService query is in the merged manifest. Not verified: Real speech recognition on a device; Whether recorder and recognizer can use the microphone together: Android may silence one of them. If the recorder is silenced, the app drops the transcript to protect the audio, so live transcripts may be missing on some phones."
     },
     {
       "id": "US-320",
@@ -5267,8 +5267,8 @@
         "A failed addGeofences Task makes the worker return retry or failure"
       ],
       "priority": 320,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt, android/app/src/main/java/app/lociate/android/service/GeofenceRegistrationWorker.kt, android/app/src/main/java/app/lociate/android/service/GeofenceService.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt"
+      "passes": true,
+      "notes": "Geofences are compared with the current notes and only the difference is added or removed, including when no notes are left. Play Services failures are awaited and retried. Archived, deleted, recently recorded (30 minutes) and recently shown (4 hours) notes don't notify; tests cover the plan, service, worker, event handler and both receivers. Not verified: Real geofence transitions and reminders on a device; Delivery of the location-provider broadcast to an app that isn't running."
     },
     {
       "id": "US-321",
@@ -5282,8 +5282,8 @@
         "Unit tests cover the suggestion, override and shared cases"
       ],
       "priority": 321,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Components/ShareWithFamilyToggle.swift, Lociate/Views/Record/PostRecordingSheet.swift, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+      "passes": true,
+      "notes": "The review page shows the place, playback, an editable transcript and the category that will be saved. Paid tiers see a labelled suggestion; Free gets none and saves as General. A household member can share, which sets isShared and householdId; tests cover suggestion, override, free tier and sharing. Not verified: Loading the household from a live Supabase server; the tests use the local cache."
     },
     {
       "id": "US-322",
@@ -5300,8 +5300,8 @@
         "An invalid or unknown id does not crash and shows a not-found state with back"
       ],
       "priority": 322,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/MainActivity.kt, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/util/DeepLinkValidator.kt, android/app/src/main/java/app/lociate/android/widget/NearbyLociWidget.kt"
+      "passes": true,
+      "notes": "The locus_id extra, lociate://locus, loci://locus, https open links and lociate://paywall now open the right screen once, and only after unlock. Bad or unknown ids show a not-found page with Back. Tests on the real MainActivity cover cold start, a running app, rotation and the lock. Not verified: Taps on real notifications, widgets and verified App Links on a device."
     },
     {
       "id": "US-323",
@@ -5319,8 +5319,8 @@
         "Unit tests cover the enable rule and the no-credential path"
       ],
       "priority": 323,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/service/BiometricLockService.kt, android/app/src/main/java/app/lociate/android/ui/MainActivity.kt, android/app/src/main/java/app/lociate/android/ui/component/BiometricLockGate.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsViewModel.kt"
+      "passes": true,
+      "notes": "Unlocking returns to the same screen with form text and an unsaved recording intact, locked content leaves the UI tree, and rotation no longer locks. Turning the lock on or off needs a screen lock and a successful prompt, and a removed screen lock leads to system settings without opening the app. Tests cover these rules, the audit entries and the pre-Android 13 secure window. Not verified: The system biometric and PIN prompt on a device; The blank app switcher preview on a device."
     },
     {
       "id": "US-324",

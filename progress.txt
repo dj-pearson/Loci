@@ -468,6 +468,22 @@ first real run — three of them my own new gates failing on my own code.
     is what puts `BuildSecrets.swift` in the target. Add to that list, not the walk,
     for anything generated at build time.
 
+## 2026-12-22: full-platform audit, build round 1
+
+US-231 to US-342 came out of an audit of all six surfaces. Round 1 covered the 70 stories
+US-231..US-285 and US-309..US-323: 53 pass, 17 are partial. Per-story results, including
+what was not verified, are in the `notes` field in prd.json.
+
+38. **`ModelContext.rollback()` does not reset a model already in memory.** The pending
+    write is dropped but the object keeps its new values, so restore the fields yourself
+    (`LocusRepository.change`).
+39. **SwiftLint runs on Linux.** The release zip works with
+    `LINUX_SOURCEKIT_LIB_PATH` pointing at a Swift toolchain's `usr/lib`.
+40. **Branches and pull requests compile iOS on GitHub's hosted Macs**; only master uses
+    the self-hosted one.
+41. **A story passes when something calls the code.** All 219 earlier stories were marked
+    passing while neither app compiled on master.
+
 ## Notes for Ralph Iterations
 
 1. **iOS Build**: Use `xcodebuild -scheme Lociate -sdk iphonesimulator` for build verification.
