@@ -25,12 +25,18 @@ Without one, Play Console doesn't let you create a paid product.
 
 1. Create app: name `Lociate`, default language English (United States), type App, **Free**.
    A free app can't be made paid later, and it doesn't have to be: the plans are in-app.
-2. Accept Play App Signing. Copy the SHA-256 of the **app signing key**, not the upload key,
-   to where DEPLOYMENT.md asks for `ANDROID_SHA256_CERT_FP`. The SHA-1 on the same page goes
-   on the Google Maps key.
-3. Run the **Release - Google Play** workflow once. Its upload fails, because Google takes the
+2. Run the **Release - Google Play** workflow once. Its upload fails, because Google takes the
    first bundle only by hand. Download the `release-aab` artifact and upload it under Testing,
-   Internal testing. From then on the workflow uploads by itself.
+   Internal testing. Leave the App signing section as it is, so that Google makes the app
+   signing key, and accept the terms if it asks. From then on the workflow uploads by itself.
+3. With the bundle in place, open the **Play app signing** page: Protected with Play, Play Store
+   distribution, Go to Play app signing. Under **App signing key**, not the upload key, Google
+   lists three keys for a new app: one for Android 16 and lower, and two for Android 17 and
+   higher. Put the SHA-1 of each on the Google Maps key. The SHA-256 goes where DEPLOYMENT.md
+   asks for `ANDROID_SHA256_CERT_FP`, which so far takes one fingerprint: use the key for
+   Android 16 and lower. Links to a note open in the app on Android 17 only once
+   `assetlinks.json` lists the other two as well. See
+   [Google's page on it](https://support.google.com/googleplay/android-developer/answer/9842756).
 4. Add yourself as an internal tester, open the opt-in link on a phone and install the app
    from Play. Purchases and App Links work only in a copy that came from Play.
 
@@ -186,9 +192,10 @@ internal track, sign in and buy Premium Monthly. You pay nothing. Check that:
 ## 6. Store listing
 
 Paste the title, short description and full description from `fastlane/metadata/android/en-US`
-into Grow, Store presence, Main store listing. Still to be made and uploaded: a 512 x 512 icon,
-a 1024 x 500 feature graphic and at least two phone screenshots. Category Productivity, support
-address and `https://lociate.app/support` as the website.
+into Grow, Store presence, Main store listing. The 512 x 512 icon is ready to upload:
+`Lociate/fastlane/store-assets/play-store-icon-512.png`. Still to be made: a 1024 x 500 feature
+graphic and at least two phone screenshots. Category Productivity, support address and
+`https://lociate.app/support` as the website.
 
 ## 7. Closed test
 
