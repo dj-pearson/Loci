@@ -23,7 +23,7 @@ VALUES
     (user2_auth_id, 'bob@example.com', '{"display_name": "Bob Tester"}')
 ON CONFLICT (id) DO NOTHING;
 
--- GoTrue cannot load a user whose token columns are NULL.
+-- GoTrue cannot load a user whose token or date columns are NULL.
 IF EXISTS (SELECT 1 FROM information_schema.columns
            WHERE table_schema = 'auth' AND table_name = 'users'
              AND column_name = 'encrypted_password') THEN
@@ -33,6 +33,8 @@ IF EXISTS (SELECT 1 FROM information_schema.columns
         role = 'authenticated',
         raw_app_meta_data = '{"provider": "email", "providers": ["email"]}',
         email_confirmed_at = COALESCE(email_confirmed_at, now()),
+        created_at = COALESCE(created_at, now()),
+        updated_at = COALESCE(updated_at, now()),
         encrypted_password = CASE
             WHEN seed_password IS NULL THEN COALESCE(encrypted_password, '')
             ELSE crypt(seed_password, gen_salt('bf'))

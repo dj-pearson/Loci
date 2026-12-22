@@ -6,7 +6,7 @@
 #   scripts/run-backend-tests.sh                 # uses PG* env vars / local socket
 #   PGHOST=localhost PGPORT=5432 PGUSER=postgres scripts/run-backend-tests.sh
 #
-# Requires a PostgreSQL 15+ server with PostGIS available to the connecting role.
+# Requires a PostgreSQL 15+ server and client with PostGIS, a superuser, GNU tar and age.
 # In CI this is a postgis/postgis service container. The scratch database is
 # dropped and recreated on every run so results never depend on prior state.
 
@@ -29,7 +29,13 @@ echo "==> Recreating scratch database '$TEST_DB'"
 psql_admin -c "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE);" >/dev/null
 psql_admin -c "CREATE DATABASE $TEST_DB;" >/dev/null
 
-echo "==> Bootstrapping the Supabase-provided schema surface"
+# init/ gives the authenticator role this password. Nothing here logs in with it.
+export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 16)}"
+
+echo "==> Running backend/init, then standing in for GoTrue and storage-api"
+for init in "$REPO_ROOT"/backend/init/*.sql; do
+    psql_test --quiet -f "$init" >/dev/null
+done
 psql_test --quiet -f "$TESTS_DIR/00_bootstrap.sql" >/dev/null
 
 echo "==> Applying migrations"

@@ -23,6 +23,7 @@ admin -c "DROP DATABASE IF EXISTS $UPGRADE_DB WITH (FORCE)"
 admin -c "CREATE DATABASE $UPGRADE_DB"
 trap 'admin -c "DROP DATABASE IF EXISTS $UPGRADE_DB WITH (FORCE)"' EXIT
 
+for init in "$TESTS_DIR/../init"/*.sql; do db -f "$init" >/dev/null; done
 db -f "$TESTS_DIR/00_bootstrap.sql" >/dev/null
 migrate 1 11
 

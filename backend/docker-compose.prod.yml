@@ -1,61 +1,47 @@
-# docker-compose.prod.yml — Production stack for self-hosted Supabase + edge
-# functions on Coolify (or any Traefik-fronted Docker host).
+# docker-compose.prod.yml - the production stack, for Coolify or any Docker host with
+# Traefik in front.
 #
-# Differences vs docker-compose.yml (local dev):
-#   • No host port publishing for internal services (postgres, auth, rest,
-#     storage, realtime, redis). Only Kong and edge-functions are exposed, and
-#     only through the reverse proxy — not bound to host ports directly.
-#   • Environment variables have NO default fallbacks for secrets. Missing
-#     values fail the deploy instead of silently booting with a weak default.
-#   • restart: always (not unless-stopped) so a host reboot brings the stack up.
-#   • Traefik labels route KONG_DOMAIN → Kong and EDGE_DOMAIN → edge-functions.
-#     Coolify populates Traefik automatically; the labels are standard Traefik
-#     v2 syntax so this file also works on plain Docker + Traefik.
-#   • Container names removed (Coolify namespaces per-stack automatically).
-#   • EDGE_DOMAIN serves only the RevenueCat webhook and the health routes. Apps
-#     reach every other edge route through Kong.
+# Differences from docker-compose.yml, which is for local development:
+#   - No port is published on the host. Only Kong and edge-functions are reachable, and
+#     only through the reverse proxy.
+#   - Secrets have no defaults. A deploy with a missing one stops and names it.
+#   - Accounts have to confirm their email address, so a mail server is required.
+#   - Encrypted backups leave the host every day (the `backup` service).
+#   - restart: always, so a reboot brings the stack up.
+#   - No container names; Coolify adds its own prefix per stack.
 #
-# Required environment variables (set via Coolify UI or .env):
-#   POSTGRES_PASSWORD, JWT_SECRET, ANON_KEY, SERVICE_ROLE_KEY
-#   API_EXTERNAL_URL, SITE_URL, KONG_DOMAIN, EDGE_DOMAIN
-#   APPLE_CLIENT_ID, APPLE_SECRET
-#   REALTIME_ENC_KEY, REALTIME_SECRET_KEY_BASE
-#   REVENUECAT_WEBHOOK_SECRET
+# Traefik labels route KONG_DOMAIN to Kong and EDGE_DOMAIN to edge-functions, which
+# serves only the RevenueCat webhook and the health routes there. Apps reach every other
+# edge route through Kong.
 #
-# Optional, each switching a feature on: see the Edge Functions block in .env.example.
+# Variables: .env.example lists all of them, and LAUNCH_RUNBOOK.md section 8.3 says where
+# each one comes from.
 #
-# Migrations are NOT run automatically (./migrations is not bind-mounted).
-# Apply them with the tracked runner (US-214) — it records every applied file with
-# its checksum in public.schema_migrations, applies only what is pending, and
-# refuses to continue if an already-applied file has changed:
-#
-#   PGHOST=<host> PGPORT=5432 PGUSER=postgres PGPASSWORD=... PGDATABASE=lociate \
-#     scripts/apply-migrations.sh --dry-run   # review what would run
-#   PGHOST=... scripts/apply-migrations.sh    # apply
-#   PGHOST=... scripts/apply-migrations.sh --status
-#
-# Re-running is safe. On a database provisioned before the runner existed, record
-# the existing schema once with `--baseline` (records without executing) and then
-# apply normally from there.
-#
-# Do NOT loop psql over the files by hand: that was the previous instruction and it
-# left no record of what had been applied, so a partial or double apply was
-# undetectable.
+# Start-up order: postgres, on its first start, runs init/. Then GoTrue and storage-api
+# create their own tables, then `migrate` applies migrations/ and exits, then
+# edge-functions starts. If a migration fails it is rolled back, `migrate` exits non-zero,
+# and the new edge-functions does not start. A database that was migrated before the
+# runner existed needs `apply-migrations.sh --baseline` once.
 
 services:
   postgres:
-    image: postgis/postgis:15-3.4-alpine
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: postgres
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-lociate}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-lociate}"]
+      # Over TCP: while the init files run, the server answers on its socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "${POSTGRES_DB:-lociate}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 60s
     restart: always
     networks:
       - supabase
@@ -70,9 +56,9 @@ services:
       GOTRUE_API_PORT: 9999
       API_EXTERNAL_URL: ${API_EXTERNAL_URL:?API_EXTERNAL_URL is required}
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
       GOTRUE_SITE_URL: ${SITE_URL:?SITE_URL is required}
-      GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS:-}
+      GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS:-lociate://auth-callback}
       GOTRUE_DISABLE_SIGNUP: "false"
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_AUD: authenticated
@@ -82,9 +68,32 @@ services:
       GOTRUE_EXTERNAL_APPLE_ENABLED: "true"
       GOTRUE_EXTERNAL_APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:?APPLE_CLIENT_ID is required}
       GOTRUE_EXTERNAL_APPLE_SECRET: ${APPLE_SECRET:?APPLE_SECRET is required}
-      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_APPLE_REDIRECT_URI: ${API_EXTERNAL_URL}/auth/v1/callback
+      GOTRUE_PASSWORD_MIN_LENGTH: 8
+      # Lockout after repeated wrong passwords: 016_server_jobs.sql.
+      GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED: "true"
+      GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI: pg-functions://postgres/public/hook_password_attempt
+      # GoTrue applies its per-address limits only when it knows which header has the
+      # address. Token and verify are per 5 minutes; email is per hour, for everyone.
+      GOTRUE_RATE_LIMIT_HEADER: X-Forwarded-For
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: ${RATE_LIMIT_TOKEN:-150}
+      GOTRUE_RATE_LIMIT_VERIFY: ${RATE_LIMIT_VERIFY:-30}
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: ${RATE_LIMIT_EMAIL_SENT:-100}
+      # Links in emails go through Kong, which serves GoTrue under /auth/v1.
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+      GOTRUE_MAILER_OTP_EXP: 3600
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_SMTP_HOST: ${SMTP_HOST:?SMTP_HOST is required}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT:?SMTP_PORT is required}
+      GOTRUE_SMTP_USER: ${SMTP_USER:?SMTP_USER is required}
+      GOTRUE_SMTP_PASS: ${SMTP_PASS:?SMTP_PASS is required}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL:?SMTP_ADMIN_EMAIL is required}
+      GOTRUE_SMTP_SENDER_NAME: ${SMTP_SENDER_NAME:-Lociate}
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9999/health"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -98,16 +107,13 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      PGRST_DB_URI: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
-      PGRST_DB_SCHEMAS: public,storage
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
+      PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: ${JWT_SECRET}
       PGRST_DB_USE_LEGACY_GUCS: "false"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:3000/ || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+    # No healthcheck: the image holds one binary and no shell. The sidecar's
+    # /api/health reports whether requests get through to it.
     restart: always
     networks:
       - supabase
@@ -117,14 +123,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rest:
-        condition: service_healthy
     environment:
       ANON_KEY: ${ANON_KEY:?ANON_KEY is required}
       SERVICE_KEY: ${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY is required}
-      POSTGREST_URL: http://rest:3000
       PGRST_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
       FILE_SIZE_LIMIT: 52428800
       STORAGE_BACKEND: file
       FILE_STORAGE_BACKEND_PATH: /var/lib/storage
@@ -134,7 +137,7 @@ services:
     volumes:
       - storage_data:/var/lib/storage
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:5000/status || exit 1"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -142,52 +145,49 @@ services:
     networks:
       - supabase
 
-  realtime:
-    image: supabase/realtime:v2.28.32
+  # Runs once per deploy and exits. 001 and 005 refer to tables that GoTrue and
+  # storage-api create when they start.
+  migrate:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: migrate
     depends_on:
-      postgres:
+      auth:
+        condition: service_healthy
+      storage:
         condition: service_healthy
     environment:
-      PORT: 4000
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
-      DB_NAME: ${POSTGRES_DB:-lociate}
-      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
-      DB_ENC_KEY: ${REALTIME_ENC_KEY:?REALTIME_ENC_KEY is required}
-      API_JWT_SECRET: ${JWT_SECRET}
-      FLY_ALLOC_ID: fly123
-      FLY_APP_NAME: realtime
-      SECRET_KEY_BASE: ${REALTIME_SECRET_KEY_BASE:?REALTIME_SECRET_KEY_BASE is required}
-      ERL_AFLAGS: "-proto_dist inet_tcp"
-      ENABLE_TAILSCALE: "false"
-      DNS_NODES: "''"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:4000/api/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: always
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-lociate}
+    restart: "no"
     networks:
       - supabase
 
   kong:
-    image: kong:2.8.1
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: kong
     depends_on:
       auth:
         condition: service_healthy
       rest:
-        condition: service_healthy
+        condition: service_started
     environment:
       KONG_DATABASE: "off"
-      KONG_DECLARATIVE_CONFIG: /var/lib/kong/kong.yml
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       KONG_DNS_ORDER: LAST,A,CNAME
-      KONG_PLUGINS: request-transformer,cors,key-auth,acl
+      # Docker's DNS answers say 600 seconds. A redeployed container has a new address, and
+      # Kong would send requests to the old one for up to 10 minutes.
+      KONG_DNS_VALID_TTL: 5
+      KONG_DNS_STALE_TTL: 1
+      KONG_PLUGINS: cors,key-auth,acl,pre-function
       KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
       KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
-    volumes:
-      - ./kong.yml:/var/lib/kong/kong.yml:ro
     healthcheck:
       test: ["CMD", "kong", "health"]
       interval: 10s
@@ -220,6 +220,47 @@ services:
     networks:
       - supabase
 
+  # Daily encrypted backup to off-host storage. Unhealthy while it is not configured or
+  # the newest backup is older than 26 hours. Only the public key belongs here.
+  backup:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: backup
+    init: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-lociate}
+      BACKUP_STORAGE_DIR: /var/lib/storage
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: ${BACKUP_S3_PROVIDER:-Other}
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      RCLONE_CONFIG_OFFSITE_REGION: ${BACKUP_S3_REGION:-}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET: "true"
+    volumes:
+      # Writable so that restore.sh, run in this container, can put recordings back.
+      - storage_data:/var/lib/storage
+    healthcheck:
+      test: ["CMD", "bash", "/app/scripts/backup-loop.sh", "--healthcheck"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10m
+      start_interval: 5s
+    restart: always
+    networks:
+      - supabase
+
   edge-functions:
     build:
       context: ../edge-functions
@@ -227,8 +268,8 @@ services:
     init: true
     stop_grace_period: 30s
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       kong:
         condition: service_healthy
       redis:
@@ -284,7 +325,7 @@ volumes:
 networks:
   supabase:
     driver: bridge
-  # External network managed by Coolify / Traefik. Must exist before deploy:
+  # External network managed by Coolify or Traefik. Must exist before deploy:
   #   docker network create proxy
   proxy:
     external: true

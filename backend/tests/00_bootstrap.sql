@@ -1,33 +1,14 @@
--- Test bootstrap: the minimum Supabase-provided surface the migrations depend on.
+-- Test bootstrap: stand-ins for the tables GoTrue and storage-api create.
 --
--- US-207: the migrations in backend/migrations/ reference auth.users, auth.uid(),
--- storage.buckets, storage.objects, storage.foldername(), and the anon /
--- authenticated / service_role roles. On a real deployment GoTrue and
--- storage-api create those. This file recreates just enough of them that the
--- migrations apply *verbatim* — no test-only edits to the migrations themselves,
--- because a policy that only passes against a modified schema proves nothing.
+-- US-207: the migrations refer to auth.users, auth.uid(), storage.buckets,
+-- storage.objects and storage.foldername(). This file recreates just enough of them that
+-- the migrations apply verbatim.
+--
+-- US-248: roles, schemas and grants are NOT here. backend/init/ makes those in
+-- production, run-backend-tests.sh runs the same files first, and a copy in this file
+-- would hide anything missing there. backend/tests/stack/ tests the real services.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS postgis;
-
-CREATE SCHEMA IF NOT EXISTS auth;
-CREATE SCHEMA IF NOT EXISTS storage;
 CREATE SCHEMA IF NOT EXISTS tests;
-
--- Roles PostgREST switches into. NOLOGIN: they are only ever reached via SET ROLE.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-        CREATE ROLE anon NOLOGIN NOINHERIT;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-        CREATE ROLE authenticated NOLOGIN NOINHERIT;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
-    END IF;
-END
-$$;
 
 -- ============================================================
 -- auth schema
@@ -85,6 +66,7 @@ CREATE TABLE IF NOT EXISTS storage.objects (
     name TEXT NOT NULL,
     owner UUID,
     metadata JSONB,
+    version TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (bucket_id, name)
 );
@@ -105,18 +87,6 @@ BEGIN
     RETURN parts[1:array_length(parts, 1) - 1];
 END
 $$;
-
--- ============================================================
--- Grants
--- ============================================================
-
-GRANT USAGE ON SCHEMA auth, storage TO anon, authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA storage
-    TO authenticated, service_role;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated, service_role;
-
--- Nothing is granted on public here, by default or otherwise. The migrations own
--- those privileges, and a grant in this file would hide a missing or excessive one.
 
 -- ============================================================
 -- Assertion helpers
