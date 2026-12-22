@@ -83,12 +83,20 @@ jobs:
             -scheme Lociate \
             -resolvePackageDependencies
 
-      # No Package.resolved is committed, so SPM picks the newest version in range on
-      # every run, which is how a swift-issue-reporting release that needs Swift 6
-      # arrived unannounced. Publishing the resolved graph makes it possible to commit
-      # it and pin the versions; until then this at least records what was built.
+      # The committed Package.resolved pins every version. Xcode rewrites the file when a
+      # package range in the project no longer fits it, and would then build other versions
+      # than the release does. originHash differs between machines, so only pins count.
+      - name: Verify the pinned package versions
+        run: |
+          resolved=Lociate/Lociate.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          pins='import json, sys; print(json.dumps(json.load(sys.stdin)["pins"], indent=1, sort_keys=True))'
+          if ! diff <(git show "HEAD:$resolved" | python3 -c "$pins") <(python3 -c "$pins" < "$resolved"); then
+            echo "::error::Package.resolved is out of date. Commit the package-resolved artifact of this run."
+            exit 1
+          fi
+
       - name: Upload resolved package versions
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-resolved

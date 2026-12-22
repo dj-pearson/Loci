@@ -53,7 +53,7 @@ restore --db "$RESTORED_DB" --storage-dir "$WORK/tmp" || { cat "$WORK/log" >&2; 
 for table in public.users public.loci public.households public.household_members auth.users storage.objects; do
     want="$(sql "$TEST_DB" "SELECT count(*) || ' ' || md5(string_agg(t::text, '|' ORDER BY t::text)) FROM $table t")"
     got="$(sql "$RESTORED_DB" "SELECT count(*) || ' ' || md5(string_agg(t::text, '|' ORDER BY t::text)) FROM $table t")"
-    [ -n "$want" ] && [ "$want" = "$got" ] || fail "$table differs: '$want' became '$got'"
+    [[ -n "$want" && "$want" = "$got" ]] || fail "$table differs: '$want' became '$got'"
 done
 cmp "$WORK/storage/stub/loci-audio/$object" "$WORK/tmp/stub/loci-audio/$object"
 echo "ok: restore.sh brings back the same rows and the recording"
@@ -113,7 +113,7 @@ done
 oldest="$(find "$WORK/remote" -name 'lociate-*' | sort | head -n 1)"
 [ "$(basename "$oldest" | cut -c9-16)" -ge "$(date -u -d '28 days ago' +%Y%m%d)" ] || fail "$oldest is over 28 days old"
 weekly="$(find "$WORK/remote" -name 'lociate-*' | wc -l | tr -d ' ')"
-[ "$weekly" -ge 11 ] && [ "$weekly" -le 15 ] || fail "$weekly backups are left"
+[[ "$weekly" -ge 11 && "$weekly" -le 15 ]] || fail "$weekly backups are left"
 echo "ok: 7 days are kept, then one a week, and nothing past 28 days"
 
 touch "$WORK/remote/$(days_ago 31)"

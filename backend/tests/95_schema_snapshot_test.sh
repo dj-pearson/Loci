@@ -8,7 +8,7 @@
 set -euo pipefail
 
 SNAPSHOT="$(cd "$(dirname "$0")/../.." && pwd)/edge-functions/contract/schema.json"
-db() { psql --dbname="$TEST_DB" --no-psqlrc --quiet -v ON_ERROR_STOP=1 -tA "$@"; }
+db() { psql --dbname="$TEST_DB" --no-psqlrc --quiet -v ON_ERROR_STOP=1 -tA; }
 
 current="$(db <<'SQL'
 WITH rel AS (

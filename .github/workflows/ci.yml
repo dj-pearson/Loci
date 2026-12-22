@@ -48,7 +48,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck -x .github/scripts/*.sh scripts/*.sh backend/kong-start.sh backend/tests/9[67]_*.sh
+          shellcheck -x .github/scripts/*.sh scripts/*.sh backend/kong-start.sh backend/tests/*.sh
 
   xcode-project:
     name: Xcode Project Up To Date
@@ -138,7 +138,7 @@ jobs:
 
       - name: Audit production dependencies
         working-directory: edge-functions
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --omit=dev --audit-level=moderate
 
       - name: Typecheck
         working-directory: edge-functions
@@ -234,6 +234,7 @@ jobs:
         working-directory: web
         run: npm ci
 
+      # High, not moderate: Astro's build-time svgo has open moderate findings and no fix.
       - name: Audit production dependencies
         working-directory: web
         run: npm audit --omit=dev --audit-level=high
@@ -245,6 +246,10 @@ jobs:
       - name: Build
         working-directory: web
         run: npm run build
+
+      - name: Verify the committed images match the artwork
+        working-directory: web
+        run: npm run images -- --check
 
       - name: Check links, headers and metadata
         working-directory: web

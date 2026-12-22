@@ -1,5 +1,3 @@
-# Swift packages are missing until Package.resolved is committed; Dependabot reads the
-# versions from it.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -31,6 +29,16 @@ updates:
 
   - package-ecosystem: gradle
     directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # Reads the ranges from Lociate.xcodeproj and updates the Package.resolved inside it.
+  - package-ecosystem: swift
+    directory: /Lociate
     schedule:
       interval: weekly
       day: monday
