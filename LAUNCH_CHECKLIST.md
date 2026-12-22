@@ -150,7 +150,7 @@ story in `prd.json` (US-185 onward) with the full finding in its `notes`.
 This section is generated — run `python3 scripts/sync-launch-checklist.py` after
 changing a story's status.
 
-### Resolved (99)
+### Resolved (149)
 
 - [x] **US-185** — iOS: restore Xcode project source membership for all 104 Swift files
 - [x] **US-186** — iOS: add SPM package dependencies (supabase-swift, RevenueCat, TelemetryDeck)
@@ -201,13 +201,21 @@ changing a story's status.
 - [x] **US-231** — Restrict which profile columns a signed-in user may write
 - [x] **US-232** — Restrict database functions to the roles that need them
 - [x] **US-233** — Tighten household membership and audio storage policies
+- [x] **US-234** — Leaving or being removed from a household doesn't end sharing
+- [x] **US-235** — Household creation is rejected by RLS on iOS
+- [x] **US-236** — Server returns geography as WKB hex, which clients parse to 0,0
+- [x] **US-237** — Deletions don't propagate, and updated_at is trusted from client clocks
 - [x] **US-238** — Free-tier trigger blocks edits at the cap and is bypassed by un-archiving
+- [x] **US-239** — Profile creation leaks email addresses to household members
+- [x] **US-240** — Request signing breaks account deletion in production for every client, and the shared key ships inside the apps
 - [x] **US-242** — Require internal authentication on scheduled-job endpoints
 - [x] **US-243** — Nightly AI summary clusters notes across a continent, duplicates itself every night, and sends transcriptions to Anthropic without disclosure
 - [x] **US-244** — Account deletion can strand the auth user permanently and doesn't clean every store
+- [x] **US-245** — Push is unconfigurable in production and the promised household-share push doesn't exist
 - [x] **US-246** — Sidecar operational gaps: no graceful shutdown, one-way Redis failover, raw IPs and unredacted error objects in logs
 - [x] **US-247** — No API contract, dead endpoints, and backend tests that hide real privileges
 - [x] **US-248** — Backend compose stack cannot boot or authenticate: Kong keys are literal placeholders, a healthcheck can never pass, and the DB image has no Supabase roles or schemas
+- [x] **US-249** — Brute-force protection is decorative, and production auth has no email delivery or verification
 - [x] **US-250** — No backup, restore, or rollback path for the only copy of users' recordings
 - [x] **US-251** — Production compose drops push, crash-reporting and log settings, and the runbook deploys the dev compose file
 - [x] **US-252** — Home page publishes testimonials and a 5-star aggregateRating for an app that has no App Store listing
@@ -217,8 +225,10 @@ changing a story's status.
 - [x] **US-257** — Site sends no security headers and no caching policy for hashed assets
 - [x] **US-258** — Missing OG image, touch icon and 404 page; sitemap lists a noindex page; invalid structured data
 - [x] **US-259** — Marketing site is the generic SaaS template the craft floor rejects and never shows the product
+- [x] **US-260** — Site, FAQ and store copy promise behaviour the product does not have
 - [x] **US-261** — Public repo runs pull_request jobs on a persistent self-hosted Mac, so a fork PR can execute code on it
 - [x] **US-262** — iOS CI and release pipelines cannot run: retired macos-14 image, missing Xcode 15.4, and a secrets script that breaks on macOS
+- [x] **US-263** — No signed release can be produced on either platform: Android has no signingConfig, iOS match skips the widget and signing is Automatic with an empty team
 - [x] **US-265** — Workflow inputs are interpolated straight into shell scripts that hold signing secrets
 - [x] **US-266** — Versioning is unreliable: three iOS workflows use independent run numbers, agvtool has no versioning system, and one click auto-releases to the public
 - [x] **US-267** — No web deployment pipeline, no Pages config, and CI would publish placeholder association files
@@ -236,6 +246,27 @@ changing a story's status.
 - [x] **US-282** — Onboarding never requests Always location, which background geofences need, and its privacy copy is wrong
 - [x] **US-283** — Notes are pinned to a stale location, or to 0,0 when there is no fix
 - [x] **US-284** — In-place audio encryption can lose recordings, breaks fallback transcription and fails silently
+- [x] **US-286** — Downloaded loci land at 0,0, and remote edits never apply
+- [x] **US-287** — Edits and deletes never sync, deleted notes come back, and local edits can be overwritten
+- [x] **US-288** — Recordings never reach the server, and downloaded audio could not be played
+- [x] **US-289** — Cloud sync never runs on iOS and has no Premium gate
+- [x] **US-290** — Household create, join and invite all fail against the real backend
+- [x] **US-291** — Sharing an existing note from Edit or the context menu shares it with nobody, and shared notes lose their author
+- [x] **US-292** — Both account-deletion paths fail, and one tells the user it worked
+- [x] **US-293** — Purchases are not tied to the account, and paying users can be blocked at 10 notes
+- [x] **US-294** — Tier limits are not enforced or explained: hitting the cap does nothing, and AI and search are free
+- [x] **US-295** — The paywall lacks auto-renew disclosure and states prices, discounts and trials it cannot back up
+- [x] **US-296** — Turning on Face ID lock has no usage description, and Export hands the user unplayable files
+- [x] **US-297** — Password reset and email confirmation links go nowhere, and email sign-ups expose their address to family
+- [x] **US-299** — Archived notes cannot be found or restored, and the notification Archive action does nothing
+- [x] **US-300** — List contents go stale after create and delete, and search covers only loaded pages
+- [x] **US-301** — Deep links push twice, ignore the current tab and reopen after Back
+- [x] **US-302** — The visual design is the stock blue and indigo template, with two token systems and three chip components
+- [x] **US-303** — Icon-only controls lack VoiceOver labels and several targets are under 44pt
+- [x] **US-304** — Screens clip at large text sizes, and category colours fail contrast
+- [x] **US-305** — Widget data goes stale, has no localized strings or colours, and exposes a non-working shortcut
+- [x] **US-306** — Finished-looking screens are never shown, and Settings has duplicate or silent actions
+- [x] **US-307** — Count strings have no plural forms and some text bypasses localization
 - [x] **US-309** — Android module does not compile: static SupabaseClientProvider use, wrong auth API, unqualified Context in Hilt graph
 - [x] **US-310** — local.properties is never read, and a release-only Maps key check runs at configuration time for every build
 - [x] **US-311** — Hilt workers cannot be instantiated: no HiltWorkerFactory, so sync and geofence registration never run
@@ -251,68 +282,37 @@ changing a story's status.
 - [x] **US-321** — Post-recording sheet hides the transcript, playback, location and suggested category, and has no Share with family toggle
 - [x] **US-322** — Notification taps, App Links and widget taps are ignored by MainActivity
 - [x] **US-323** — Biometric lock discards navigation and in-progress work each time the app is backgrounded
+- [x] **US-324** — Sync payload does not match public.loci: every Android upload and download fails
+- [x] **US-325** — Sync is upload-only and loses changes: no download, edits not flagged, deletes resurrect, no audio download
+- [x] **US-326** — Household create and join cannot succeed against the schema or RLS, and edge invite routes are unused
+- [x] **US-327** — Household members screen shows Remove to every member, never offers Leave, and Leave can be cancelled by its own navigation
+- [x] **US-328** — Purchases unlock nothing: tier is never persisted, never sent to the server, and tier gates have no callers
+- [x] **US-329** — Dependency and SDK levels are likely below Google Play's current submission minimums
+- [x] **US-330** — No in-app account deletion or data export, and edge request signing would fail behind Kong
+- [x] **US-331** — Queued FCM tokens are not flushed when a session or network returns
+- [x] **US-332** — Certificate pins apply to *.supabase.co, but production is api.lociate.app, so pinning never takes effect
+- [x] **US-333** — Swipe-to-archive never archives and Undo does nothing
+- [x] **US-334** — Detail screen: Edit is dead, delete is instant and leaves audio behind, resume restarts the clip, and a missing note shows a blank page
+- [x] **US-335** — Settings is mostly decorative: hard-coded Guest/Free account, a no-op Proximity Alerts toggle, and dead Data Management and About rows
+- [x] **US-336** — Map has no current-location dot, recentre button, clustering, map style or attribution, opens on the wrong place, and its search button overlaps the filter chips
+- [x] **US-337** — Search shows nothing for no results or short queries, and the list lacks sorting, sections, bulk actions and manual sync
+- [x] **US-338** — Widget is always locked or stale
+- [x] **US-339** — About 130 user-facing strings are hard-coded in Compose and services; most of strings.xml is unused
+- [x] **US-340** — TalkBack cannot name the record button; settings switches are unlabeled, and brand colours fail WCAG contrast
+- [x] **US-341** — System-bar insets are applied twice, the keyboard covers form fields, and dark mode starts on a white window
+- [x] **US-342** — No Android test covers a screen, ViewModel or navigation route, which is how dead buttons passed as done
 
-### Still open (59) — resolve or explicitly defer before launch
+### Still open (9) — resolve or explicitly defer before launch
 
-- [ ] **US-234** — Leaving or being removed from a household doesn't end sharing
-- [ ] **US-235** — Household creation is rejected by RLS on iOS
-- [ ] **US-236** — Server returns geography as WKB hex, which clients parse to 0,0
-- [ ] **US-237** — Deletions don't propagate, and updated_at is trusted from client clocks
-- [ ] **US-239** — Profile creation leaks email addresses to household members
-- [ ] **US-240** — Request signing breaks account deletion in production for every client, and the shared key ships inside the apps
 - [ ] **US-241** — RevenueCat subscription state never reaches the server
-- [ ] **US-245** — Push is unconfigurable in production and the promised household-share push doesn't exist
-- [ ] **US-249** — Brute-force protection is decorative, and production auth has no email delivery or verification
 - [ ] **US-253** — Privacy policy omits Anthropic, Sentry, push and speech services, and makes statements the code contradicts
-- [ ] **US-260** — Site, FAQ and store copy promise behaviour the product does not have
-- [ ] **US-263** — No signed release can be produced on either platform: Android has no signingConfig, iOS match skips the widget and signing is Automatic with an empty team
 - [ ] **US-264** — Crash reporting, request signing and FCM are never passed into release builds
 - [ ] **US-269** — Android lint gate is fake: ktlint isn't installed and its failure is swallowed; instrumented tests never run
 - [ ] **US-270** — End-of-life runtime and vulnerable dependencies: Node 20 everywhere, Astro 4, and iOS packages never locked
 - [ ] **US-276** — Clear Cache can delete every recording if its database read fails, and a store that fails to open crashes every launch
 - [ ] **US-285** — Recordings are not protected from interruptions, and last words and long notes are lost
-- [ ] **US-286** — Downloaded loci land at 0,0, and remote edits never apply
-- [ ] **US-287** — Edits and deletes never sync, deleted notes come back, and local edits can be overwritten
-- [ ] **US-288** — Recordings never reach the server, and downloaded audio could not be played
-- [ ] **US-289** — Cloud sync never runs on iOS and has no Premium gate
-- [ ] **US-290** — Household create, join and invite all fail against the real backend
-- [ ] **US-291** — Sharing an existing note from Edit or the context menu shares it with nobody, and shared notes lose their author
-- [ ] **US-292** — Both account-deletion paths fail, and one tells the user it worked
-- [ ] **US-293** — Purchases are not tied to the account, and paying users can be blocked at 10 notes
-- [ ] **US-294** — Tier limits are not enforced or explained: hitting the cap does nothing, and AI and search are free
-- [ ] **US-295** — The paywall lacks auto-renew disclosure and states prices, discounts and trials it cannot back up
-- [ ] **US-296** — Turning on Face ID lock has no usage description, and Export hands the user unplayable files
-- [ ] **US-297** — Password reset and email confirmation links go nowhere, and email sign-ups expose their address to family
 - [ ] **US-298** — Biometric lock and app-switcher cover do not cover sheets
-- [ ] **US-299** — Archived notes cannot be found or restored, and the notification Archive action does nothing
-- [ ] **US-300** — List contents go stale after create and delete, and search covers only loaded pages
-- [ ] **US-301** — Deep links push twice, ignore the current tab and reopen after Back
-- [ ] **US-302** — The visual design is the stock blue and indigo template, with two token systems and three chip components
-- [ ] **US-303** — Icon-only controls lack VoiceOver labels and several targets are under 44pt
-- [ ] **US-304** — Screens clip at large text sizes, and category colours fail contrast
-- [ ] **US-305** — Widget data goes stale, has no localized strings or colours, and exposes a non-working shortcut
-- [ ] **US-306** — Finished-looking screens are never shown, and Settings has duplicate or silent actions
-- [ ] **US-307** — Count strings have no plural forms and some text bypasses localization
 - [ ] **US-308** — There are no tests for sync, sharing, auth or recording, and nothing checks the client-server contract
-- [ ] **US-324** — Sync payload does not match public.loci: every Android upload and download fails
-- [ ] **US-325** — Sync is upload-only and loses changes: no download, edits not flagged, deletes resurrect, no audio download
-- [ ] **US-326** — Household create and join cannot succeed against the schema or RLS, and edge invite routes are unused
-- [ ] **US-327** — Household members screen shows Remove to every member, never offers Leave, and Leave can be cancelled by its own navigation
-- [ ] **US-328** — Purchases unlock nothing: tier is never persisted, never sent to the server, and tier gates have no callers
-- [ ] **US-329** — Dependency and SDK levels are likely below Google Play's current submission minimums
-- [ ] **US-330** — No in-app account deletion or data export, and edge request signing would fail behind Kong
-- [ ] **US-331** — Queued FCM tokens are not flushed when a session or network returns
-- [ ] **US-332** — Certificate pins apply to *.supabase.co, but production is api.lociate.app, so pinning never takes effect
-- [ ] **US-333** — Swipe-to-archive never archives and Undo does nothing
-- [ ] **US-334** — Detail screen: Edit is dead, delete is instant and leaves audio behind, resume restarts the clip, and a missing note shows a blank page
-- [ ] **US-335** — Settings is mostly decorative: hard-coded Guest/Free account, a no-op Proximity Alerts toggle, and dead Data Management and About rows
-- [ ] **US-336** — Map has no current-location dot, recentre button, clustering, map style or attribution, opens on the wrong place, and its search button overlaps the filter chips
-- [ ] **US-337** — Search shows nothing for no results or short queries, and the list lacks sorting, sections, bulk actions and manual sync
-- [ ] **US-338** — Widget is always locked or stale
-- [ ] **US-339** — About 130 user-facing strings are hard-coded in Compose and services; most of strings.xml is unused
-- [ ] **US-340** — TalkBack cannot name the record button; settings switches are unlabeled, and brand colours fail WCAG contrast
-- [ ] **US-341** — System-bar insets are applied twice, the keyboard covers form fields, and dark mode starts on a white window
-- [ ] **US-342** — No Android test covers a screen, ViewModel or navigation route, which is how dead buttons passed as done
 
 > **What this audit found.** The previous version of this section listed two open
 > gaps and implied everything else was shippable. In fact neither app could build

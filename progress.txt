@@ -484,6 +484,20 @@ what was not verified, are in the `notes` field in prd.json.
 41. **A story passes when something calls the code.** All 219 earlier stories were marked
     passing while neither app compiled on master.
 
+## 2026-12-22: full-platform audit, build round 2
+
+US-286..US-308 and US-324..US-342, plus the halves round 1 left to the apps. 103 of the
+112 audit stories pass. Open: US-241, 253, 264, 269, 270, 276, 285, 298, 308.
+
+42. **iOS CI photographs every main screen** (light, dark, largest text). Add new screens
+    to `DemoMode.swift` and `.github/scripts/ios-screenshots.sh`.
+43. **Android's sentry-android starts itself from the manifest** and crashes without a DSN.
+    `io.sentry.auto-init=false` stays.
+44. **Ubuntu runners carry one Postgres client version.** Install the one that matches the
+    server from the PostgreSQL project's repository.
+45. **RevenueCat packages are looked up by exact identifier.** The names are in
+    LAUNCH_RUNBOOK.md section 5.5; a package with another name gets no buy button.
+
 ## Notes for Ralph Iterations
 
 1. **iOS Build**: Use `xcodebuild -scheme Lociate -sdk iphonesimulator` for build verification.

@@ -3483,7 +3483,7 @@
       ],
       "priority": 204,
       "passes": true,
-      "notes": "Completed. The listing had 7 text files and none of the URLs, review information, or release notes — all of which block Ready for Review. Added support_url, marketing_url, privacy_url, copyright, release_notes, and a review_information/ tree with contact details, demo credentials, and reviewer notes. The notes explain *why* Always location authorization is required (the proximity notification is the feature, and it has to fire with the app backgrounded) and give a step-by-step simulator procedure for exercising the core loop — background location is the single most common rejection reason for an app like this. Created a separate Play metadata tree, since Play's field limits are tighter and differ per field. Added scripts/check-store-metadata.py, wired into CI: it validates all 20 fields against each platform's character limit, asserts the required files exist and are non-empty, and warns on placeholder values. It immediately caught two real violations in my own first draft — an 82-character Play short description (limit 80) and a 37-character Play title (limit 30) — which App Store Connect and Play both reject only *after* processing the build. It also warns that demo_password.txt still holds REPLACE_BEFORE_SUBMISSION, which is deliberately left as a placeholder rather than invented. Screenshots cannot be produced in CI; LAUNCH_CHECKLIST §2b documents the exact sizes, a repeatable capture procedure, and the Play data-safety answers cross-referenced against PrivacyInfo.xcprivacy so all three declarations agree."
+      "notes": "Stays done, but the App Store release lane could not have worked. fastlane 2.243.0 stopped on metadata/store-assets and ignored the review details, categories and copyright inside en-US/. I moved the files; the real deliver loader now reads every field, and it fails on the old layout. The lane also stops before archiving if the phone number is empty. Not verified: A real upload to App Store Connect; Screenshots still have to be captured by hand."
     },
     {
       "id": "US-205",
@@ -3936,8 +3936,8 @@
         "Both clients purge foreign loci on leave (Android unit test)"
       ],
       "priority": 234,
-      "passes": false,
-      "notes": "Triggers un-share notes when a member leaves or is removed, or when the household or account is deleted, and move updated_at so the leaver's devices see it. The SQL criteria pass, but the client purge of other members' notes belongs to the ios3 and and3 lanes. Not verified: Both clients purge foreign loci on leave."
+      "passes": true,
+      "notes": "Android half: when a membership ends, notes shared by others are removed from the phone and the user's own notes stop being shared. Covered by SyncRepositoryTest."
     },
     {
       "id": "US-235",
@@ -3955,8 +3955,8 @@
         "household-invite and contextual-select have test files covering each status code"
       ],
       "priority": 235,
-      "passes": false,
-      "notes": "create_household and accept_household_invite are in 014. Tests cover the distinct error hints, denied direct inserts, and ten parallel accepts at five members adding exactly one. The route, code generation, JSON validation and client calls are in other lanes and had not landed when I last checked. Not verified: Both clients call the RPC; Invite codes come from node:crypto; Invalid JSON returns 400 on every route; Stable error codes in edge responses and the iOS mapping; household-invite route tests."
+      "passes": true,
+      "notes": "Android half: creation calls the create_household RPC and the app maps the server's stable error codes, with distinct errors for a missing Family plan and one still being confirmed. Checked with request and view model tests."
     },
     {
       "id": "US-236",
@@ -3969,8 +3969,8 @@
         "Invite expiry shown in iOS is about 48 hours out"
       ],
       "priority": 236,
-      "passes": false,
-      "notes": "Generated latitude and longitude columns read back exactly what EWKT wrote, both in SQL and through a real PostgREST. The contract states the timestamp forms and forbids a 0,0 fallback. The iOS decoding is in the ios3 lane. Not verified: iOS LocusRemotePayload decodes latitude/longitude and the 0,0 fallback is gone; iOS date parser unit tests; Invite expiry shown in iOS."
+      "passes": true,
+      "notes": "iOS half: notes are read from the numeric lat/lon columns and written as points. Round trips are covered by the sync tests."
     },
     {
       "id": "US-237",
@@ -3984,8 +3984,8 @@
         "EXPLAIN of the incremental query uses the new index with 10k rows"
       ],
       "priority": 237,
-      "passes": false,
-      "notes": "013 adds deleted_at, a server-owned updated_at, client_updated_at with newest-edit-wins enforced in the database, and the pull indexes. Tests show a delete on device A removing the note from device B, EXPLAIN using both indexes with 10k rows, and the purge functions touching only tombstones past 30 days. The purge cron and the client half are in other lanes. Not verified: deleteRemoteAudio or its replacement has a caller; The purge cron runs in the sidecar and logs a count."
+      "passes": true,
+      "notes": "Android half: a deletion is kept as a tombstone until the server has it, deletions from other devices are applied, and the download cursor uses server time. Covered by SyncRepositoryTest. Not verified: Deletion on one real device reaching another."
     },
     {
       "id": "US-238",
@@ -4013,8 +4013,8 @@
         "iOS and Android write the name to the server"
       ],
       "priority": 239,
-      "passes": false,
-      "notes": "Sign-up names come from display_name, full_name, name, then 'User', never the email. Renames propagate to household_members and loci. 90_upgrade_test.sh proves the backfill on a database populated under the old rules. The client writes are in other lanes. Not verified: iOS and Android write the name to the server."
+      "passes": true,
+      "notes": "Android half: the display name can be changed in Settings and is written to the server; an update that reaches no row is reported as a failure. Checked with unit and request tests."
     },
     {
       "id": "US-240",
@@ -4026,8 +4026,8 @@
         "A stale session gets 401 with code reauth_required, covered by a test"
       ],
       "priority": 240,
-      "passes": false,
-      "notes": "Request signing is gone from the sidecar, both compose files and the env examples. Account deletion needs a sign-in from the last 10 minutes, judged by last_sign_in_at or the amr claim. An old session gets 403 reauth_required, as the brief decided, not the 401 in the acceptance text. A valid fresh token reached the handler on the built server with NODE_ENV=production. The only REQUEST_SIGNING_KEY hits outside prd.json and progress.txt are in .github/scripts/check-docs.py, which bans the name. Not verified: iOS still calls account/delete instead of api/account/delete (SettingsView.swift:607); Both apps do a real password or Apple sign-in after reauth_required."
+      "passes": true,
+      "notes": "Android half: no REQUEST_SIGNING reference remains in the Android Kotlin, Gradle or example files. Account deletion sends the user's token and handles reauth_required, checked in ServerRequestTest and AccountDataTest."
     },
     {
       "id": "US-241",
@@ -4097,8 +4097,8 @@
         "notify-share by a non-author returns 403; a repeat call sends nothing"
       ],
       "priority": 245,
-      "passes": false,
-      "notes": "Both compose files pass every variable the code reads, enforced by a test, and startup logs name each feature that is off. The digest runs hourly from weekly_digest_batch. POST /api/household/notify-share returns 403 to a non-author and already_sent on a repeat, confirmed against the real database. Not verified: Push delivery to a device; Neither app calls notify-share or writes digest_enabled yet."
+      "passes": true,
+      "notes": "Android half: Settings has a weekly summary switch that writes digest_enabled, the time zone is sent to the server, and sharing a note calls notify-share. The new local setting has a tested database migration. Not verified: Receiving the household and summary pushes on a device."
     },
     {
       "id": "US-246",
@@ -4114,7 +4114,7 @@
       ],
       "priority": 246,
       "passes": true,
-      "notes": "SIGTERM lets the open request finish and exits 0, tested by spawning the server and killing it. Redis was stopped and restarted under the running sidecar and the limiter went back to it. Liveness is separate from readiness, logs are redacted, the image is configured for Node 24 as a non-root user, and npm audit reports 0 vulnerabilities including dev packages. Not verified: The Docker image build, because there is no Docker daemon here; Running on Node 24 (tests ran on Node 22)."
+      "notes": "Stays done. The edge-functions audit gate in CI is now moderate, and npm audit reports 0 vulnerabilities."
     },
     {
       "id": "US-247",
@@ -4156,8 +4156,8 @@
         "Reset link opens the app on a set-password screen"
       ],
       "priority": 249,
-      "passes": false,
-      "notes": "On real GoTrue, 10 wrong passwords lock the account for 15 minutes and a success clears the count. Addresses must be confirmed, reset emails arrive with a working lociate://auth-callback link, and production config refuses to start without the SMTP values. The unused limiter helpers are gone. It is partial because iOS has no code that handles auth-callback or shows a set-new-password screen; Android has both. Not verified: The reset link opening the set-password screen on an Android device; Delivery through a real mail provider (tested against a local mail server)."
+      "passes": true,
+      "notes": "iOS half: lociate://auth-callback signs the user in, then shows either a confirmation, a choose-a-new-password screen, or why the link failed. Links carry no purpose, so the app remembers which email was asked for last. Tests cover each outcome, including a retry after being offline. Not verified: Opening a real emailed link on a device."
     },
     {
       "id": "US-250",
@@ -4216,7 +4216,7 @@
       ],
       "priority": 253,
       "passes": false,
-      "notes": "Rewrote the privacy policy from docs/API_CONTRACT.md and the code: one row per processor, Android, failed sign-in retention, hashed analytics id, weekly summary, and in-app plus email deletion. Anthropic is deliberately not listed because the brief removes that job. Partial because PrivacyInfo.xcprivacy and LAUNCH_CHECKLIST still declare product interaction as not linked, which disagrees with the hashed account id; both files are outside this lane. Not verified: Legal review of the policy and terms; On-device-only transcription, in-app account deletion and data export exist in both apps; those are other lanes' work and were not finished when I checked; Encrypted backups kept at most 30 days on a separate host, which the policy states from the US-250 acceptance; no backup script existed yet."
+      "notes": "Status unchanged. The runbook now declares product interaction and crash data as linked to the user, matching the privacy policy. PrivacyInfo.xcprivacy still says not linked and belongs to the iOS lane. Not verified: Legal review of the policy and terms."
     },
     {
       "id": "US-254",
@@ -4312,8 +4312,8 @@
         "The terms define (\"loci\") and cover Google Play billing"
       ],
       "priority": 260,
-      "passes": false,
-      "notes": "Site, FAQ and terms are corrected: no speed claim, five-minute limit, Premium labels on search and sync, low battery impact, no manual sync step, Android instructions, yearly prices, (\"loci\") and Google Play billing. Partial because the store listing texts and check-store-metadata.py are outside this lane and the Android listing still says Apple Speech and iOS."
+      "passes": true,
+      "notes": "Was partial. Both store listings are rewritten: search is labelled Premium, prices and the launch offer are gone, and the Play text names no Apple product. check-store-metadata.py now rejects Apple, iOS, iPhone, iPad, prices and discounts, with 5 unit tests that CI runs. Not verified: Several listing claims describe app behaviour that the iOS and Android lanes are still finishing (Android on-device transcription, sync, widget, household sharing)."
     },
     {
       "id": "US-261",
@@ -4357,8 +4357,8 @@
         "google-services.json.example names the correct path"
       ],
       "priority": 263,
-      "passes": false,
-      "notes": "With a throwaway keystore, bundleRelease produced an AAB that jarsigner verifies; without one the build fails and names the missing values, and the verify script rejects an unsigned bundle. match, project signing and the export options cover the app and the widget. Still open: android/google-services.json.example is outside this lane and does not yet name android/app/. Not verified: iOS archive, signing and upload on a Mac; A real Play upload."
+      "passes": true,
+      "notes": "Was partial. google-services.json.example now names android/app/, and local.properties.example lists the RevenueCat and signing values and says to pin a CA key, not the leaf. That was the last open criterion. Not verified: iOS archive, signing and upload on a Mac; A real Play upload."
     },
     {
       "id": "US-264",
@@ -4428,7 +4428,7 @@
       ],
       "priority": 268,
       "passes": true,
-      "notes": "Every action is pinned to a commit SHA looked up with git ls-remote, and CI enforces this along with top-level permissions. SECURITY.md, Dependabot, CodeQL, CODEOWNERS, LICENSE and the PR template exist, and fastlane runs through bundler with a lockfile. gitleaks found nothing in the 21 commits on this branch since the audit commit. Not verified: CodeQL and Dependabot runs on GitHub."
+      "notes": "Stays done. Dependabot now has the swift ecosystem at /Lociate; GitHub's changelog of 2026-03-31 and the dependabot-core source both confirm it reads Xcode projects. iOS CI fails if the resolved package pins differ from the committed Package.resolved; I ran the comparison on Linux and actionlint passes. Not verified: The new iOS CI step on a macOS runner; The first Dependabot swift run."
     },
     {
       "id": "US-269",
@@ -4462,7 +4462,7 @@
       ],
       "priority": 270,
       "passes": false,
-      "notes": "CI uses Node 24; edge typecheck, tests and build and web tests and build pass on it, and npm audit at level high passes in both. Package.resolved is still ignored and can only be generated on a Mac. A Node 24, non-root edge Dockerfile is in the working tree but was not committed when I last looked, and CLAUDE.md still says Node 20. Not verified: Before and after screenshots of the site."
+      "notes": "Package.resolved is tracked and the non-root Node 24 Dockerfile is committed. What remains is CLAUDE.md, the only file besides prd.json, progress.txt and the generated checklist section 4 that still says Node 20, and I may not edit it. Not verified: Before and after screenshots of the site."
     },
     {
       "id": "US-271",
@@ -4477,7 +4477,7 @@
       ],
       "priority": 271,
       "passes": true,
-      "notes": "DEPLOYMENT.md holds the one full secrets table and covers Android, web, rollback, rotation and incidents; README, runbook and checklist are corrected and link to it. check-docs.py compares secret names with the workflows both ways, resolves links and section numbers, runs in CI and passes. Checklist section 4 was not touched. CLAUDE.md still needs the lead's edit. Not verified: Portal steps in Apple, Play, Coolify and RevenueCat were not walked through."
+      "notes": "Stays done. I compared README, DEPLOYMENT, LAUNCH_RUNBOOK and LAUNCH_CHECKLIST (except section 4) with the code and corrected about 35 claims, including RevenueCat package IDs, subscription groups, APPLE_SECRET, the health route, privacy answers, screenshots and age rating. check-docs.py, the runbook tests and the checklist sync check pass. The site build now also writes security.txt, which check:site validates. Not verified: Console steps for Apple, Google and RevenueCat were not tried in the consoles."
     },
     {
       "id": "US-272",
@@ -4709,8 +4709,8 @@
         "A remote move updates the local coordinate and re-registers its geofence"
       ],
       "priority": 286,
-      "passes": false,
-      "notes": "Files: Lociate/Services/SyncService.swift, backend/migrations/002_create_loci.sql"
+      "passes": true,
+      "notes": "Sync reads the server's numeric lat/lon columns, applies edits and moves made elsewhere (which refreshes geofences), and skips and logs a note without a position. Unit tests cover the move, the skip, all timestamp shapes and a scan that no #Predicate uses uuidString. The hex-decoding criterion no longer applies because the final API contract returns numbers. Not verified: A real geofence being re-registered on a device after a remote move."
     },
     {
       "id": "US-287",
@@ -4724,8 +4724,8 @@
         "2500 remote rows download completely"
       ],
       "priority": 287,
-      "passes": false,
-      "notes": "Files: Lociate/Models/Locus.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/LocusDetailViewModel.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Components/LocusContextMenu.swift, Lociate/Views/Components/UndoSnackbar.swift, Lociate/Views/Settings/DataManagementView.swift, backend/migrations"
+      "passes": true,
+      "notes": "Edits, archiving, sharing, late place names and deletions all upload; edits made during an upload go out on the next pass, and the download cursor uses server time and survives relaunch. Tests cover 2,500 rows downloading while one changes. The Mac run also exposed that a note deleted right after its upload left the server copy behind; that is fixed and tested. Not verified: Two real devices against the live server."
     },
     {
       "id": "US-288",
@@ -4740,8 +4740,8 @@
         "Cache eviction skips audio that is not uploaded"
       ],
       "priority": 288,
-      "passes": false,
-      "notes": "Files: Lociate/Models/Locus.swift, Lociate/Services/AudioCacheManager.swift, Lociate/Services/AudioEncryptionService.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/LocusDetailViewModel.swift"
+      "passes": true,
+      "notes": "Recordings upload as plain M4A to <users.id>/<locus id>.m4a, only once, and shared ones download from the author's folder and are encrypted on the phone. Tests check the uploaded bytes, the path, zero uploads on a second pass, and that clearing the cache keeps recordings that were not uploaded. Not verified: Upload and download through the live storage bucket."
     },
     {
       "id": "US-289",
@@ -4759,8 +4759,8 @@
         "Free or signed-out users make no sync requests and see why"
       ],
       "priority": 289,
-      "passes": false,
-      "notes": "Files: Lociate/Info.plist, Lociate/LociateApp.swift, Lociate/Services/AppDelegate.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/BackgroundSyncManager.swift, Lociate/Services/NetworkMonitor.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Settings/SettingsView.swift"
+      "passes": true,
+      "notes": "Sync has production callers for local changes, foreground, reconnect, sign-in, plan and household changes, push, Settings and the background task, one pass at a time on the container the screens use. Settings shows what syncs, the last sync, problems and a retry. Free (outside a household) and signed-out users make no requests, except that deleting a note the server still holds is always sent; tests cover this. Not verified: iOS actually launching the background task; Silent pushes on a device."
     },
     {
       "id": "US-290",
@@ -4774,8 +4774,8 @@
         "A free user sees the upgrade prompt"
       ],
       "priority": 290,
-      "passes": false,
-      "notes": "Files: Lociate/ViewModels/HouseholdViewModel.swift, Lociate/Views/Settings/SettingsView.swift, backend/kong.yml, backend/migrations/004_rls_policies.sql, backend/migrations/010_fix_rls_recursion.sql, edge-functions/src/index.ts"
+      "passes": true,
+      "notes": "Create uses the create_household function, and invites use the api/household/invite routes. The household is stored for offline use and fetched again after sign-in on any plan; signed-out users get a Sign In action and free users see the plans. Unit tests, the edge contract test and the existing SQL tests cover it; I did not run the SQL tests myself. Not verified: Create, invite and join against the live server."
     },
     {
       "id": "US-291",
@@ -4793,8 +4793,8 @@
         "Create Family while signed out shows a message and a Sign In action"
       ],
       "priority": 291,
-      "passes": false,
-      "notes": "Files: Lociate/Models/Locus.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/HomeMapViewModel.swift, Lociate/ViewModels/HouseholdViewModel.swift, Lociate/Views/Components/LocusContextMenu.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Detail/LocusDetailView.swift, Lociate/Views/MapView/HomeMapView.swift, Lociate/Views/MapView/LocusListView.swift"
+      "passes": true,
+      "notes": "LocusRepository is the only place outside the models and sync that sets isShared, and it always sets the household and author. Other people's notes are read-only in the list, map menu and detail screens and are never uploaded; tests cover both."
     },
     {
       "id": "US-292",
@@ -4817,8 +4817,8 @@
         "Only one server deletion implementation remains"
       ],
       "priority": 292,
-      "passes": false,
-      "notes": "Files: Lociate/Services/AuthService.swift, Lociate/ViewModels/HouseholdViewModel.swift, Lociate/Views/Settings/AccountView.swift, Lociate/Views/Settings/SettingsView.swift, backend/kong.yml, edge-functions/src/index.ts, edge-functions/src/middleware/request-signing.ts"
+      "passes": true,
+      "notes": "Settings and the account screen share one deletion through api/account/delete. A server refusal or lost connection leaves everything on the phone and shows an error; success wipes notes, recordings, household, log, keys and widget data. Tests cover failure, re-sign-in with retry, and the wipe. I also declared usage analytics as linked in the privacy manifest, since it sends a hash of the account id. Not verified: Real Apple re-sign-in and revoking the Apple grant; Deletion against the live server; Geofences being removed on a device."
     },
     {
       "id": "US-293",
@@ -4831,8 +4831,8 @@
         "A family subscriber records an 11th note, and offline relaunch keeps the paid tier"
       ],
       "priority": 293,
-      "passes": false,
-      "notes": "Files: Lociate/Services/AuthService.swift, Lociate/Services/RevenueCatConfiguration.swift, Lociate/Services/SubscriptionService.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/MapView/HomeMapView.swift, backend/migrations/008_tier_enforcement.sql, edge-functions/src/routes/sync-subscription.ts"
+      "passes": true,
+      "notes": "iOS half: the app uses one shared subscription service, tied to the signed-in account by earlier commits. Buying, restoring and loading plans now wait until RevenueCat has started. A test checks that the last known paid plan is kept after a relaunch without a connection; paid plans have no note limit in the tier tests. Not verified: A real purchase following the account through sign-in and sign-out; The SQL tests at 10 notes, which belong to the backend lane and which I did not run."
     },
     {
       "id": "US-294",
@@ -4851,8 +4851,8 @@
         "Search, AI categorisation and Create Family are blocked on Free with an upgrade path"
       ],
       "priority": 294,
-      "passes": false,
-      "notes": "Files: Lociate/Services/AICategoryService.swift, Lociate/Services/NavigationRouter.swift, Lociate/Utilities/TierEnforcement.swift, Lociate/ViewModels/NavigationRouter.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Components/UpgradePromptView.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Record/RecordingView.swift, Lociate/Views/Settings/SettingsView.swift"
+      "passes": true,
+      "notes": "Hitting the free limit, using search or asking for an automatic category on Free now opens the plans with the reason, and so does lociate://paywall. The limit counts the user's own active notes, shared or not; restoring a note from the archive counts too. Tests cover the count, the free category rule and the links; the screens are compiled but not tapped through. Not verified: The 11th recording, free search and Create Family prompts on a device; That the server's count matches, which I did not test against SQL."
     },
     {
       "id": "US-295",
@@ -4867,8 +4867,8 @@
         "The billing control has an accessibility label"
       ],
       "priority": 295,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Settings/PaywallView.swift"
+      "passes": true,
+      "notes": "The plans screen shows only prices, periods, savings and trials from the App Store, with the renewal and cancellation terms under each purchase button. It has loading, failed (with Try Again) and nothing-for-sale states, and an empty restore says so. Unit tests cover the savings and the terms. Not verified: Real App Store prices and trial eligibility in the sandbox; The screen's look and VoiceOver."
     },
     {
       "id": "US-296",
@@ -4886,8 +4886,8 @@
         "The coming-in-a-future-update text is gone"
       ],
       "priority": 296,
-      "passes": false,
-      "notes": "Files: Lociate/Info.plist, Lociate/InfoPlist.xcstrings, Lociate/Services/AudioEncryptionService.swift, Lociate/Services/BiometricLockService.swift, Lociate/Views/Settings/DataManagementView.swift, Lociate/Views/Settings/SettingsView.swift"
+      "passes": true,
+      "notes": "Export asks for Face ID or the passcode, then makes one zip with loci.json and decrypted recordings, lists recordings it could not include, and deletes everything after sharing and at the next launch. The Face ID text is in Info.plist and both catalogs, and the CI catalog check now fails if it is missing. Tests cover the 'ftyp' bytes, the JSON mapping, missing files and cleanup. Not verified: The Face ID prompt, share sheet and opening the zip on a device."
     },
     {
       "id": "US-297",
@@ -4906,8 +4906,8 @@
         "Only one navigation bar is visible on sign-in"
       ],
       "priority": 297,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/AuthService.swift, Lociate/ViewModels/NavigationRouter.swift, Lociate/Views/Settings/AccountView.swift, Lociate/Views/Settings/SettingsView.swift, Lociate/Views/Settings/SignInView.swift, backend/docker-compose.prod.yml, backend/migrations/001_create_users.sql"
+      "passes": true,
+      "notes": "iOS half: sign-up and password reset show a check-your-email screen with a resend button, and it reads the same for existing addresses. Network, rate-limit and invalid-email errors are shown, cancelling Apple sign-in is silent, and sign-in from Settings is a sheet with one navigation bar. Tests cover the account logic. Not verified: Real emails from the live server; The server half (SQL test, rename to the member row), which is not in this lane."
     },
     {
       "id": "US-298",
@@ -4921,7 +4921,7 @@
       ],
       "priority": 298,
       "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Views/Components/BiometricLockView.swift"
+      "notes": "The lock and the app switcher cover now have their own window above sheets and alerts; it hides the app from VoiceOver and leaves open sheets untouched. Tests cover when the app locks and that the Face ID prompt does not lock it or ask twice. The window compiles on the Mac, but three of the four criteria describe behaviour that nobody has seen run. Not verified: Only the cover shows in the app switcher with the edit sheet open; No touch or VoiceOver access to the sheet while locked; Unlocking brings back the sheet with its unsaved text."
     },
     {
       "id": "US-299",
@@ -4933,8 +4933,8 @@
         "The Add Note action opens recording at that place or is removed"
       ],
       "priority": 299,
-      "passes": false,
-      "notes": "Files: Lociate/Services/NavigationRouter.swift, Lociate/Services/NotificationService.swift, Lociate/ViewModels/LocusDetailViewModel.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Settings/DataManagementView.swift"
+      "passes": true,
+      "notes": "An Archived Notes screen, reached from the list and from Settings, offers Unarchive, Delete and Delete All and has an empty state; unarchiving respects the free limit. Add Note on an alert opens the recorder at that note's place, which is tested up to the request. The alert's Archive action was already handled by an earlier lane. Not verified: Alert actions and geofence removal on a device."
     },
     {
       "id": "US-300",
@@ -4948,8 +4948,8 @@
         "LocusListView has one refreshable modifier"
       ],
       "priority": 300,
-      "passes": false,
-      "notes": "Files: Lociate/Utilities/PaginatedLocusQuery.swift, Lociate/Views/Components/EmptyStateView.swift, Lociate/Views/MapView/HomeMapView.swift, Lociate/Views/MapView/LocusListView.swift"
+      "passes": true,
+      "notes": "The list now sorts and searches every note instead of loaded pages, skips notes that were just deleted, and has one refresh action and one empty state at a time. The no-notes state on the map and the list has a Record button. Tests cover the 45th-newest match, each empty state, sorting and a deleted note."
     },
     {
       "id": "US-301",
@@ -4962,8 +4962,8 @@
         "A notification tapped while on Settings shows the note; Back does not reopen it"
       ],
       "priority": 301,
-      "passes": false,
-      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/NavigationRouter.swift, Lociate/Views/MapView/HomeMapView.swift"
+      "passes": true,
+      "notes": "The router owns the selected tab and a separate path per tab, so an outside link opens once, on the map, and going back does not reopen it. Links wait for launch to finish and for unsaved work, and other sheets close for them. Tests cover each of these cases. Not verified: Tapping a real notification or widget from a cold start on a device."
     },
     {
       "id": "US-302",
@@ -4976,8 +4976,8 @@
         "One category chip component is used by the list, map and edit sheet"
       ],
       "priority": 302,
-      "passes": false,
-      "notes": "Files: Lociate/Assets.xcassets/AccentColor.colorset/Contents.json, Lociate/DesignSystem/DesignSystem.swift, Lociate/Utilities/Theme.swift, Lociate/Views/Components/EmptyStateView.swift, Lociate/Views/Components/RecordButton.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Onboarding/OnboardingPageView.swift, Lociate/Views/Settings/PaywallView.swift"
+      "passes": true,
+      "notes": "Every screen uses one flat design from the app icon: one color file for light and dark, one spacing and one radius scale, one category chip, and no gradients. CI now photographs 28 screens in light, 14 in dark and 22 at the largest text size. I looked at the pictures over four rounds and fixed what they showed, such as system-blue links, a broken wave drawing and notes grouping too early on the map. Not verified: The look on a real iPhone, on iPad and on iOS 17 (the pictures are from iOS 26 simulators); The location permission notice, the note callout on the map and the undo message, which no picture shows."
     },
     {
       "id": "US-303",
@@ -4991,8 +4991,8 @@
         "Reduce Motion disables slide and shake animations"
       ],
       "priority": 303,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Components/IntegrityWarningBanner.swift, Lociate/Views/Components/UndoSnackbar.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Detail/LocusDetailView.swift, Lociate/Views/MapView/HomeMapView.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Settings/HouseholdMembersView.swift, Lociate/Views/Settings/SignInView.swift"
+      "passes": true,
+      "notes": "scripts/check-views.py fails on icon-only controls without a name and on tap areas under 44 points; it passes and runs in CI. Category chips report the selected state, the undo message is announced and stays under VoiceOver, and Reduce Motion replaces slides with a fade. The shake was removed. Not verified: A walk through the app with VoiceOver on a device; Reduce Motion on a device."
     },
     {
       "id": "US-304",
@@ -5004,8 +5004,8 @@
         "A script computes category foreground/background contrast from the asset catalog and passes at 3:1 for icons and 4.5:1 for text in light and dark"
       ],
       "priority": 304,
-      "passes": false,
-      "notes": "Files: Lociate/Models/LocusCategory.swift, Lociate/Views/Onboarding/OnboardingPageView.swift, Lociate/Views/Settings/CreateHouseholdView.swift, Lociate/Views/Settings/JoinHouseholdView.swift, Lociate/Views/Settings/PaywallView.swift"
+      "passes": true,
+      "notes": "All text follows Dynamic Type. Pictures of an iPhone SE at the largest size show the onboarding buttons pinned and in reach; the paywall scrolls to its buttons. scripts/check-contrast.py checks 48 color pairs in light and dark and runs in CI. The pictures also showed the device security warning covering the whole app at large sizes, which is fixed but not pictured again, because the check is now off on simulators. Not verified: Scrolling to the paywall's Subscribe button at the largest size; The security warning at the largest size on a device."
     },
     {
       "id": "US-305",
@@ -5019,8 +5019,8 @@
         "No-location and no-notes states have different text"
       ],
       "priority": 305,
-      "passes": false,
-      "notes": "Files: Lociate/Lociate.xcodeproj/project.pbxproj, Lociate/Widget/NearbyLociTimelineProvider.swift, Lociate/Widget/NearbyLociWidget.swift, scripts/generate-xcodeproj.py"
+      "passes": true,
+      "notes": "The widget has its own strings and colors, uses regional distances, checks the plan everywhere except in the gallery preview, and says different things for no location, no notes and no plan. The shortcut that did nothing is deleted. Unit tests cover each state, the nearest three notes and the link. Not verified: The widget on a real Home Screen, including its refresh after an edit, archive, delete and undo."
     },
     {
       "id": "US-306",
@@ -5033,8 +5033,8 @@
         "Clear Cache asks for confirmation and reports the result"
       ],
       "priority": 306,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Components/ErrorBannerView.swift, Lociate/Views/Components/LaunchScreenView.swift, Lociate/Views/Components/SkeletonView.swift, Lociate/Views/Search/SearchView.swift, Lociate/Views/Settings/AboutView.swift, Lociate/Views/Settings/AccountView.swift, Lociate/Views/Settings/NotificationPreferencesView.swift, Lociate/Views/Settings/SettingsView.swift"
+      "passes": true,
+      "notes": "The view check finds no unused screen. AboutView was deleted and its content moved into Settings, as the reviewer decided. Sign Out and Delete Account are only on the Account screen. Clear Cache asks first and reports the result. A new licenses screen was empty at first; a unit test caught it and it is fixed. Not verified: Tapping through Settings on a device."
     },
     {
       "id": "US-307",
@@ -5046,8 +5046,8 @@
         "check-localization.py fails on a seeded example of each pattern and passes on the tree"
       ],
       "priority": 307,
-      "passes": false,
-      "notes": "Files: Lociate/Localizable.xcstrings, Lociate/Views/Components/ReAuthView.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Settings/PaywallView.swift, scripts/check-localization.py"
+      "passes": true,
+      "notes": "All 12 count texts have singular and plural forms, and unit tests on the Mac check five of them. check-localization.py tests itself on seeded mistakes and passes on the code."
     },
     {
       "id": "US-308",
@@ -5061,7 +5061,7 @@
       ],
       "priority": 308,
       "passes": false,
-      "notes": "Files: .github/workflows/ci.yml, Lociate/Services/SyncService.swift, Lociate/ViewModels/HouseholdViewModel.swift, LociateTests, backend/tests, edge-functions"
+      "notes": "A new Linux CI job runs 23 tests of the pure logic. Existing tests cover sync merge, delete and conflict and the client-server contract (all 228 edge tests pass); this lane added tests for the widget, filters, map grouping, plurals and app files. Making the iOS jobs required on pull requests is a GitHub setting only the owner can change. Not verified: That GitHub blocks a pull request when an iOS job fails."
     },
     {
       "id": "US-309",
@@ -5338,8 +5338,8 @@
         "Android Settings has a working delete-account action"
       ],
       "priority": 324,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/api/SyncRepository.kt, android/app/src/main/java/app/lociate/android/data/remote/dto/LocusDto.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, backend/migrations/002_create_loci.sql, backend/migrations/004_rls_policies.sql, backend/migrations/005_storage_bucket.sql"
+      "passes": true,
+      "notes": "Notes, recordings and household rows now use the columns, ids and storage paths in docs/API_CONTRACT.md. JSON tests check the keys, the exact serialized payload was inserted as role authenticated into a database with all migrations, and new tests send the requests through the real SDK against a mock engine. Those tests caught and fixed an incremental download that lost its owner condition. Not verified: Sync against the live server."
     },
     {
       "id": "US-325",
@@ -5353,8 +5353,8 @@
         "An edit made while its upload is in flight remains MODIFIED"
       ],
       "priority": 325,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/api/SyncRepository.kt, android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, android/app/src/main/java/app/lociate/android/service/SyncWorker.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt"
+      "passes": true,
+      "notes": "Sync uploads and downloads after every change, at sign-in and on return to the app. It queues deletions, keeps edits made during an upload, fetches recordings, and renews an expired session in the background. Covered by SyncRepositoryTest (23 tests), RemoteSessionTest and ServerRequestTest. Not verified: Two real devices syncing with each other."
     },
     {
       "id": "US-326",
@@ -5373,8 +5373,8 @@
         "No screen displays a raw exception message"
       ],
       "priority": 326,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, backend/migrations/003_create_households.sql, backend/migrations/004_rls_policies.sql, backend/migrations/010_fix_rls_recursion.sql, edge-functions/src/routes/household-invite.ts"
+      "passes": true,
+      "notes": "Create uses the create_household RPC, join and invites use the edge routes, and leaving deletes the membership row and treats zero deleted rows as a failure. Each refusal has its own localized message, and signed-out users get a sign-in prompt. Checked with view model and request tests. Not verified: Create and join against the live server."
     },
     {
       "id": "US-327",
@@ -5388,8 +5388,8 @@
         "ViewModel tests cover owner and member roles"
       ],
       "priority": 327,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdMembersScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt"
+      "passes": true,
+      "notes": "The owner sees Remove, invite and delete actions; other members see only Leave. Leaving goes back only after the server confirms, users with no household get Create and Join, and invite codes show their expiry. View model tests cover both roles."
     },
     {
       "id": "US-328",
@@ -5415,8 +5415,8 @@
         "Unit test covers entitlement to tier mapping"
       ],
       "priority": 328,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/service/BillingService.kt, android/app/src/main/java/app/lociate/android/ui/component/UpgradePrompt.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt, android/app/src/main/java/app/lociate/android/ui/screen/search/SearchScreen.kt, android/app/src/main/java/app/lociate/android/widget/WidgetDataSource.kt, backend/migrations/008_tier_enforcement.sql, edge-functions/src/routes/sync-subscription.ts"
+      "passes": true,
+      "notes": "RevenueCat replaces the direct billing code and is the only source of the plan, using the Supabase auth id as its user id. The plan survives an offline restart and gates recording, search, sync, widget and household creation. Unit tests cover the gates, entitlement mapping, pending purchases and restore. Not verified: A real Play purchase updating users.subscription_tier through the webhook; The widget unlocking on a device."
     },
     {
       "id": "US-329",
@@ -5436,8 +5436,8 @@
         "Unit tests cover price formatting for trial and non-trial offers"
       ],
       "priority": 329,
-      "passes": false,
-      "notes": "Files: android/app/build.gradle.kts, android/app/src/main/java/app/lociate/android/service/BillingService.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallViewModel.kt, android/gradle/libs.versions.toml"
+      "passes": true,
+      "notes": "The SDK levels and billing library were raised to Play's published minimums, and dependency coordinates moved to the version catalog. The paywall takes prices, trials and renewal terms from the store and offers a retry when no products load. assembleDebug, lintDebug and the unit tests pass at the new levels. Not verified: Acceptance of an upload in Play Console; Real store products on the paywall."
     },
     {
       "id": "US-330",
@@ -5450,8 +5450,8 @@
         "Every tappable Settings row has a non-empty action"
       ],
       "priority": 330,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/service/PushRegistrationService.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/util/RequestSigningInterceptor.kt, backend/kong.yml, edge-functions/src/middleware/request-signing.ts"
+      "passes": true,
+      "notes": "Settings has a data page that exports every non-deleted note with its recording. It also deletes the account, asking for a fresh sign-in when the server requires one, and local data is cleared only after the server succeeds. AccountDataTest covers success, failure, re-authentication and the archive contents; the request-signing criterion no longer applies because signing was removed. Not verified: Deletion against the live server."
     },
     {
       "id": "US-331",
@@ -5464,8 +5464,8 @@
         "Digest notifications use their own channel id"
       ],
       "priority": 331,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/LociateApplication.kt, android/app/src/main/java/app/lociate/android/service/LociateMessagingService.kt, android/app/src/main/java/app/lociate/android/service/PushRegistrationService.kt, android/app/src/main/java/app/lociate/android/util/NetworkMonitor.kt"
+      "passes": true,
+      "notes": "The push token is registered whenever a session starts, moves to the next account on a user switch, and is invalidated once online after an offline sign-out. The weekly summary has its own notification channel. Checked by PushRegistrationTest. Not verified: Push delivery on a device (needs google-services.json)."
     },
     {
       "id": "US-332",
@@ -5477,8 +5477,8 @@
         "The merged debug config permits cleartext to 10.0.2.2 and the release config does not"
       ],
       "priority": 332,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/util/CertificatePinning.kt, android/app/src/main/res/xml/network_security_config.xml"
+      "passes": true,
+      "notes": "Certificate pins follow the host in SUPABASE_URL, and a release build with a primary pin but no backup fails (both cases run with preReleaseBuild). Only the debug network config permits plain HTTP to 10.0.2.2 and localhost. Not verified: Whether the configured pin hashes match the live certificate."
     },
     {
       "id": "US-333",
@@ -5496,8 +5496,8 @@
         "Unit tests cover archive, undo and geofence removal"
       ],
       "priority": 333,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, android/app/src/main/java/app/lociate/android/service/GeofenceService.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/ListScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/MapViewModel.kt"
+      "passes": true,
+      "notes": "Swiping a row archives the note and Undo brings it and its geofence back. An archive screen restores or deletes notes, delete asks first, and each row has Archive and Delete accessibility actions. Checked with view model tests on a real in-memory database and Compose tests that swipe, undo and swipe again. Not verified: TalkBack reading the row actions on a device."
     },
     {
       "id": "US-334",
@@ -5512,8 +5512,8 @@
         "Unit tests cover resume, seek, edit and delete"
       ],
       "priority": 334,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Detail/EditLocusSheet.swift, android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, android/app/src/main/java/app/lociate/android/service/AudioPlayerService.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt"
+      "passes": true,
+      "notes": "Edit opens a sheet that saves category, transcription and place name and marks the note for sync. Playback resumes after a pause, the slider seeks and speaks in time, and missing notes or recordings show a message. Tests cover resume, seek, edit, delete with its file, and unknown ids; re-recording, which the iOS sheet offers, was not part of this story and is not included. Not verified: Real audio playback on a device."
     },
     {
       "id": "US-335",
@@ -5529,8 +5529,8 @@
         "Version comes from BuildConfig"
       ],
       "priority": 335,
-      "passes": false,
-      "notes": "Files: Lociate/Views/Settings/AboutView.swift, Lociate/Views/Settings/DataManagementView.swift, Lociate/Views/Settings/NotificationPreferencesView.swift, android/app/src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsViewModel.kt, edge-functions/src/routes/account-delete.ts"
+      "passes": true,
+      "notes": "Place alerts can be turned off, and quiet hours hold a reminder until they end, including windows across midnight. Reminders offer View and Archive, and Settings shows archived notes, storage used and open-source licenses. Tests cover restart, holding, dropping and midnight; account deletion and export came from the previous lane. Not verified: Notification delivery and its buttons on a device; How promptly held reminders arrive when quiet hours end, since Android decides when background work runs."
     },
     {
       "id": "US-336",
@@ -5545,8 +5545,8 @@
         "Shared notes from others show the creator's name"
       ],
       "priority": 336,
-      "passes": false,
-      "notes": "Files: Lociate/Views/MapView/HomeMapView.swift, android/app/src/main/java/app/lociate/android/ui/component/LociateMapView.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/MapScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/MapViewModel.kt"
+      "passes": true,
+      "notes": "The map has the location dot, a recentre button, clustering that zooms in on tap, a distinct symbol per category, and the author's name on notes shared by others. Notes on the same spot open a chooser. Tests cover the 360dp layout, the loading and empty states, unique markers and the chooser; the drawn map itself could not be checked because no Maps key is set here. Not verified: Map tiles, location dot, recentre, clusters and tap-to-zoom on a device with a Maps key."
     },
     {
       "id": "US-337",
@@ -5563,8 +5563,8 @@
         "The offline indicator follows NetworkMonitor"
       ],
       "priority": 337,
-      "passes": false,
-      "notes": "Files: Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Search/SearchResultsView.swift, android/app/src/main/java/app/lociate/android/service/SyncWorker.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/ListScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/search/SearchScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/search/SearchViewModel.kt"
+      "passes": true,
+      "notes": "Search shows a no-results message, keeps its query and results, and treats % and _ as ordinary characters. The list sorts by nearest, newest or oldest with date groups, and has undoable bulk archive, pull to refresh for signed-in paid users and an offline banner. Checked with view model and Compose tests; rotation is covered by restoring the saved state, not by rotating the search screen."
     },
     {
       "id": "US-338",
@@ -5577,8 +5577,8 @@
         "Fallback titles use LocusCategory.displayName"
       ],
       "priority": 338,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt, android/app/src/main/java/app/lociate/android/widget/WidgetDataSource.kt, android/app/src/main/java/app/lociate/android/widget/WidgetUpdater.kt"
+      "passes": true,
+      "notes": "Every location fix updates the widget's position, and changes to notes, plan, position or the app lock redraw it. With the lock on it shows only category and distance, and untitled notes use the category's display name. WidgetTest and LocationServiceTest cover this. Not verified: The widget drawing and refreshing on a home screen."
     },
     {
       "id": "US-339",
@@ -5592,8 +5592,8 @@
         "en-XA pseudolocale is enabled for debug"
       ],
       "priority": 339,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/domain/model/LocusCategory.kt, android/app/src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdMembersScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SecurityAuditLogViewModel.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/res/values/strings.xml"
+      "passes": true,
+      "notes": "All interface text comes from strings.xml. The new checkHardcodedStrings task runs before lintDebug, so also in android-ci.yml, and it caught two test literals I planted. Category names are translatable labels, dates follow the phone's locale and 12/24h setting, lint reports no HardcodedText or UnusedResources, and debug builds include en-XA. Not verified: The en-XA pseudolocale on a device."
     },
     {
       "id": "US-340",
@@ -5608,8 +5608,8 @@
         "HapticManager is called on record start, stop and save"
       ],
       "priority": 340,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/domain/model/LocusCategory.kt, android/app/src/main/java/app/lociate/android/ui/component/HeroRecordButton.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/ui/theme/Theme.kt, android/app/src/main/java/app/lociate/android/util/HapticManager.kt"
+      "passes": true,
+      "notes": "Tests check for exactly one record/stop button, single-node switches with name and state, a polite live transcript that scrolls at 200% text size, and at least 4.5:1 contrast for every text pair and all 10 categories in both schemes. Section titles are headings. Start, stop, save and archive give haptic feedback, verified in the view model tests. Not verified: TalkBack and the feel of the haptics on a phone."
     },
     {
       "id": "US-341",
@@ -5623,8 +5623,8 @@
         "Brand gradients render the same colours regardless of wallpaper"
       ],
       "priority": 341,
-      "passes": false,
-      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/auth/SignInScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/CreateHouseholdScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/JoinHouseholdScreen.kt, android/app/src/main/java/app/lociate/android/ui/theme/Theme.kt, android/app/src/main/res/values/themes.xml"
+      "passes": true,
+      "notes": "Insets are consumed once, and a test checks that the top bar starts at y=0 with one status-bar inset. Text-field screens scroll and pad for the keyboard, every non-tab screen has a way back, and dark mode has its own window background and splash theme. Gradients and wallpaper colours are gone; I rendered the main screens in light and dark, looked at them and corrected what I saw. Not verified: Splash screen, keyboard and cutouts on a phone; The Glance widget with real notes and the drawn map were not rendered; The new offline state of the Backup and sync row was tested but not rendered."
     },
     {
       "id": "US-342",
@@ -5638,8 +5638,8 @@
         "RecordToListSmokeTest exercises RecordingViewModel.saveLocus"
       ],
       "priority": 342,
-      "passes": false,
-      "notes": "Files: .github/workflows/android-ci.yml, android/app/src/androidTest/java/app/lociate/android/AppLaunchSmokeTest.kt, android/app/src/androidTest/java/app/lociate/android/RecordToListSmokeTest.kt, android/app/src/test/java/app/lociate/android"
+      "passes": true,
+      "notes": "AppScreensTest opens every route from the interface and fails if anything clickable in Settings, Sign in or a note has no effect; I confirmed it catches a dead row. Every view model under ui/ has tests: five got new classes, while PaywallViewModel and DataViewModel stay covered by PaywallTest and AccountDataTest. RecordToListSmokeTest now saves through the review screen without pre-granted permissions; it compiles, and a JVM copy passes. Not verified: The emulator smoke tests were compiled but not run."
     }
   ]
 }
