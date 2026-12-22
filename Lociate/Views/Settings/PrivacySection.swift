@@ -2,7 +2,6 @@ import SwiftUI
 
 /// The lock, the security log, and what the user can do with their data.
 struct PrivacySection: View {
-    let isSignedIn: Bool
     let biometricService: BiometricLockService
 
     @State private var lockError: String?
@@ -25,13 +24,20 @@ struct PrivacySection: View {
                 )
             }
 
+            Toggle(isOn: Binding(
+                get: { !AnalyticsService.shared.isOptedOut },
+                set: { isOn in
+                    AnalyticsService.shared.isOptedOut = !isOn
+                    if isOn { AnalyticsService.shared.configure() }
+                }
+            )) {
+                Label(String(localized: "Share Usage Statistics"), systemImage: "chart.bar")
+            }
+            .tint(Palette.brand)
+
             // US-184: refuse on compromised devices.
             ExportDataButton(biometricService: biometricService)
                 .disabled(isBlocked)
-
-            if isSignedIn {
-                DeleteAccountButton()
-            }
         }
     }
 
@@ -47,6 +53,7 @@ struct PrivacySection: View {
                     systemImage: biometricService.biometricType.systemImageName
                 )
             }
+            .tint(Palette.brand)
             .disabled(isBlocked)
             .alert(
                 String(localized: "Lock Not Turned On"),
@@ -57,15 +64,12 @@ struct PrivacySection: View {
                 Text(lockError ?? "")
             }
         } else {
-            Label(
-                String(localized: "Biometric Lock"),
-                systemImage: "lock"
-            )
-            .foregroundStyle(.secondary)
-
-            Text(String(localized: "Biometric authentication is not available on this device."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Label(String(localized: "Biometric Lock"), systemImage: "lock")
+                Text(String(localized: "Biometric authentication is not available on this device."))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
+            }
         }
     }
 

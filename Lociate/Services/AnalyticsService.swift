@@ -63,6 +63,8 @@ final class AnalyticsService {
     // MARK: - Configuration
 
     func configure() {
+        // Also called when the user turns statistics back on.
+        guard !isConfigured else { return }
         guard !isOptedOut else {
             logger.info("Analytics opted out, skipping configuration")
             return
