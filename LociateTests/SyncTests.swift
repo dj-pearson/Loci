@@ -92,7 +92,9 @@ private final class Phone {
     @discardableResult
     func record(_ text: String, sharing: LocusRepository.Sharing = .off, audio: Bool = false) throws -> Locus {
         let id = UUID()
-        let fileName = audio ? "\(id.uuidString).m4a" : ""
+        // Like a real one. A download is named after the note, in lowercase, and the
+        // simulator's disk does not tell upper case from lower.
+        let fileName = audio ? "locus_\(id.uuidString).m4a" : ""
         if audio {
             let data = try AudioEncryptionService.encrypt(data: Self.recording)
             try data.write(to: documents.appendingPathComponent(fileName))
