@@ -141,6 +141,10 @@ and the response contains the stored row, so adopting the response is always rig
 A future `client_updated_at` is clamped to server time. Leaving the column out of a PATCH
 skips the check, so include it in every push.
 
+Set it to the later of the device clock and the note's stored `client_updated_at` plus 1 ms,
+with millisecond precision. Without that, an edit made on a device whose clock runs slow is
+older than the version it was based on and gets discarded.
+
 Errors worth handling:
 
 | Response | Meaning | Client action |
