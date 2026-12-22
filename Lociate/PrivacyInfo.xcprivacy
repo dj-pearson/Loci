@@ -158,13 +158,14 @@ behaviour, so all three have to be changed together.
 			</array>
 		</dict>
 
-		<!-- TelemetryDeck signals. The user identifier is a SHA-256 hash, and no
-		     coordinates, transcriptions, or audio are ever sent. -->
+		<!-- TelemetryDeck signals. The user identifier is a SHA-256 hash of the
+		     account id, which counts as linked. No coordinates, transcriptions, or
+		     audio are ever sent. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeProductInteraction</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
+			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
