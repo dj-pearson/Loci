@@ -2,7 +2,11 @@
 
 The one description of what the backend accepts and returns. Schema changes land in
 `backend/migrations/` and here in the same commit; the iOS app, the Android app and
-the edge sidecar follow this file. `backend/tests/` asserts the database half.
+the edge sidecar follow this file. `backend/tests/` asserts the database half, and
+`edge-functions/test/contract.test.ts` fails when an app or the sidecar names a table,
+column, function, bucket or route that does not exist. That test reads
+`edge-functions/contract/schema.json`; after a migration, refresh it with
+`UPDATE_SNAPSHOT=1 scripts/run-backend-tests.sh`.
 
 ## 1. Transport
 
@@ -233,7 +237,10 @@ Branch on `error`, never on `message`.
 
 Common to all: 400 `invalid_request` (malformed JSON or a bad field), 401 `unauthorized`,
 404 `profile_not_found`, 429 `rate_limited` (with `retryAfter` seconds and a `Retry-After`
-header), 500 `internal_error`.
+header), 500 `internal_error`. An outage of the auth service is a 500, never a 401, so a
+401 always means the session is over.
+
+Limits per user and minute: 5 on the invite routes together, 60 on the others.
 
 ### POST /functions/v1/api/household/invite/generate
 
@@ -244,7 +251,8 @@ people. Generating again replaces it. 403 `not_owner`, 404 `household_not_found`
 ### POST /functions/v1/api/household/invite/validate
 
 `{"code"}` returns 200 `{"valid": true, "householdId", "householdName", "memberCount"}`.
-Errors as for accept.
+Errors as for accept. It is a preview; `accept` checks again. Case and surrounding spaces
+in `code` do not matter, and text that cannot be a code is `invalid_code`.
 
 ### POST /functions/v1/api/household/invite/accept
 
@@ -271,26 +279,52 @@ Owner only. `{"householdId"}` returns 200 `{"status": "revoked"}`.
 
 ### POST /functions/v1/api/account/delete
 
-Empty body. Needs a sign-in from the last 10 minutes, judged by `last_sign_in_at` or the
+Empty body, or `{"appleAuthorizationCode": "<code>"}` for someone who uses Sign in with
+Apple: pass the `authorizationCode` from the Apple sign-in just performed, and the server
+revokes the app's grant with Apple. The code lasts 5 minutes. A failure to revoke does not
+stop the deletion.
+
+Needs a sign-in from the last 10 minutes, judged by `last_sign_in_at` or the
 newest JWT `amr` timestamp, never `iat` (a refresh renews that). 200 `{"success": true}`.
 403 `{"error": "reauth_required"}` means: do a real password or Apple sign-in, then retry.
-Works when the profile row is already gone, so a failed attempt can be repeated.
+Works when the profile row is already gone, so a failed attempt can be repeated. After a
+500 nothing is lost but recordings; the `message` carries a reference for support.
 
 ## 7. Server-to-server
 
 ### POST /api/webhook/revenuecat
 
-`Authorization` equals `REVENUECAT_WEBHOOK_SECRET` exactly. 401 otherwise. 200
-`{"status": "applied" | "duplicate" | "stale" | "unmatched" | "ignored"}`. Events are ordered
-by `event_timestamp_ms` and never rejected for age.
+`Authorization` equals `REVENUECAT_WEBHOOK_SECRET` exactly, with no `Bearer ` in front
+unless the secret itself has it. When `REVENUECAT_WEBHOOK_SIGNING_SECRET` is set,
+`X-RevenueCat-Webhook-Signature` is checked too. 401 otherwise, 400 `invalid_request` for a
+malformed body, 500 when the database fails (RevenueCat then retries). 200
+`{"status": "applied" | "duplicate" | "stale" | "unmatched" | "ignored"}`.
+
+Events are ordered by `event_timestamp_ms` and never rejected for age. The customer is
+looked up by `app_user_id`, `original_app_user_id`, then `aliases`, keeping only UUIDs.
+
+| Event | Effect |
+|---|---|
+| `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE`, `UNCANCELLATION`, `SUBSCRIPTION_EXTENDED`, `TEMPORARY_ENTITLEMENT_GRANT`, `REFUND_REVERSED` | Tier from `entitlement_ids`: `family`, else `premium`. With neither, ignored |
+| `CANCELLATION` | Ignored while paid time remains, else `free` |
+| `EXPIRATION` | `free`, unless the customer now has a different paid plan |
+| `TRANSFER` | Moves the tier from `transferred_from` to `transferred_to` |
+| Anything else, `PRODUCT_CHANGE` included | Ignored |
 
 ### POST /api/digest/run
 
-`Authorization: Bearer <INTERNAL_JOB_TOKEN>`. 404 when the variable is unset.
+`Authorization: Bearer <INTERNAL_JOB_TOKEN>`. 404 when the variable is unset. Sends to
+whoever is due this hour; `{"ignoreSchedule": true}` sends to everyone eligible now. 200
+`{"sent", "skipped", "invalidated"}`.
 
 ### GET /api/health, GET /api/health/live
 
-Readiness and process liveness.
+`/api/health/live` is 200 while the process runs, and is what the container healthcheck
+uses. `/api/health` is readiness: 200 `{"status": "ok"}` or 503 `{"status": "degraded"}`. With
+the job token it adds the version and each dependency's state.
+
+`EDGE_DOMAIN` serves only this section's webhook and health routes. Everything else goes
+through Kong.
 
 ## 8. Functions for the sidecar (service_role only)
 
@@ -299,7 +333,7 @@ Readiness and process liveness.
 | Function | Returns |
 |---|---|
 | `accept_household_invite(p_code text, p_user_id uuid)` | jsonb `{status, household_id, household_name, role}`; `status` is `ok` or an accept error code from section 6, or `profile_missing` |
-| `apply_revenuecat_event(p_event_id text, p_type text, p_app_user_ids uuid[], p_tier text, p_event_timestamp_ms bigint)` | jsonb `{status, user_id}`; `status` is `applied`, `duplicate`, `stale` or `unmatched`. The ids are `app_user_id` then aliases; the first one with a profile is used |
+| `apply_revenuecat_event(p_event_id text, p_type text, p_app_user_ids uuid[], p_tier text, p_event_timestamp_ms bigint)` | jsonb `{status, user_id}`; `status` is `applied`, `duplicate`, `stale` or `unmatched`. The ids are `app_user_id`, `original_app_user_id`, then aliases; the first one with a profile is used |
 | `apply_revenuecat_transfer(p_event_id text, p_from uuid[], p_to uuid[], p_event_timestamp_ms bigint)` | Same shape. Moves the highest tier held by `p_from` to `p_to` and sets `p_from` to `free` |
 | `weekly_digest_batch(p_now timestamptz, p_after uuid, p_limit int, p_ignore_schedule boolean)` | Rows `user_id, apns_token, fcm_token, weekly_count, total_count, top_location` in `user_id` order. Only users with a token, `digest_enabled`, a note in the last 30 days, and a local time of Sunday 10:00-10:59 (UTC when `timezone` is unset or unknown). Run hourly; page by passing the last `user_id` as `p_after` |
 | `claim_share_notification(p_locus_id uuid, p_user_id uuid)` | jsonb `{status, author_name, recipients: [{user_id, apns_token, fcm_token}]}`; `status` is `claimed`, `already_sent`, `not_shared`, `not_author` or `not_found`. Claims once per note and household |
