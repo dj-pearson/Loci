@@ -59,7 +59,10 @@ data class LocusDto(
         createdAt = createdAt,
         updatedAt = updatedAt,
         isArchived = isArchived,
-        syncStatus = "SYNCED"
+        syncStatus = "SYNCED",
+        ownerUserId = userId,
+        serverUpdatedAt = updatedAt,
+        needsSync = false
     )
 
     companion object {

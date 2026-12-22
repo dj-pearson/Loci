@@ -12,9 +12,11 @@
 #   secrets (SUPABASE_URL, SUPABASE_ANON_KEY, MAPS_API_KEY).
 #
 # HOW THESE ARE READ:
-#   Gradle auto-loads local.properties and exposes each line as a project
-#   property. android/app/build.gradle.kts reads them via
-#   project.findProperty("SUPABASE_URL") and injects them into BuildConfig.
+#   Gradle does NOT load this file by itself. android/app/build.gradle.kts parses
+#   it and resolves each value from here first, then from -P/gradle.properties,
+#   then from an environment variable of the same name, and puts it in BuildConfig.
+#   A release build fails if SUPABASE_URL, SUPABASE_ANON_KEY or MAPS_API_KEY is
+#   missing or still one of the placeholders below.
 
 # -----------------------------------------------------------------------------
 # Android SDK location (required by Android Gradle Plugin)
@@ -56,14 +58,6 @@ CERT_PIN_HASH=
 
 # Backup pin — typically an intermediate CA so the app survives leaf rotation.
 CERT_BACKUP_PIN_HASH=
-
-# -----------------------------------------------------------------------------
-# Request Signing (optional — leave empty to disable)
-# -----------------------------------------------------------------------------
-# HMAC-SHA256 shared secret for signing sensitive API mutations. Must match
-# REQUEST_SIGNING_KEY on the edge-function server and BuildSecrets.requestSigningKey
-# on iOS. Generate with: openssl rand -hex 32
-REQUEST_SIGNING_KEY=
 
 # Crash reporting (US-199). Empty disables Sentry entirely.
 SENTRY_DSN=

@@ -29,7 +29,12 @@ fun LocusEntity.toDomain(): Locus = Locus(
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
     isArchived = isArchived,
-    syncStatus = SyncStatus.valueOf(syncStatus)
+    syncStatus = SyncStatus.valueOf(syncStatus),
+    ownerUserId = ownerUserId?.let { UUID.fromString(it) },
+    deletedAt = deletedAt?.let { Instant.ofEpochMilli(it) },
+    serverUpdatedAt = serverUpdatedAt?.let { Instant.ofEpochMilli(it) },
+    remoteAudioPath = remoteAudioPath,
+    needsSync = needsSync
 )
 
 fun Locus.toEntity(): LocusEntity = LocusEntity(
@@ -46,7 +51,12 @@ fun Locus.toEntity(): LocusEntity = LocusEntity(
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),
     isArchived = isArchived,
-    syncStatus = syncStatus.name
+    syncStatus = syncStatus.name,
+    ownerUserId = ownerUserId?.toString(),
+    deletedAt = deletedAt?.toEpochMilli(),
+    serverUpdatedAt = serverUpdatedAt?.toEpochMilli(),
+    remoteAudioPath = remoteAudioPath,
+    needsSync = needsSync
 )
 
 fun HouseholdEntity.toDomain(): Household = Household(

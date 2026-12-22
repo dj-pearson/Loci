@@ -34,5 +34,28 @@ object LociateDatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * Adds what two-way sync needs on `loci` (US-316).
+     *
+     * `needs_sync` is derived from the old `sync_status` so a note that had not been
+     * uploaded before the upgrade is still queued after it. The owner stays null until
+     * the first sync resolves the account's profile id.
+     */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `loci` ADD COLUMN `owner_user_id` TEXT")
+            db.execSQL("ALTER TABLE `loci` ADD COLUMN `deleted_at` INTEGER")
+            db.execSQL("ALTER TABLE `loci` ADD COLUMN `server_updated_at` INTEGER")
+            db.execSQL("ALTER TABLE `loci` ADD COLUMN `remote_audio_path` TEXT")
+            db.execSQL("ALTER TABLE `loci` ADD COLUMN `needs_sync` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("UPDATE `loci` SET `needs_sync` = 0 WHERE `sync_status` = 'SYNCED'")
+            listOf("owner_user_id", "deleted_at", "needs_sync").forEach { column ->
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_loci_$column` ON `loci` (`$column`)"
+                )
+            }
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

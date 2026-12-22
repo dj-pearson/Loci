@@ -20,10 +20,10 @@ import app.lociate.android.data.local.entity.UserProfileEntity
         // US-216: security audit log, matching the iOS AuditLogEntry model.
         AuditLogEntity::class
     ],
-    // Bumped from 1 for the audit_log table. A destructive fallback is not an
-    // option — it would wipe a user's unsynced voice notes — so the migration in
-    // LociateDatabaseMigrations is required.
-    version = 2,
+    // 2 added audit_log, 3 added the sync columns on loci. A destructive fallback
+    // would wipe unsynced voice notes, so every bump needs a migration in
+    // LociateDatabaseMigrations and its exported JSON committed under app/schemas.
+    version = 3,
     exportSchema = true
 )
 abstract class LociateDatabase : RoomDatabase() {

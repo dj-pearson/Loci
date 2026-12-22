@@ -12,22 +12,32 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface LocusDao {
 
-    @Query("SELECT * FROM loci WHERE is_archived = 0 ORDER BY created_at DESC")
+    @Query("SELECT * FROM loci WHERE is_archived = 0 AND deleted_at IS NULL ORDER BY created_at DESC")
     fun observeAllActive(): Flow<List<LocusEntity>>
 
-    @Query("SELECT * FROM loci WHERE is_archived = 0 AND category = :category ORDER BY created_at DESC")
+    @Query(
+        """
+        SELECT * FROM loci
+        WHERE is_archived = 0 AND deleted_at IS NULL AND category = :category
+        ORDER BY created_at DESC
+        """
+    )
     fun observeByCategory(category: String): Flow<List<LocusEntity>>
 
-    @Query("SELECT * FROM loci WHERE id = :id")
+    @Query("SELECT * FROM loci WHERE id = :id AND deleted_at IS NULL")
     suspend fun getById(id: String): LocusEntity?
 
+    /** For merging only: a note deleted here must not be mistaken for one never seen. */
     @Query("SELECT * FROM loci WHERE id = :id")
+    suspend fun getByIdIncludingDeleted(id: String): LocusEntity?
+
+    @Query("SELECT * FROM loci WHERE id = :id AND deleted_at IS NULL")
     fun observeById(id: String): Flow<LocusEntity?>
 
     @Query(
         """
         SELECT * FROM loci
-        WHERE is_archived = 0
+        WHERE is_archived = 0 AND deleted_at IS NULL
         AND (transcription LIKE '%' || :query || '%'
              OR location_name LIKE '%' || :query || '%')
         ORDER BY created_at DESC
@@ -38,7 +48,7 @@ interface LocusDao {
     @Query(
         """
         SELECT * FROM loci
-        WHERE is_archived = 0
+        WHERE is_archived = 0 AND deleted_at IS NULL
         ORDER BY (
             (latitude - :lat) * (latitude - :lat) +
             (longitude - :lng) * (longitude - :lng)
@@ -48,17 +58,18 @@ interface LocusDao {
     )
     suspend fun getNearby(lat: Double, lng: Double, limit: Int = 20): List<LocusEntity>
 
-    @Query("SELECT * FROM loci WHERE sync_status != 'SYNCED'")
+    /** Includes tombstones: a delete is a change the server has not seen yet. */
+    @Query("SELECT * FROM loci WHERE needs_sync = 1")
     suspend fun getUnsynced(): List<LocusEntity>
 
     /**
      * One-shot active loci. US-219: the geofence worker needs a snapshot, not a
      * Flow — a worker that collected a Flow would never complete.
      */
-    @Query("SELECT * FROM loci WHERE is_archived = 0")
+    @Query("SELECT * FROM loci WHERE is_archived = 0 AND deleted_at IS NULL")
     suspend fun observeAllActiveOnce(): List<LocusEntity>
 
-    @Query("SELECT COUNT(*) FROM loci WHERE is_archived = 0")
+    @Query("SELECT COUNT(*) FROM loci WHERE is_archived = 0 AND deleted_at IS NULL")
     fun observeActiveCount(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -70,10 +81,22 @@ interface LocusDao {
     @Update
     suspend fun update(locus: LocusEntity)
 
-    @Query("UPDATE loci SET is_archived = 1, updated_at = :now, sync_status = 'MODIFIED' WHERE id = :id")
+    @Query(
+        """
+        UPDATE loci
+        SET is_archived = 1, updated_at = :now, sync_status = 'MODIFIED', needs_sync = 1
+        WHERE id = :id
+        """
+    )
     suspend fun archive(id: String, now: Long = System.currentTimeMillis())
 
-    @Query("UPDATE loci SET is_archived = 0, updated_at = :now, sync_status = 'MODIFIED' WHERE id = :id")
+    @Query(
+        """
+        UPDATE loci
+        SET is_archived = 0, updated_at = :now, sync_status = 'MODIFIED', needs_sync = 1
+        WHERE id = :id
+        """
+    )
     suspend fun unarchive(id: String, now: Long = System.currentTimeMillis())
 
     @Delete
@@ -82,6 +105,13 @@ interface LocusDao {
     @Query("DELETE FROM loci WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("UPDATE loci SET sync_status = :status WHERE id = :id")
+    /** Keeps `needs_sync` in step, so the two can never disagree about what is queued. */
+    @Query(
+        """
+        UPDATE loci
+        SET sync_status = :status, needs_sync = (:status != 'SYNCED')
+        WHERE id = :id
+        """
+    )
     suspend fun updateSyncStatus(id: String, status: String)
 }

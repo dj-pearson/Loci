@@ -72,9 +72,6 @@ android {
         // Certificate pinning (SPKI SHA-256 hashes, base64). Empty values disable pinning.
         buildConfigField("String", "CERT_PIN_HASH", "\"${secret("CERT_PIN_HASH")}\"")
         buildConfigField("String", "CERT_BACKUP_PIN_HASH", "\"${secret("CERT_BACKUP_PIN_HASH")}\"")
-        // HMAC-SHA256 shared secret for signing sensitive API mutations. Must match
-        // REQUEST_SIGNING_KEY on the edge function server. Empty disables signing.
-        buildConfigField("String", "REQUEST_SIGNING_KEY", "\"${secret("REQUEST_SIGNING_KEY")}\"")
         // US-197: lets runtime code skip FCM work entirely rather than relying on a
         // caught exception when Firebase was never configured.
         buildConfigField("Boolean", "FCM_ENABLED", googleServicesJson.exists().toString())
@@ -134,10 +131,11 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
-    // US-208: MigrationTestHelper reads the exported schema JSON from the assets of
-    // the androidTest APK, so the schemas directory has to be on that source set.
+    // US-316: MigrationTestHelper reads the exported schema JSON from assets, and
+    // Robolectric only sees the assets of the variant under test. Debug, not main, so
+    // a release build never ships them.
     sourceSets {
-        getByName("androidTest") {
+        getByName("debug") {
             assets.srcDirs("$projectDir/schemas")
         }
     }
@@ -153,16 +151,26 @@ android {
     }
 }
 
-// US-190: a release build with no Maps key ships an app whose map screen is
-// permanently blank, so it must fail. The check has to be attached to the release
+// US-190/US-310: a release build with no Maps key ships a permanently blank map, and
+// one with a missing or placeholder Supabase value can never sign in or sync. Neither
+// may reach the store, so both fail the build. The check has to be attached to the release
 // tasks rather than written inside `buildTypes { release { } }`: that block is
 // evaluated during configuration on *every* invocation, so the throw fired for
 // `lintDebug` and `assembleDebug` too and took the whole Android CI job down with it.
 //
 // Reading the properties out here, into plain values, keeps the task action free of
 // any reference to `project` — a requirement for the configuration cache.
-val mapsKeyForReleaseGuard = secret("MAPS_API_KEY")
 val mapsKeyGuardBypassed = project.hasProperty("allowMissingMapsKey")
+val missingReleaseSecrets: List<String> = buildList {
+    fun looksUnset(value: String) = value.isBlank() ||
+        value.startsWith("your-") || "your-supabase-url" in value || "your-project" in value ||
+        value.startsWith("ci-placeholder")
+
+    val supabaseUrl = secret("SUPABASE_URL")
+    if (looksUnset(supabaseUrl) || !supabaseUrl.startsWith("https://")) add("SUPABASE_URL")
+    if (looksUnset(secret("SUPABASE_ANON_KEY"))) add("SUPABASE_ANON_KEY")
+    if (!mapsKeyGuardBypassed && looksUnset(secret("MAPS_API_KEY"))) add("MAPS_API_KEY")
+}
 
 // `preReleaseBuild` runs before anything else in a release build, so this fails fast
 // rather than after a full minified package has been produced. The two lifecycle
@@ -171,11 +179,13 @@ tasks.matching {
     it.name in setOf("preReleaseBuild", "assembleRelease", "bundleRelease")
 }.configureEach {
     doFirst {
-        if (mapsKeyForReleaseGuard.isBlank() && !mapsKeyGuardBypassed) {
+        if (missingReleaseSecrets.isNotEmpty()) {
             throw GradleException(
-                "MAPS_API_KEY is not set. Add it to android/local.properties (see " +
-                    "local.properties.example) or run scripts/generate-secrets.sh --android. " +
-                    "Pass -PallowMissingMapsKey to bypass for a non-shippable build."
+                "Missing or placeholder release values: ${missingReleaseSecrets.joinToString()}. " +
+                    "Set them in android/local.properties (see local.properties.example) or run " +
+                    "scripts/generate-secrets.sh --android. SUPABASE_URL must be https. " +
+                    "-PallowMissingMapsKey skips only the MAPS_API_KEY check, for a " +
+                    "non-shippable build."
             )
         }
     }
@@ -238,12 +248,12 @@ dependencies {
     implementation(libs.supabase.storage)
     implementation(libs.supabase.realtime)
 
-    // Ktor (OkHttp engine lets SupabaseClient install cert pinner + signing interceptor)
+    // Ktor (OkHttp engine lets SupabaseClient install the cert pinner)
     implementation(libs.ktor.okhttp)
     implementation(libs.ktor.content.negotiation)
     implementation(libs.ktor.serialization)
 
-    // OkHttp (used by CertificatePinning + RequestSigningInterceptor)
+    // OkHttp (used by CertificatePinning)
     implementation(libs.okhttp)
 
     // Serialization
@@ -294,6 +304,15 @@ dependencies {
     // runtime. Robolectric provides one on the JVM so the URI contract is covered
     // by fast unit tests rather than only by instrumented ones.
     testImplementation(libs.robolectric)
+    // US-311/US-316: workers, migrations and Compose screens run on the JVM, because
+    // no CI job starts an emulator.
+    testImplementation(libs.test.core)
+    testImplementation(libs.test.ext.junit)
+    testImplementation(libs.work.testing)
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
+    testImplementation(composeBom)
+    testImplementation(libs.compose.ui.test.junit4)
 
     // Android Testing — US-192: hilt-android-testing supplies HiltTestApplication,
     // which the custom runner in app/src/androidTest returns from newApplication().
@@ -307,5 +326,6 @@ dependencies {
     androidTestImplementation(libs.truth)
     androidTestImplementation(libs.hilt.android)
     androidTestImplementation(libs.hilt.android.testing)
+    androidTestImplementation(libs.work.testing)
     kspAndroidTest(libs.hilt.compiler)
 }

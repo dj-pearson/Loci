@@ -124,13 +124,13 @@ class SyncRepository @Inject constructor(
 
             var mergedCount = 0
             for (dto in remoteLoci) {
-                val localEntity = locusDao.getById(dto.id)
+                val localEntity = locusDao.getByIdIncludingDeleted(dto.id)
                 if (localEntity == null) {
                     // New remote locus — insert locally
                     locusDao.insert(dto.toEntity())
                     mergedCount++
                 } else if (dto.updatedAt > localEntity.updatedAt &&
-                    localEntity.syncStatus != "MODIFIED"
+                    !localEntity.needsSync
                 ) {
                     // Remote is newer and local hasn't been modified — update
                     locusDao.update(dto.toEntity())
