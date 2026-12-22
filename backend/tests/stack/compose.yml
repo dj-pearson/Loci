@@ -1,5 +1,5 @@
 # Laid over docker-compose.prod.yml by stack_test.py: a mail catcher, an S3 server for
-# the backups, Coolify's proxy, and ports on this machine. Never deploy it.
+# the backups, Coolify's proxy and its neighbours, and ports on this machine. Never deploy it.
 services:
   auth:
     depends_on:
@@ -37,6 +37,17 @@ services:
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     ports: ["127.0.0.1:18443:443"]
     networks: [proxy]
+
+  # Coolify's own Redis is called `redis` on the proxy's network and wants a password. The
+  # other names stand for whatever else on the server is attached there, such as a second
+  # Supabase. Nothing listens on their ports, so a service that looks up a plain name and
+  # gets this container can't work.
+  coolify-redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass not-ours
+    networks:
+      proxy:
+        aliases: [redis, postgres, db, auth, rest, storage, kong, edge-functions]
 
   backup:
     depends_on:

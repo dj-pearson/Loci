@@ -127,6 +127,24 @@ class ComposeTest(unittest.TestCase):
         network = json.loads(compose(PROD, self.env).stdout)["networks"]["proxy"]
         self.assertEqual((network["name"], network["external"]), ("coolify", True))
 
+    def test_containers_use_names_that_only_this_stack_has(self):
+        """Coolify's network has a `redis` of its own, and Docker may resolve to that one."""
+        for file, services in self.stacks.items():
+            own = {alias for service in services.values()
+                   for alias in (service["networks"].get("supabase") or {}).get("aliases", [])}
+            used = set(re.findall(r"url: http://([\w-]+):", (BACKEND / "kong.yml").read_text()))
+            for service in services.values():
+                for key, value in service.get("environment", {}).items():
+                    if key == "PGHOST":
+                        used.add(value)
+                    used |= set(re.findall(r"^\w+://(?:[^@/]*@)?([\w-]+):\d+", value or ""))
+            with self.subTest(file=file):
+                self.assertEqual(used - {"localhost"}, own)
+                self.assertEqual([name for name in own if not name.startswith("lociate-")], [])
+                for name, service in services.items():
+                    # An alias on the proxy's network would be ambiguous for the neighbours.
+                    self.assertFalse((service["networks"].get("proxy") or {}).get("aliases"), name)
+
     def test_production_logs_are_capped(self):
         for name, service in self.stacks[PROD.name].items():
             self.assertIn("max-size", service.get("logging", {}).get("options", {}), name)
@@ -220,10 +238,11 @@ class KongTest(unittest.TestCase):
     def test_every_plugin_and_upstream_exists(self):
         config = (BACKEND / "kong.yml").read_text()
         prod = PROD.read_text()
+        aliases = re.findall(r"aliases: \[([\w-]+)\]", prod)
         enabled = set(re.search(r"KONG_PLUGINS: (\S+)", prod)[1].split(","))
         self.assertEqual(set(re.findall(r"^      - name: (\S+)\n        config:", config, re.M)), enabled)
         for host in re.findall(r"url: http://([\w-]+):", config):
-            self.assertIn(f"\n  {host}:\n", prod)
+            self.assertIn(host, aliases)
 
 
 class RunbookTest(unittest.TestCase):

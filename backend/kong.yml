@@ -19,7 +19,7 @@ acls:
 services:
   # PostgREST
   - name: rest-v1
-    url: http://rest:3000/
+    url: http://lociate-rest:3000/
     routes:
       - name: rest-v1-all
         strip_path: true
@@ -60,7 +60,7 @@ services:
 
   # Auth (GoTrue)
   - name: auth-v1
-    url: http://auth:9999/
+    url: http://lociate-auth:9999/
     routes:
       - name: auth-v1-all
         strip_path: true
@@ -98,7 +98,7 @@ services:
 
   # Storage
   - name: storage-v1
-    url: http://storage:5000/
+    url: http://lociate-storage:5000/
     routes:
       - name: storage-v1-all
         strip_path: true
@@ -130,7 +130,7 @@ services:
 
   # Edge Functions
   - name: edge-functions
-    url: http://edge-functions:3000/
+    url: http://lociate-edge-functions:3000/
     routes:
       - name: edge-functions-all
         strip_path: true

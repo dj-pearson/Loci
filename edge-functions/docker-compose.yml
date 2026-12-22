@@ -10,7 +10,9 @@ services:
     env_file: .env
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        # The name Kong forwards to.
+        aliases: [lociate-edge-functions]
 
 networks:
   supabase:

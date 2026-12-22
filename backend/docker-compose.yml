@@ -31,7 +31,8 @@ services:
       start_period: 60s
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-postgres]
 
   # Supabase Auth (GoTrue)
   auth:
@@ -47,7 +48,7 @@ services:
       GOTRUE_API_PORT: 9999
       API_EXTERNAL_URL: ${API_EXTERNAL_URL:-http://localhost:8000}
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@lociate-postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
       GOTRUE_SITE_URL: ${SITE_URL:-http://localhost:3000}
       GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS:-lociate://auth-callback}
       GOTRUE_DISABLE_SIGNUP: "false"
@@ -87,7 +88,8 @@ services:
       retries: 5
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-auth]
 
   # Supabase PostgREST
   rest:
@@ -99,7 +101,7 @@ services:
     ports:
       - "127.0.0.1:${REST_PORT:-3001}:3000"
     environment:
-      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@lociate-postgres:5432/${POSTGRES_DB:-lociate}
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: ${JWT_SECRET}
@@ -114,7 +116,8 @@ services:
       retries: 5
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-rest]
 
   # Supabase Storage
   storage:
@@ -129,7 +132,7 @@ services:
       ANON_KEY: ${ANON_KEY:?ANON_KEY is required}
       SERVICE_KEY: ${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY is required}
       PGRST_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@lociate-postgres:5432/${POSTGRES_DB:-lociate}
       FILE_SIZE_LIMIT: 52428800
       STORAGE_BACKEND: file
       FILE_STORAGE_BACKEND_PATH: /var/lib/storage
@@ -145,7 +148,8 @@ services:
       retries: 5
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-storage]
 
   # Runs once per deploy and exits. 001 and 005 refer to tables that GoTrue and
   # storage-api create when they start.
@@ -160,7 +164,7 @@ services:
       storage:
         condition: service_healthy
     environment:
-      PGHOST: postgres
+      PGHOST: lociate-postgres
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB:-lociate}
@@ -202,7 +206,8 @@ services:
       retries: 5
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-kong]
 
   # Redis (rate limiting persistence)
   redis:
@@ -220,7 +225,8 @@ services:
       retries: 5
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-redis]
 
   # Edge Functions (Node.js + Hono)
   edge-functions:
@@ -240,9 +246,9 @@ services:
     ports:
       - "127.0.0.1:${EDGE_FUNCTIONS_PORT:-3100}:3000"
     environment:
-      SUPABASE_URL: http://kong:8000
+      SUPABASE_URL: http://lociate-kong:8000
       SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://lociate-redis:6379
       PORT: 3000
       REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:-}
       REVENUECAT_SECRET_API_KEY: ${REVENUECAT_SECRET_API_KEY:-}
@@ -268,7 +274,8 @@ services:
       retries: 5
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-edge-functions]
 
 volumes:
   postgres_data:

@@ -32,6 +32,8 @@ REPO = Path(__file__).resolve().parents[3]
 KONG = "http://127.0.0.1:18000"
 EDGE = "http://127.0.0.1:18100"
 MAIL = "http://127.0.0.1:18025"
+# Docker looks a name up in the container's networks in alphabetical order, so this has to
+# sort after `coolify`, as most of the ids do that Coolify uses for project names.
 PROJECT = "lociate-stack-test"
 AUDIO = b"\x00\x00\x00\x18ftypM4A " + os.urandom(4096)
 
@@ -165,9 +167,10 @@ def exercise(stack: Stack) -> None:
     check(http("GET", loci)[0] == 401, "a request without a key is refused")
     check(http("GET", loci, headers={"apikey": "${ANON_KEY}"})[0] == 401, "so is the placeholder")
     status, _, body = http("GET", loci, headers=anon)
-    check(body.get("code") == "42501", "the anon key gets through, and anon has no table access",
+    check(isinstance(body, dict) and body.get("code") == "42501", "the anon key gets through, and anon has no table access",
           (status, body))
-    status, _, body = http("GET", f"{EDGE}/api/health")
+    status, _, body = http("GET", f"{EDGE}/api/health",
+                           headers={"Authorization": f"Bearer {stack.env['INTERNAL_JOB_TOKEN']}"})
     check(status == 200, "the sidecar reaches every dependency", (status, body))
     check(stack.sql("SELECT string_agg(tablename, ',') FROM pg_tables WHERE schemaname = 'public' "
                     "AND NOT rowsecurity AND tablename <> 'spatial_ref_sys'") == "",
@@ -181,7 +184,11 @@ def exercise(stack: Stack) -> None:
             break
         time.sleep(1)
     check(isinstance(body, dict) and body.get("code") == "42501", "the API host reaches Kong", (status, body))
-    check(http("GET", f"{PROXY}/api/health/live", headers=edge)[0] == 200, "the edge host reaches the sidecar")
+    status, _, body = http("GET", f"{PROXY}/api/health", headers=edge)
+    check(status == 200, "the edge host reaches the sidecar, and its health is 200", (status, body))
+    first = stack.run("exec", "-T", "edge-functions", "getent", "hosts", "redis").split()[0]
+    neighbour = stack.run("exec", "-T", "coolify-redis", "hostname", "-i").split()
+    check(first in neighbour, "although plain `redis` is Coolify's there", (first, neighbour))
     check(http("POST", f"{PROXY}/api/webhook/revenuecat", {}, edge)[0] == 401, "and its webhook")
     check(http("POST", f"{PROXY}/api/account/delete", {}, edge)[0] == 404, "and nothing else there")
 

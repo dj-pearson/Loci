@@ -18,6 +18,10 @@
 # variables, so "Escape special characters in labels" has to be off in Coolify; it is on
 # by default, and with it no request finds a route.
 #
+# Containers find each other by the lociate-* names, never by service name. Kong and
+# edge-functions are on the proxy's network as well, where Coolify's own Redis answers to
+# `redis`, and Docker may pick that one.
+#
 # Variables: .env.example lists all of them, and LAUNCH_RUNBOOK.md section 8.3 says where
 # each one comes from.
 #
@@ -55,7 +59,8 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-postgres]
 
   auth:
     image: supabase/gotrue:v2.200.0
@@ -70,7 +75,7 @@ services:
       GOTRUE_LOG_LEVEL: warn
       API_EXTERNAL_URL: ${API_EXTERNAL_URL:?API_EXTERNAL_URL is required}
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@lociate-postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
       GOTRUE_SITE_URL: ${SITE_URL:?SITE_URL is required}
       GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS:-lociate://auth-callback}
       GOTRUE_DISABLE_SIGNUP: "false"
@@ -116,7 +121,8 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-auth]
 
   rest:
     image: postgrest/postgrest:v14.18
@@ -124,7 +130,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@lociate-postgres:5432/${POSTGRES_DB:-lociate}
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: ${JWT_SECRET}
@@ -140,7 +146,8 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-rest]
 
   storage:
     image: supabase/storage-api:v1.112.31
@@ -151,7 +158,7 @@ services:
       ANON_KEY: ${ANON_KEY:?ANON_KEY is required}
       SERVICE_KEY: ${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY is required}
       PGRST_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@lociate-postgres:5432/${POSTGRES_DB:-lociate}
       FILE_SIZE_LIMIT: 52428800
       STORAGE_BACKEND: file
       FILE_STORAGE_BACKEND_PATH: /var/lib/storage
@@ -168,7 +175,8 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-storage]
 
   # Runs once per deploy and exits. 001 and 005 refer to tables that GoTrue and
   # storage-api create when they start.
@@ -183,7 +191,7 @@ services:
       storage:
         condition: service_healthy
     environment:
-      PGHOST: postgres
+      PGHOST: lociate-postgres
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB:-lociate}
@@ -222,8 +230,9 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
-      - proxy
+      supabase:
+        aliases: [lociate-kong]
+      proxy:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${PROXY_NETWORK:-coolify}"
@@ -246,7 +255,8 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
+      supabase:
+        aliases: [lociate-redis]
 
   # Daily encrypted backup to off-host storage. Unhealthy while it is not configured or
   # the newest backup is older than 26 hours. Only the public key belongs here.
@@ -260,7 +270,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      PGHOST: postgres
+      PGHOST: lociate-postgres
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB:-lociate}
@@ -304,9 +314,9 @@ services:
       redis:
         condition: service_healthy
     environment:
-      SUPABASE_URL: http://kong:8000
+      SUPABASE_URL: http://lociate-kong:8000
       SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://lociate-redis:6379
       PORT: 3000
       NODE_ENV: production
       REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:?REVENUECAT_WEBHOOK_SECRET is required}
@@ -335,8 +345,9 @@ services:
     restart: always
     logging: *logging
     networks:
-      - supabase
-      - proxy
+      supabase:
+        aliases: [lociate-edge-functions]
+      proxy:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${PROXY_NETWORK:-coolify}"
