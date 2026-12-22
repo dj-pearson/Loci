@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.lociate.android.data.remote.api.AuthFailure
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.EmailLinkResult
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.ui.navigation.Screen
 import app.lociate.android.util.AppPermissions
@@ -26,6 +27,7 @@ class LaunchViewModel @Inject constructor(
     private val securePreferences: SecurePreferences,
     private val authRepository: AuthRepository,
     private val appPermissions: AppPermissions,
+    private val entitlements: EntitlementRepository,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -95,6 +97,8 @@ class LaunchViewModel @Inject constructor(
     /** Keeps the idle clock running, or ends a session left unused for too long. */
     fun onForeground() {
         viewModelScope.launch { authRepository.onForeground() }
+        // A plan can end or start while the app is away, and a failed lookup needs a retry.
+        viewModelScope.launch { entitlements.refresh() }
     }
 
     companion object {

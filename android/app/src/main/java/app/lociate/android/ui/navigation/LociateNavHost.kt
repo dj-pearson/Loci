@@ -240,6 +240,7 @@ fun LociateNavHost(
             composable(Screen.Recording.route) {
                 RecordingScreen(
                     onDismiss = { navController.popBackStack() },
+                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) },
                     onSaved = {
                         navController.popBackStack()
                         if (launchViewModel.shouldOfferReminders()) {
@@ -263,7 +264,8 @@ fun LociateNavHost(
             composable(Screen.Search.route) {
                 SearchScreen(
                     onLocusClick = { id -> navController.navigate(Screen.Detail.createRoute(id)) },
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onUpgradeClick = { navController.navigate(Screen.Paywall.route) }
                 )
             }
 

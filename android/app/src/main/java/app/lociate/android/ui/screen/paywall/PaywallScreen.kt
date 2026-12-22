@@ -1,44 +1,32 @@
 package app.lociate.android.ui.screen.paywall
 
-import android.app.Activity
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.ui.draw.clip
-import app.lociate.android.ui.theme.DesignTokens
-import app.lociate.android.ui.theme.LociateGradients
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,262 +35,263 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import app.lociate.android.service.BillingService
-import app.lociate.android.service.PurchaseResult
+import app.lociate.android.R
+import app.lociate.android.domain.model.PlanOffer
+import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.ui.component.BackTopBar
+import app.lociate.android.ui.component.findActivity
+import app.lociate.android.ui.component.openLink
+import app.lociate.android.util.AppConstants
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The plans, at the prices Google Play gives for this user (US-329). */
 @Composable
 fun PaywallScreen(
     onBack: () -> Unit,
     viewModel: PaywallViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsState()
     val currentTier by viewModel.currentTier.collectAsState()
-    val purchaseResult by viewModel.purchaseResult.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val activity = LocalContext.current.findActivity()
 
-    LaunchedEffect(purchaseResult) {
-        when (purchaseResult) {
-            is PurchaseResult.Success -> {
-                snackbarHostState.showSnackbar("Purchase successful! Welcome to Premium.")
-                viewModel.clearPurchaseResult()
-            }
-            is PurchaseResult.Restored -> {
-                snackbarHostState.showSnackbar("Purchases restored.")
-                viewModel.clearPurchaseResult()
-            }
-            is PurchaseResult.Error -> {
-                snackbarHostState.showSnackbar("Purchase failed: ${(purchaseResult as PurchaseResult.Error).message}")
-                viewModel.clearPurchaseResult()
-            }
-            else -> {}
+    val message = state.message?.let { stringResource(it.text) }
+    LaunchedEffect(message) {
+        if (message != null) {
+            snackbar.showSnackbar(message)
+            viewModel.onMessageShown()
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Upgrade") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Premium hero tile (US-170)
-            Box(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            BackTopBar(stringResource(R.string.paywall_title), onBack)
+            Column(
                 modifier = Modifier
-                    .size(96.dp)
-                    .clip(RoundedCornerShape(DesignTokens.Radius.LG))
-                    .background(LociateGradients.Premium),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.LocationOn,
-                    contentDescription = null,
-                    tint = androidx.compose.ui.graphics.Color.White,
-                    modifier = Modifier.size(48.dp)
+                Text(
+                    text = stringResource(R.string.paywall_intro, SubscriptionTier.FREE.maxLoci),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            Spacer(Modifier.height(DesignTokens.Space.MD))
-            Text(
-                "Unlock the Full Lociate Experience",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(DesignTokens.Space.XS))
-            Text(
-                "Pin more memories, sync everywhere, and share with family.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
 
-            Spacer(Modifier.height(16.dp))
-
-            // Monthly/Yearly toggle
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !uiState.isYearly,
-                    onClick = { viewModel.setYearly(false) },
-                    label = { Text("Monthly") }
-                )
-                FilterChip(
-                    selected = uiState.isYearly,
-                    onClick = { viewModel.setYearly(true) },
-                    label = { Text("Yearly (Save 37%)") }
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // Free tier
-            TierCard(
-                title = "Free",
-                price = "Free",
-                features = listOf(
-                    FeatureItem("Up to 10 loci", true),
-                    FeatureItem("Voice recording", true),
-                    FeatureItem("On-device transcription", true),
-                    FeatureItem("AI categorization", false),
-                    FeatureItem("Cloud sync", false),
-                    FeatureItem("Widget", false),
-                    FeatureItem("Search", false),
-                    FeatureItem("Family sharing", false)
-                ),
-                isCurrentPlan = currentTier == app.lociate.android.domain.model.SubscriptionTier.FREE,
-                onSelect = {}
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            // Premium tier
-            val premiumId = if (uiState.isYearly) BillingService.PREMIUM_YEARLY else BillingService.PREMIUM_MONTHLY
-            TierCard(
-                title = "Premium",
-                price = viewModel.getPrice(premiumId),
-                features = listOf(
-                    FeatureItem("Unlimited loci", true),
-                    FeatureItem("Voice recording", true),
-                    FeatureItem("On-device transcription", true),
-                    FeatureItem("AI categorization", true),
-                    FeatureItem("Cloud sync", true),
-                    FeatureItem("Widget", true),
-                    FeatureItem("Search", true),
-                    FeatureItem("Family sharing", false)
-                ),
-                isCurrentPlan = currentTier == app.lociate.android.domain.model.SubscriptionTier.PREMIUM,
-                isRecommended = true,
-                onSelect = {
-                    (context as? Activity)?.let { activity ->
-                        viewModel.purchase(activity, premiumId)
-                    }
+                val offers = state.offers
+                if (offers is OffersState.Loaded) {
+                    TermChips(offers.terms, state.term, viewModel::selectTerm)
                 }
-            )
 
-            Spacer(Modifier.height(12.dp))
-
-            // Family tier
-            val familyId = if (uiState.isYearly) BillingService.FAMILY_YEARLY else BillingService.FAMILY_MONTHLY
-            TierCard(
-                title = "Family",
-                price = viewModel.getPrice(familyId),
-                features = listOf(
-                    FeatureItem("Unlimited loci", true),
-                    FeatureItem("Voice recording", true),
-                    FeatureItem("On-device transcription", true),
-                    FeatureItem("AI categorization", true),
-                    FeatureItem("Cloud sync", true),
-                    FeatureItem("Widget", true),
-                    FeatureItem("Search", true),
-                    FeatureItem("Family sharing (up to 6)", true)
-                ),
-                isCurrentPlan = currentTier == app.lociate.android.domain.model.SubscriptionTier.FAMILY,
-                onSelect = {
-                    (context as? Activity)?.let { activity ->
-                        viewModel.purchase(activity, familyId)
-                    }
+                for (tier in listOf(SubscriptionTier.PREMIUM, SubscriptionTier.FAMILY)) {
+                    PlanCard(
+                        tier = tier,
+                        currentTier = currentTier,
+                        offer = (offers as? OffersState.Loaded)?.offerFor(tier, state.term),
+                        isBusy = state.isBusy,
+                        onBuy = { offer -> activity?.let { viewModel.purchase(it, offer.plan) } }
+                    )
                 }
-            )
 
-            Spacer(Modifier.height(24.dp))
+                when (offers) {
+                    OffersState.Loading -> CircularProgressIndicator(
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    is OffersState.Unavailable -> OffersUnavailable(offers, viewModel::loadOffers)
+                    is OffersState.Loaded -> Text(
+                        text = stringResource(
+                            if (state.term == PaywallTerm.LIFETIME) {
+                                R.string.paywall_once_terms
+                            } else {
+                                R.string.paywall_renewal_terms
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
-            // Restore purchases
-            OutlinedButton(onClick = { viewModel.restorePurchases() }) {
-                Text("Restore Purchases")
+                PaywallLinks(isBusy = state.isBusy, onRestore = viewModel::restorePurchases)
             }
-
-            Spacer(Modifier.height(32.dp))
         }
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
-data class FeatureItem(val name: String, val included: Boolean)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TermChips(
+    terms: List<PaywallTerm>,
+    selected: PaywallTerm,
+    onSelect: (PaywallTerm) -> Unit
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        terms.forEach { term ->
+            FilterChip(
+                selected = term == selected,
+                onClick = { onSelect(term) },
+                label = {
+                    Text(
+                        stringResource(
+                            when (term) {
+                                PaywallTerm.MONTHLY -> R.string.paywall_term_monthly
+                                PaywallTerm.YEARLY -> R.string.paywall_term_yearly
+                                PaywallTerm.LIFETIME -> R.string.paywall_term_lifetime
+                            }
+                        )
+                    )
+                }
+            )
+        }
+    }
+}
 
 @Composable
-private fun TierCard(
-    title: String,
-    price: String,
-    features: List<FeatureItem>,
-    isCurrentPlan: Boolean,
-    isRecommended: Boolean = false,
-    onSelect: () -> Unit
+private fun PlanCard(
+    tier: SubscriptionTier,
+    currentTier: SubscriptionTier,
+    offer: PlanOffer?,
+    isBusy: Boolean,
+    onBuy: (PlanOffer) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        border = if (isRecommended) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isRecommended) 4.dp else 1.dp)
+    val resources = LocalContext.current.resources
+    val isFamily = tier == SubscriptionTier.FAMILY
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            if (isRecommended) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(if (isFamily) R.string.family_tier else R.string.premium_tier),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
+            )
+            if (offer != null) {
                 Text(
-                    "RECOMMENDED",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
+                    text = offer.priceText(resources),
+                    style = MaterialTheme.typography.titleMedium
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(price, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            features.forEach { feature ->
-                Row(
-                    modifier = Modifier.padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        if (feature.included) Icons.Default.Check else Icons.Default.Close,
-                        contentDescription = null,
-                        tint = if (feature.included) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
+                offer.termsText(resources)?.let {
                     Text(
-                        feature.name,
+                        text = it,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (feature.included) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            featuresOf(tier).forEach { Feature(it) }
 
-            Spacer(Modifier.height(12.dp))
-
-            if (isCurrentPlan) {
-                OutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = false) {
-                    Text("Current Plan")
-                }
-            } else if (price != "Free") {
-                Button(onClick = onSelect, modifier = Modifier.fillMaxWidth()) {
-                    Text("Subscribe")
+            when {
+                currentTier == tier -> PlanNote(R.string.paywall_current_plan)
+                currentTier > tier -> PlanNote(R.string.paywall_included)
+                offer != null -> Button(
+                    onClick = { onBuy(offer) },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(offer.buttonLabel))
                 }
             }
         }
     }
 }
+
+@Composable
+private fun PlanNote(text: Int) = Text(
+    text = stringResource(text),
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary
+)
+
+@Composable
+private fun featuresOf(tier: SubscriptionTier): List<String> =
+    if (tier == SubscriptionTier.FAMILY) {
+        listOf(
+            stringResource(R.string.paywall_feature_all_premium),
+            stringResource(R.string.paywall_feature_household, tier.maxHouseholdMembers)
+        )
+    } else {
+        listOf(
+            stringResource(R.string.paywall_feature_unlimited),
+            stringResource(R.string.paywall_feature_backup),
+            stringResource(R.string.paywall_feature_search),
+            stringResource(R.string.paywall_feature_categories),
+            stringResource(R.string.paywall_feature_widget)
+        )
+    }
+
+@Composable
+private fun Feature(text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(
+            Icons.Default.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun OffersUnavailable(state: OffersState.Unavailable, onRetry: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(
+                if (state.isNetwork) {
+                    R.string.paywall_unavailable_network
+                } else {
+                    R.string.paywall_unavailable
+                }
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
+        OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PaywallLinks(isBusy: Boolean, onRestore: () -> Unit) {
+    val links = LocalUriHandler.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onRestore, enabled = !isBusy) {
+            Text(stringResource(R.string.paywall_restore))
+        }
+        TextButton(onClick = { links.openLink(AppConstants.MANAGE_SUBSCRIPTION_URL) }) {
+            Text(stringResource(R.string.paywall_manage))
+        }
+        TextButton(onClick = { links.openLink(AppConstants.TERMS_URL) }) {
+            Text(stringResource(R.string.terms_of_service))
+        }
+        TextButton(onClick = { links.openLink(AppConstants.PRIVACY_URL) }) {
+            Text(stringResource(R.string.privacy_policy))
+        }
+    }
+}
+
+private val PaywallMessage.text: Int
+    get() = when (this) {
+        PaywallMessage.PURCHASED -> R.string.paywall_purchased
+        PaywallMessage.PENDING -> R.string.paywall_pending
+        PaywallMessage.NOT_ACTIVE_YET -> R.string.paywall_not_active_yet
+        PaywallMessage.PURCHASE_FAILED -> R.string.paywall_purchase_failed
+        PaywallMessage.RESTORED -> R.string.paywall_restored
+        PaywallMessage.NOTHING_TO_RESTORE -> R.string.paywall_nothing_to_restore
+        PaywallMessage.RESTORE_FAILED -> R.string.paywall_restore_failed
+        PaywallMessage.NO_CONNECTION -> R.string.paywall_no_connection
+    }

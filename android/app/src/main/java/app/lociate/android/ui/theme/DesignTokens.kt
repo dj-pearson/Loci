@@ -93,8 +93,7 @@ object DesignTokens {
 }
 
 /**
- * Brand gradients. Use these for premium hero surfaces, paywall cards,
- * and the record button.
+ * Brand gradients, for the record button and empty states.
  */
 object LociateGradients {
 
@@ -113,25 +112,6 @@ object LociateGradients {
             colors = listOf(
                 MaterialTheme.colorScheme.error,
                 LociateOrange
-            )
-        )
-
-    /** Premium tier showcase — indigo → blue → teal. */
-    val Premium: Brush
-        @Composable get() = Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF5E5CE6),
-                Color(0xFF0A84FF),
-                Color(0xFF64D2FF)
-            )
-        )
-
-    /** Family tier showcase — warm gold/pink for paywall. */
-    val Family: Brush
-        @Composable get() = Brush.linearGradient(
-            colors = listOf(
-                Color(0xFFFF9500),
-                Color(0xFFFF375F)
             )
         )
 

@@ -20,6 +20,7 @@ import app.lociate.android.ui.screen.reminders.RemindersState
 import app.lociate.android.ui.screen.reminders.RemindersViewModel
 import app.lociate.android.util.AppPermissions
 import com.google.common.truth.Truth.assertThat
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -48,7 +49,7 @@ class LaunchViewModelTest {
     fun setUp() = WorkManagerTestInitHelper.initializeTestWorkManager(context)
 
     private fun launch() = LaunchViewModel(
-        fixture.preferences, fixture.repository, AppPermissions(context), context
+        fixture.preferences, fixture.repository, AppPermissions(context), mockk(relaxed = true), context
     )
 
     private fun LaunchViewModel.open(uri: Uri) = handleIntent(Intent(Intent.ACTION_VIEW, uri))

@@ -14,6 +14,7 @@ import app.lociate.android.data.remote.api.HouseholdRepository
 import app.lociate.android.data.remote.api.ProfileRepository
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.LocusCategory
+import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.domain.repository.LocusRepository
 import app.lociate.android.service.AudioPlayerService
 import app.lociate.android.service.AudioRecorderService
@@ -99,8 +100,12 @@ class RecordingViewModelTest {
         coEvery { currentLocation(any()) } returns fix(accuracy = 10f)
         coEvery { reverseGeocode(any(), any()) } returns "Main Street, Springfield"
     }
-    private val loci = mockk<LocusRepository>(relaxed = true)
+    private val activeNotes = MutableStateFlow(0)
+    private val loci = mockk<LocusRepository>(relaxed = true) {
+        every { observeOwnActiveCount() } returns activeNotes
+    }
     private val profile = MutableStateFlow<UserProfileEntity?>(null)
+    private val tier = MutableStateFlow(SubscriptionTier.FREE)
     private val drafts = RecordingDraftStore(context, preferences, database.locusDao())
     private val store = ViewModelStore()
 
@@ -129,13 +134,15 @@ class RecordingViewModelTest {
         appContext = context,
         applicationScope = TestScope(dispatcher),
         appPermissions = AppPermissions(context),
-        locusRepository = loci
+        locusRepository = loci,
+        entitlements = mockk { every { tier } returns this@RecordingViewModelTest.tier }
     ).also {
         it.clock = { dispatcher.scheduler.currentTime }
         store.put("recording", it)
     }
 
     private fun signIn(tier: String) {
+        this.tier.value = SubscriptionTier.valueOf(tier)
         profile.value = UserProfileEntity(
             id = USER_ID,
             displayName = "Ana",
@@ -160,6 +167,49 @@ class RecordingViewModelTest {
         }
         stopRecording()
         dispatcher.scheduler.advanceTimeBy(5_000)
+    }
+
+    // --- US-328 ---
+
+    @Test
+    fun aFullFreePlanIsToldBeforeRecordingStarts() = runTest(dispatcher) {
+        activeNotes.value = 10
+        val viewModel = viewModel()
+
+        viewModel.startRecording()
+
+        assertThat(viewModel.notice.value).isEqualTo(RecordingNotice.LIMIT_REACHED)
+        verify(exactly = 0) { recorder.startRecording() }
+
+        activeNotes.value = 9
+        viewModel.startRecording()
+        assertThat(recording.value).isTrue()
+    }
+
+    @Test
+    fun theOtherPlansHaveNoLimit() = runTest(dispatcher) {
+        activeNotes.value = 500
+        for (plan in listOf("PREMIUM", "FAMILY")) {
+            signIn(plan)
+            val viewModel = viewModel()
+            viewModel.record("hello")
+            assertThat(savedNote(viewModel).transcription).isEqualTo("hello")
+        }
+    }
+
+    @Test
+    fun aPlanThatFillsUpWhileRecordingKeepsTheRecordingUntilThereIsRoom() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.record("hello")
+        activeNotes.value = 10
+
+        viewModel.saveLocus { error("must not count as saved") }
+
+        assertThat(viewModel.notice.value).isEqualTo(RecordingNotice.LIMIT_REACHED)
+        assertThat(audioFile.exists()).isTrue()
+
+        signIn("PREMIUM")
+        assertThat(savedNote(viewModel).transcription).isEqualTo("hello")
     }
 
     // --- US-317 ---

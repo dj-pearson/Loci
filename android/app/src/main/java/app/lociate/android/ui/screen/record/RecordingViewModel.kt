@@ -8,10 +8,10 @@ import androidx.lifecycle.viewModelScope
 import app.lociate.android.data.local.entity.UserProfileEntity
 import app.lociate.android.data.remote.api.HouseholdRepository
 import app.lociate.android.data.remote.api.ProfileRepository
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.di.ApplicationScope
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.LocusCategory
-import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.domain.repository.LocusRepository
 import app.lociate.android.service.AICategoryService
 import app.lociate.android.service.AudioPlayerService
@@ -66,7 +66,10 @@ enum class RecordingNotice {
     TIME_LIMIT,
     ENDED_BY_CALL,
     RECOVERED,
-    SAVE_FAILED
+    SAVE_FAILED,
+
+    /** US-328: the free plan is full. */
+    LIMIT_REACHED
 }
 
 /**
@@ -88,7 +91,8 @@ class RecordingViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val appPermissions: AppPermissions,
-    private val locusRepository: LocusRepository
+    private val locusRepository: LocusRepository,
+    private val entitlements: EntitlementRepository
 ) : ViewModel() {
 
     val isRecording = audioRecorder.isRecording
@@ -176,11 +180,22 @@ class RecordingViewModel @Inject constructor(
         GeofenceRegistrationWorker.enqueue(appContext)
     }
 
+    private val activeNotes = locusRepository.observeOwnActiveCount()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private fun isAtLimit(count: Int?): Boolean =
+        count != null && count >= entitlements.tier.value.maxLoci
+
     // --- Recording ---
 
     fun startRecording() {
         // A draft that is still waiting would be overwritten.
         if (isRecording.value || _draft.value != null) return
+        // Before the recording, so that nobody speaks for minutes and then cannot save.
+        if (isAtLimit(activeNotes.value)) {
+            _notice.value = RecordingNotice.LIMIT_REACHED
+            return
+        }
         // Or the microphone would pick up the note that is playing.
         audioPlayer.stop()
 
@@ -386,10 +401,9 @@ class RecordingViewModel @Inject constructor(
      * US-216: preselects a category from the final transcript, so what the screen shows as
      * selected is what gets saved. Partial text would keep changing the choice.
      */
-    private suspend fun suggestCategory() {
-        val suggestion = AICategoryService.categorize(_transcript.value, tierOf(profile()))
+    private fun suggestCategory() {
+        val suggestion = AICategoryService.categorize(_transcript.value, entitlements.tier.value)
             .takeIf { it != LocusCategory.GENERAL }
-        // Asking for the profile suspends, and the user may have chosen meanwhile.
         if (userChoseCategory) return
         _suggestedCategory.value = suggestion
         if (suggestion != null) _selectedCategory.value = suggestion
@@ -414,6 +428,11 @@ class RecordingViewModel @Inject constructor(
                 val pin = _pin.value as? PinState.Ready
                 if (pin == null) {
                     _pin.value = PinState.Unavailable
+                    return@launch
+                }
+                if (isAtLimit(locusRepository.observeOwnActiveCount().first())) {
+                    // The recording stays, so it can be saved once there is room for it.
+                    _notice.value = RecordingNotice.LIMIT_REACHED
                     return@launch
                 }
                 val draft = _draft.value ?: return@launch
@@ -478,11 +497,6 @@ class RecordingViewModel @Inject constructor(
         Timber.w(e, "Could not read the profile")
         null
     }
-
-    /** Fails closed: an unreadable profile must not hand out a paid feature. */
-    private fun tierOf(profile: UserProfileEntity?): SubscriptionTier =
-        SubscriptionTier.entries.find { it.name == profile?.subscriptionTier }
-            ?: SubscriptionTier.FREE
 
     /** Deletes the recording, finished or not. The screen asks first. */
     fun discardRecording() {

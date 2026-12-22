@@ -13,6 +13,9 @@ interface LocusRepository {
     suspend fun getNearby(lat: Double, lng: Double, limit: Int = 20): List<Locus>
     suspend fun getUnsynced(): List<Locus>
     fun observeActiveCount(): Flow<Int>
+
+    /** The active notes that count towards the free plan's limit. */
+    fun observeOwnActiveCount(): Flow<Int>
     suspend fun save(locus: Locus)
     suspend fun update(locus: Locus)
 

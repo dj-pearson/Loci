@@ -6,6 +6,8 @@ import app.lociate.android.data.repository.LocusRepositoryImpl
 import app.lociate.android.domain.repository.LocusRepository
 import app.lociate.android.service.AndroidDeviceInfoProvider
 import app.lociate.android.service.DeviceInfoProvider
+import app.lociate.android.service.RevenueCatStore
+import app.lociate.android.service.Store
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -24,6 +26,11 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindAuthGateway(impl: SupabaseAuthGateway): AuthGateway
+
+    /** US-328: behind an interface so purchases and tier gates are testable without Google Play. */
+    @Binds
+    @Singleton
+    abstract fun bindStore(impl: RevenueCatStore): Store
 
     /**
      * US-216: behind an interface so SecurityAuditLogger is testable on the JVM —

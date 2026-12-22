@@ -1,5 +1,5 @@
 [versions]
-agp = "8.7.3"
+agp = "8.10.1"
 kotlin = "2.1.0"
 ksp = "2.1.0-1.0.29"
 compose-bom = "2024.12.01"
@@ -22,6 +22,7 @@ ktor = "3.0.3"
 okhttp = "4.12.0"
 serialization = "1.7.3"
 coil = "2.7.0"
+revenuecat = "10.30.7"
 timber = "5.0.1"
 junit = "4.13.2"
 mockk = "1.13.13"
@@ -95,11 +96,14 @@ media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "medi
 supabase-auth = { group = "io.github.jan-tennert.supabase", name = "auth-kt", version.ref = "supabase" }
 supabase-postgrest = { group = "io.github.jan-tennert.supabase", name = "postgrest-kt", version.ref = "supabase" }
 supabase-storage = { group = "io.github.jan-tennert.supabase", name = "storage-kt", version.ref = "supabase" }
-supabase-realtime = { group = "io.github.jan-tennert.supabase", name = "realtime-kt", version.ref = "supabase" }
+
+# RevenueCat brings its own Play Billing library, so none is declared here
+revenuecat = { group = "com.revenuecat.purchases", name = "purchases", version.ref = "revenuecat" }
 
 # Ktor (for Supabase) — OkHttp engine so we can attach CertificatePinner
 ktor-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
 ktor-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 ktor-serialization = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 
 # OkHttp (declared explicitly; certificate pinning depends on it)

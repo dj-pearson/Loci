@@ -1,8 +1,7 @@
 package app.lociate.android.widget
 
-import app.lociate.android.data.local.dao.HouseholdDao
 import app.lociate.android.data.local.dao.LocusDao
-import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.util.HaversineDistance
 import app.lociate.android.util.SecurePreferences
 import dagger.hilt.EntryPoint
@@ -43,19 +42,13 @@ data class WidgetSnapshot(
 @Singleton
 class WidgetDataSource @Inject constructor(
     private val locusDao: LocusDao,
-    private val householdDao: HouseholdDao,
+    private val entitlements: EntitlementRepository,
     private val securePreferences: SecurePreferences,
 ) {
     suspend fun load(limit: Int = MAX_ROWS): WidgetSnapshot {
-        val tier = runCatching {
-            SubscriptionTier.valueOf(
-                householdDao.getUserProfile()?.subscriptionTier ?: SubscriptionTier.FREE.name
-            )
-        }.getOrDefault(SubscriptionTier.FREE)
-
         // Gate before reading any loci: a free-tier widget shows an upgrade prompt,
         // so loading content would be wasted work and a needless data exposure.
-        if (tier == SubscriptionTier.FREE) {
+        if (!entitlements.tier.value.hasWidget) {
             return WidgetSnapshot(isPremium = false, loci = emptyList())
         }
 

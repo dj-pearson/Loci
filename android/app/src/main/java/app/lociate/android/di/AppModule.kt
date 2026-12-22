@@ -6,7 +6,6 @@ import app.lociate.android.data.remote.SecureSessionManager
 import app.lociate.android.service.AudioCacheManager
 import app.lociate.android.service.AudioPlayerService
 import app.lociate.android.service.AudioRecorderService
-import app.lociate.android.service.BillingService
 import app.lociate.android.service.LocationService
 import app.lociate.android.service.OnDeviceSpeechEngine
 import app.lociate.android.service.SpeechRecognitionService
@@ -104,10 +103,4 @@ object AppModule {
     fun provideAudioCacheManager(
         @ApplicationContext context: Context
     ): AudioCacheManager = AudioCacheManager(context)
-
-    @Provides
-    @Singleton
-    fun provideBillingService(
-        @ApplicationContext context: Context
-    ): BillingService = BillingService(context)
 }

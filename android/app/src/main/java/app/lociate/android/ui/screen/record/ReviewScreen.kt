@@ -50,7 +50,8 @@ internal fun ReviewScreen(
     onFindLocation: () -> Unit,
     onPickPlace: () -> Unit,
     onSave: () -> Unit,
-    onDiscard: () -> Unit
+    onDiscard: () -> Unit,
+    onUpgradeClick: () -> Unit
 ) {
     val notice by viewModel.notice.collectAsState()
     val pin by viewModel.pin.collectAsState()
@@ -79,7 +80,7 @@ internal fun ReviewScreen(
             modifier = Modifier.semantics { heading() }
         )
 
-        notice?.let { NoticeText(it) }
+        notice?.let { RecordingNoticeMessage(it, onUpgradeClick) }
 
         PlaceSection(pin, placeName, onFindLocation, onPickPlace)
 

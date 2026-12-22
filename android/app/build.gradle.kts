@@ -63,12 +63,12 @@ val missingSigningInputs = buildList {
 
 android {
     namespace = "app.lociate.android"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.lociate.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // US-265: android-release.yml passes these with -P instead of editing this file.
         versionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 1
         versionName = project.findProperty("appVersionName") as String? ?: "1.0.0"
@@ -328,7 +328,6 @@ dependencies {
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
     implementation(libs.supabase.storage)
-    implementation(libs.supabase.realtime)
 
     // Ktor (OkHttp engine lets SupabaseClient install the cert pinner)
     implementation(libs.ktor.okhttp)
@@ -350,8 +349,8 @@ dependencies {
     implementation(libs.hilt.work)
     ksp(libs.hilt.work.compiler)
 
-    // Google Play Billing
-    implementation("com.android.billingclient:billing-ktx:6.1.0")
+    // Subscriptions. RevenueCat pulls in the Play Billing library it supports.
+    implementation(libs.revenuecat)
 
     // US-213: Glance home-screen widget. The tier table advertises a widget on
     // both platforms, but only iOS had one.
@@ -379,6 +378,7 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.truth)
     testImplementation(libs.turbine)
+    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.core.testing)
     testImplementation(libs.room.testing)

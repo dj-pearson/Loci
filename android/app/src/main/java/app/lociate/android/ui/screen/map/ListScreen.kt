@@ -49,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.ui.component.EmptyStateView
 import app.lociate.android.ui.theme.DesignTokens
-import app.lociate.android.ui.theme.LociateGradients
 import app.lociate.android.ui.theme.premiumCard
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -123,15 +122,17 @@ fun ListScreen(
                         backgroundContent = {
                             val revealed = dismissState.targetValue ==
                                 SwipeToDismissBoxValue.EndToStart
-                            val premiumBrush = LociateGradients.Premium
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = DesignTokens.Space.MD)
                                     .clip(RoundedCornerShape(DesignTokens.Radius.MD))
                                     .background(
-                                        brush = premiumBrush,
-                                        alpha = if (revealed) 1f else 0f
+                                        if (revealed) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.Transparent
+                                        }
                                     )
                                     .padding(horizontal = 20.dp),
                                 contentAlignment = Alignment.CenterEnd
@@ -139,7 +140,7 @@ fun ListScreen(
                                 Icon(
                                     Icons.Default.Archive,
                                     contentDescription = "Archive",
-                                    tint = Color.White
+                                    tint = MaterialTheme.colorScheme.onPrimary
                                 )
                             }
                         },

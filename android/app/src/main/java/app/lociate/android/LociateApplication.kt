@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import app.lociate.android.data.remote.api.AuthRepository
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.di.ApplicationScope
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.service.GeofenceRegistry
@@ -31,6 +32,9 @@ class LociateApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var entitlements: EntitlementRepository
 
     @Inject
     lateinit var securePreferences: SecurePreferences
@@ -69,6 +73,9 @@ class LociateApplication : Application(), Configuration.Provider {
 
         // US-312: off the main thread because it reads the encrypted session.
         applicationScope.launch { authRepository.restoreAndObserveSession() }
+
+        // US-328: which plan the account has. It used to be read only by the paywall.
+        applicationScope.launch { entitlements.follow(authRepository.authState) }
 
         // US-197: request the FCM token and flush anything queued from a previous
         // session that could not reach the server. Off the main thread — this does

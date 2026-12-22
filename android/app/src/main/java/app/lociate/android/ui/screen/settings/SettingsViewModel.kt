@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.AuthState
 import app.lociate.android.data.remote.api.ProfileRepository
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.BiometricLockService
 import app.lociate.android.util.AppPermissions
@@ -32,6 +33,7 @@ class SettingsViewModel @Inject constructor(
     private val biometricLockService: BiometricLockService,
     private val authRepository: AuthRepository,
     profileRepository: ProfileRepository,
+    entitlements: EntitlementRepository,
     private val appPermissions: AppPermissions
 ) : ViewModel() {
 
@@ -48,7 +50,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     val accountState: StateFlow<AccountState> =
-        combine(authRepository.authState, profileRepository.profile) { auth, profile ->
+        combine(
+            authRepository.authState,
+            profileRepository.profile,
+            entitlements.tier
+        ) { auth, profile, tier ->
             when (auth) {
                 AuthState.Loading -> AccountState.Loading
                 AuthState.Unauthenticated -> AccountState.SignedOut
@@ -57,8 +63,7 @@ class SettingsViewModel @Inject constructor(
                     AccountState.SignedIn(
                         name = own?.displayName?.takeIf { it.isNotBlank() } ?: auth.email,
                         email = auth.email,
-                        tier = SubscriptionTier.entries
-                            .find { it.name == own?.subscriptionTier } ?: SubscriptionTier.FREE
+                        tier = tier
                     )
                 }
             }

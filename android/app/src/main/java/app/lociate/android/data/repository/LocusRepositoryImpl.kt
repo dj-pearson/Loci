@@ -43,6 +43,9 @@ class LocusRepositoryImpl @Inject constructor(
     override fun observeActiveCount(): Flow<Int> =
         locusDao.observeActiveCount()
 
+    override fun observeOwnActiveCount(): Flow<Int> =
+        locusDao.observeOwnActiveCount()
+
     override suspend fun save(locus: Locus) {
         locusDao.insert(locus.toEntity())
         geofenceService.requestReconcile()

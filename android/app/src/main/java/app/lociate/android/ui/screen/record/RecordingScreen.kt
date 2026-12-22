@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.lociate.android.R
+import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.ui.component.AudioWaveform
 import app.lociate.android.ui.component.HeroRecordButton
@@ -60,6 +62,7 @@ import app.lociate.android.util.AppPermissions
 fun RecordingScreen(
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
+    onUpgradeClick: () -> Unit,
     viewModel: RecordingViewModel = hiltViewModel()
 ) {
     val isRecording by viewModel.isRecording.collectAsState()
@@ -154,7 +157,8 @@ fun RecordingScreen(
             onRecordClick = {
                 if (isRecording) viewModel.stopRecording() else onRecordTapped()
             },
-            onClose = ::leave
+            onClose = ::leave,
+            onUpgradeClick = onUpgradeClick
         )
         isPickingPlace -> PlacePicker(
             start = viewModel.mapStart(),
@@ -175,7 +179,8 @@ fun RecordingScreen(
             },
             onPickPlace = { isPickingPlace = true },
             onSave = { viewModel.saveLocus(onSaved) },
-            onDiscard = ::leave
+            onDiscard = ::leave,
+            onUpgradeClick = onUpgradeClick
         )
     }
 }
@@ -240,7 +245,8 @@ private fun RecordDialogs(
 private fun CaptureContent(
     viewModel: RecordingViewModel,
     onRecordClick: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onUpgradeClick: () -> Unit
 ) {
     val isRecording by viewModel.isRecording.collectAsState()
     val amplitude by viewModel.amplitude.collectAsState()
@@ -310,7 +316,7 @@ private fun CaptureContent(
 
             notice?.takeIf { !isRecording }?.let {
                 Spacer(modifier = Modifier.height(16.dp))
-                NoticeText(it)
+                RecordingNoticeMessage(it, onUpgradeClick)
             }
         }
 
@@ -338,11 +344,23 @@ private fun RecordingTimer(elapsedSeconds: Int) {
     )
 }
 
+/** The notice, with the way out of it when there is one. */
 @Composable
-internal fun NoticeText(notice: RecordingNotice, modifier: Modifier = Modifier) {
+internal fun RecordingNoticeMessage(notice: RecordingNotice, onUpgradeClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        NoticeText(notice)
+        if (notice == RecordingNotice.LIMIT_REACHED) {
+            Button(onClick = onUpgradeClick) { Text(stringResource(R.string.upgrade)) }
+        }
+    }
+}
+
+@Composable
+private fun NoticeText(notice: RecordingNotice, modifier: Modifier = Modifier) {
     val isError = when (notice) {
         RecordingNotice.START_FAILED, RecordingNotice.TOO_SHORT, RecordingNotice.SAVE_FAILED -> true
-        RecordingNotice.TIME_LIMIT, RecordingNotice.ENDED_BY_CALL, RecordingNotice.RECOVERED -> false
+        RecordingNotice.TIME_LIMIT, RecordingNotice.ENDED_BY_CALL, RecordingNotice.RECOVERED,
+        RecordingNotice.LIMIT_REACHED -> false
     }
     Text(
         text = stringResource(
@@ -353,7 +371,9 @@ internal fun NoticeText(notice: RecordingNotice, modifier: Modifier = Modifier) 
                 RecordingNotice.ENDED_BY_CALL -> R.string.recording_ended_by_call
                 RecordingNotice.RECOVERED -> R.string.recording_recovered
                 RecordingNotice.SAVE_FAILED -> R.string.recording_save_failed
-            }
+                RecordingNotice.LIMIT_REACHED -> R.string.recording_limit_reached
+            },
+            SubscriptionTier.FREE.maxLoci
         ),
         style = MaterialTheme.typography.bodyMedium,
         color = if (isError) {

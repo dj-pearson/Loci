@@ -90,6 +90,21 @@ interface LocusDao {
     @Query("SELECT COUNT(*) FROM loci WHERE is_archived = 0 AND deleted_at IS NULL")
     fun observeActiveCount(): Flow<Int>
 
+    /**
+     * What the free plan's limit counts: this account's notes, and those that belong to no
+     * account yet. A note a household member shared is theirs.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM loci
+        WHERE is_archived = 0 AND deleted_at IS NULL
+        AND (owner_user_id IS NULL
+             OR owner_user_id IN (SELECT id FROM user_profile)
+             OR NOT EXISTS (SELECT 1 FROM user_profile))
+        """
+    )
+    fun observeOwnActiveCount(): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(locus: LocusEntity)
 

@@ -27,7 +27,9 @@ import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.data.local.converter.toEntity
 import app.lociate.android.data.local.dao.LocusDao
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.Locus
+import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.BiometricAuthenticator
 import app.lociate.android.service.BiometricLockService
@@ -225,6 +227,17 @@ class AppNavigationTest {
     }
 
     @Test
+    fun searchOnTheFreePlanLeadsToThePlans() {
+        launch()
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.upgrade)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.paywall_title)).assertExists()
+    }
+
+    @Test
     fun thePaywallLinkOpensThePaywall() {
         launch(intent("lociate://paywall"))
         assertThat(isShown("Settings")).isFalse()
@@ -249,6 +262,8 @@ class AppNavigationTest {
 
     @Test
     fun unlockingReturnsToTheSameScreenAndFormText() {
+        // Search needs a plan (US-328), and its field is the easiest one to reach.
+        preferences.putString(EntitlementRepository.KEY_TIER, SubscriptionTier.PREMIUM.name)
         launch()
         turnOnLock()
         compose.onNodeWithContentDescription("Search").performClick()

@@ -1,9 +1,12 @@
 package app.lociate.android.util
 
 object AppConstants {
-    // Tier limits
-    const val MAX_FREE_LOCI = 10
-    const val MAX_HOUSEHOLD_MEMBERS = 6
+    // Web pages
+    const val TERMS_URL = "https://lociate.app/terms"
+    const val PRIVACY_URL = "https://lociate.app/privacy"
+    const val SUPPORT_URL = "https://lociate.app/support"
+    const val MANAGE_SUBSCRIPTION_URL =
+        "https://play.google.com/store/account/subscriptions?package=app.lociate.android"
 
     // Geofencing
     const val MAX_GEOFENCES = 100 // Android limit (vs iOS 20)

@@ -70,7 +70,6 @@
     <string name="premium_tier">Premium</string>
     <string name="family_tier">Family</string>
     <string name="upgrade">Upgrade</string>
-    <string name="free_limit_reached">You\'ve reached the free limit of %d loci. Upgrade to Premium for unlimited.</string>
 
     <!-- Errors -->
     <string name="error_generic">Something went wrong. Please try again.</string>
@@ -257,4 +256,73 @@
     <string name="biometric_credential_missing">This phone no longer has a screen lock, so Lociate can\'t check that it\'s you. Set one up to open your notes. They are still here.</string>
     <string name="set_up_screen_lock">Set up a screen lock</string>
     <string name="set_up_screen_lock_subtitle">Opens this phone\'s security settings</string>
+
+    <!-- Plans (US-328, US-329). %s prices come formatted from Google Play. -->
+    <string name="paywall_title">Plans</string>
+    <string name="paywall_intro">Free keeps up to %1$d active notes on this phone. A plan removes the limit and adds the rest.</string>
+    <string name="paywall_term_monthly">Monthly</string>
+    <string name="paywall_term_yearly">Yearly</string>
+    <string name="paywall_term_lifetime">One-time</string>
+    <string name="paywall_feature_unlimited">As many notes as you like</string>
+    <string name="paywall_feature_backup">Backup, and the same notes on your other devices</string>
+    <string name="paywall_feature_search">Search what you said and where</string>
+    <string name="paywall_feature_categories">Category suggestions from what you said</string>
+    <string name="paywall_feature_widget">Nearby notes on your home screen</string>
+    <string name="paywall_feature_all_premium">Everything in Premium</string>
+    <string name="paywall_feature_household">Notes shared with a household of up to %1$d people</string>
+    <string name="paywall_current_plan">Your current plan</string>
+    <string name="paywall_included">Included in your plan</string>
+    <string name="paywall_subscribe">Subscribe</string>
+    <string name="paywall_start_trial">Start free trial</string>
+    <string name="paywall_buy">Buy</string>
+    <string name="paywall_price_per_day">%1$s per day</string>
+    <string name="paywall_price_per_week">%1$s per week</string>
+    <string name="paywall_price_per_month">%1$s per month</string>
+    <string name="paywall_price_per_year">%1$s per year</string>
+    <!-- "$9.99 every 3 months" -->
+    <string name="paywall_price_every">%1$s every %2$s</string>
+    <!-- "7 days free, then $3.99 per month" -->
+    <string name="paywall_terms_trial">%1$s free, then %2$s</string>
+    <string name="paywall_terms_intro">%1$s, then %2$s</string>
+    <string name="paywall_terms_trial_intro">%1$s free, then %2$s, then %3$s</string>
+    <string name="paywall_terms_once">Pay once. It doesn\'t renew.</string>
+    <!-- "$0.99 for 1 month", or "$0.99 per month for 3 months" -->
+    <string name="paywall_intro_for">%1$s for %2$s</string>
+    <plurals name="duration_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="duration_weeks">
+        <item quantity="one">%d week</item>
+        <item quantity="other">%d weeks</item>
+    </plurals>
+    <plurals name="duration_months">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
+    </plurals>
+    <plurals name="duration_years">
+        <item quantity="one">%d year</item>
+        <item quantity="other">%d years</item>
+    </plurals>
+    <string name="paywall_renewal_terms">A subscription renews automatically at the price shown until you cancel. A free trial becomes a paid subscription when it ends unless you cancel first. You can cancel any time in Google Play under Payments and subscriptions, and you keep the plan until the end of the period you paid for. Google charges your Google Play account.</string>
+    <string name="paywall_once_terms">A one-time purchase is charged to your Google Play account and doesn\'t renew. If you already have a subscription, cancel it in Google Play so it doesn\'t renew as well.</string>
+    <string name="paywall_unavailable">Plans can\'t be shown right now. Try again later.</string>
+    <string name="paywall_unavailable_network">Plans need an internet connection. Check yours and try again.</string>
+    <string name="try_again">Try again</string>
+    <string name="paywall_restore">Restore purchases</string>
+    <string name="paywall_manage">Manage subscription</string>
+    <string name="terms_of_service">Terms</string>
+    <string name="privacy_policy">Privacy</string>
+    <string name="paywall_purchased">Thank you. Your plan is active.</string>
+    <string name="paywall_pending">Google is waiting for your payment. Your plan starts once it arrives.</string>
+    <string name="paywall_not_active_yet">Your payment went through, but the plan isn\'t active yet. Try Restore purchases in a moment.</string>
+    <string name="paywall_purchase_failed">The purchase didn\'t go through, and you weren\'t charged. Try again.</string>
+    <string name="paywall_restored">Your plan is active again.</string>
+    <string name="paywall_nothing_to_restore">No purchases were found for this Google account.</string>
+    <string name="paywall_restore_failed">Couldn\'t check your purchases. Try again later.</string>
+    <string name="paywall_no_connection">Couldn\'t reach Google Play. Check your connection and try again.</string>
+    <string name="search_title">Search</string>
+    <string name="search_locked_title">Search is part of Premium</string>
+    <string name="search_locked_body">Find a note by what you said or where you left it.</string>
+    <string name="recording_limit_reached">You have %1$d active notes, the most the free plan keeps. Archive or delete one, or upgrade to keep adding.</string>
 </resources>

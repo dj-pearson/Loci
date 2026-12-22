@@ -32,18 +32,36 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import app.lociate.android.R
 import app.lociate.android.domain.model.Locus
+import app.lociate.android.ui.component.BackTopBar
+import app.lociate.android.ui.component.UpgradePrompt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     onLocusClick: (String) -> Unit,
     onBack: () -> Unit,
+    onUpgradeClick: () -> Unit,
     viewModel: SearchViewModel = hiltViewModel()
 ) {
+    val canSearch by viewModel.canSearch.collectAsState()
+    if (!canSearch) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            BackTopBar(stringResource(R.string.search_title), onBack)
+            UpgradePrompt(
+                title = stringResource(R.string.search_locked_title),
+                message = stringResource(R.string.search_locked_body),
+                onUpgradeClick = onUpgradeClick
+            )
+        }
+        return
+    }
+
     val results by viewModel.results.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var active by remember { mutableStateOf(true) }

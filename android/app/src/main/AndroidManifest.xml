@@ -51,7 +51,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Lociate"
-        tools:targetApi="35">
+        tools:targetApi="36">
 
         <!-- CrashReporting starts Sentry itself, with scrubbing, and only when there is a
              DSN. Sentry's own start-up provider throws at launch when there is none. -->

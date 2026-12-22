@@ -3,6 +3,7 @@ package app.lociate.android.data.remote.api
 import app.lociate.android.data.local.dao.HouseholdDao
 import app.lociate.android.data.local.entity.UserProfileEntity
 import app.lociate.android.data.remote.SupabaseClientProvider
+import app.lociate.android.data.repository.EntitlementRepository
 import app.lociate.android.domain.model.SubscriptionTier
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
@@ -20,15 +21,16 @@ data class ProfileDto(
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("subscription_tier") val subscriptionTier: String = "free"
 ) {
+    /** An unknown tier must not unlock anything, and must not crash the tier gates. */
+    val tier: SubscriptionTier
+        get() = SubscriptionTier.entries.find { it.name.equals(subscriptionTier, ignoreCase = true) }
+            ?: SubscriptionTier.FREE
+
     fun toEntity(authId: String): UserProfileEntity = UserProfileEntity(
         id = id,
         authId = authId,
         displayName = displayName.orEmpty(),
-        // An unknown tier must not unlock anything, and must not crash the tier gates.
-        subscriptionTier = (
-            SubscriptionTier.entries.find { it.name.equals(subscriptionTier, ignoreCase = true) }
-                ?: SubscriptionTier.FREE
-            ).name
+        subscriptionTier = tier.name
     )
 }
 
@@ -42,7 +44,8 @@ data class ProfileDto(
 class ProfileRepository @Inject constructor(
     private val supabaseProvider: SupabaseClientProvider,
     private val householdDao: HouseholdDao,
-    private val householdRepository: HouseholdRepository
+    private val householdRepository: HouseholdRepository,
+    private val entitlements: EntitlementRepository
 ) {
     val profile: Flow<UserProfileEntity?> = householdDao.observeUserProfile()
 
@@ -58,8 +61,12 @@ class ProfileRepository @Inject constructor(
                     filter { eq("auth_id", authId) }
                 }
                 .decodeSingleOrNull<ProfileDto>() ?: return
+            val tier = entitlements.acceptServerTier(authId, dto.tier)
             householdDao.insertUserProfile(
-                dto.toEntity(authId).copy(fcmToken = cached?.takeIf { it.id == dto.id }?.fcmToken)
+                dto.toEntity(authId).copy(
+                    subscriptionTier = tier.name,
+                    fcmToken = cached?.takeIf { it.id == dto.id }?.fcmToken
+                )
             )
             householdRepository.refresh(dto.id)
         } catch (e: CancellationException) {

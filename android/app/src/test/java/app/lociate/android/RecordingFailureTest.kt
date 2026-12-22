@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.ui.screen.record.RecordingNotice
@@ -19,6 +20,7 @@ import io.mockk.unmockkConstructor
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -64,7 +66,8 @@ class RecordingFailureTest {
             appContext = context,
             applicationScope = CoroutineScope(Dispatchers.Unconfined),
             appPermissions = AppPermissions(context),
-            locusRepository = mockk(relaxed = true)
+            locusRepository = mockk(relaxed = true),
+            entitlements = mockk { every { tier } returns MutableStateFlow(SubscriptionTier.FREE) }
         )
 
         viewModel.startRecording()
