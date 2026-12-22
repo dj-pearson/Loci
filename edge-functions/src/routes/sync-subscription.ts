@@ -1,133 +1,188 @@
+import { createHmac } from 'node:crypto';
 import { Hono } from 'hono';
 import { getSupabaseAdmin } from '../middleware/auth.js';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isValidUUID } from '../middleware/validate.js';
+import {
+  apiError,
+  internalError,
+  invalidRequest,
+  parseJsonObject,
+  secretsMatch,
+} from '../lib/http.js';
+import { log } from '../lib/logger.js';
 
 const syncSubscription = new Hono();
 
-/** Maximum age (in ms) for webhook events — reject replays older than this. */
-const WEBHOOK_MAX_AGE_MS = 5 * 60 * 1000; // 5 minutes
+type Tier = 'free' | 'premium' | 'family';
 
-interface RevenueCatEvent {
-  type: string;
-  app_user_id: string;
-  entitlement_ids?: string[];
-  expiration_at_ms?: number;
-  event_timestamp_ms?: number;
-}
+/**
+ * RevenueCat signs each delivery attempt afresh, so this covers clock skew and
+ * latency only. It is never compared with the event's own timestamp.
+ */
+const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
 
-interface RevenueCatWebhook {
-  api_version: string;
-  event: RevenueCatEvent;
-}
-
-const HANDLED_EVENTS = [
+/** The customer has the listed entitlements from now on. */
+const GRANTS = new Set([
   'INITIAL_PURCHASE',
   'RENEWAL',
-  'CANCELLATION',
-  'EXPIRATION',
   'NON_RENEWING_PURCHASE',
-];
+  'UNCANCELLATION',
+  'SUBSCRIPTION_EXTENDED',
+  'TEMPORARY_ENTITLEMENT_GRANT',
+  'REFUND_REVERSED',
+]);
 
-function verifySignature(body: string, signature: string | undefined): boolean {
-  const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
-  if (!secret) {
-    console.error('[webhook] REVENUECAT_WEBHOOK_SECRET not set, rejecting webhook');
-    return false;
-  }
-  if (!signature) return false;
+/**
+ * The entitlements end at `expiration_at_ms`. PRODUCT_CHANGE is in neither list on
+ * purpose: it can announce a change that starts at the next renewal, and the
+ * RENEWAL or INITIAL_PURCHASE that accompanies the real change states the tier.
+ */
+const ENDINGS = new Set(['CANCELLATION', 'EXPIRATION']);
 
-  const expected = createHmac('sha256', secret).update(body).digest('hex');
-
-  // Use timing-safe comparison to prevent timing attacks
-  if (expected.length !== signature.length) return false;
-  return timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'));
+/** X-RevenueCat-Webhook-Signature: `t=<unix seconds>,v1=<hex HMAC of "t.body">`. */
+function signatureIsValid(header: string | undefined, body: string, secret: string): boolean {
+  const fields = new Map(
+    (header ?? '').split(',').map((part) => {
+      const [key, ...rest] = part.trim().split('=');
+      return [key, rest.join('=')] as const;
+    })
+  );
+  const timestamp = fields.get('t') ?? '';
+  const age = Math.abs(Date.now() / 1000 - Number(timestamp));
+  if (!timestamp || !(age <= SIGNATURE_TOLERANCE_SECONDS)) return false;
+  const expected = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+  return secretsMatch(fields.get('v1'), expected);
 }
 
-function mapEntitlementsToTier(entitlementIds: string[] | undefined): string {
-  if (!entitlementIds?.length) return 'free';
+/** The tier the entitlements name, or null when they name none we sell. */
+function tierFor(entitlementIds: unknown): Exclude<Tier, 'free'> | null {
+  if (!Array.isArray(entitlementIds)) return null;
   if (entitlementIds.includes('family')) return 'family';
   if (entitlementIds.includes('premium')) return 'premium';
-  return 'free';
+  return null;
+}
+
+/** Lowercase auth uids in order. RevenueCat's own `$RCAnonymousID:` values drop out. */
+function authIds(...candidates: unknown[]): string[] {
+  return [...new Set(candidates.flat().filter(isValidUUID).map((id) => id.toLowerCase()))];
+}
+
+/**
+ * True when what ended is a different paid plan from the one the customer has now,
+ * as when someone moved from Premium to Family and the Premium purchase then lapses.
+ */
+async function hasOtherPaidPlan(ids: string[], ended: Tier | null): Promise<boolean> {
+  if (!ended) return false;
+  const { data, error } = await getSupabaseAdmin()
+    .from('users')
+    .select('auth_id, subscription_tier')
+    .in('auth_id', ids);
+  if (error) throw new Error(error.message);
+  const users = (data ?? []) as Array<{ auth_id: string; subscription_tier: Tier }>;
+  const current = ids
+    .map((id) => users.find((user) => user.auth_id === id))
+    .find((user) => user !== undefined)?.subscription_tier;
+  return current !== undefined && current !== 'free' && current !== ended;
 }
 
 // POST /api/webhook/revenuecat
 syncSubscription.post('/', async (c) => {
+  const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
+  if (!secret) log.error('REVENUECAT_WEBHOOK_SECRET is not set, webhook rejected');
+  if (!secret || !secretsMatch(c.req.header('Authorization'), secret)) {
+    return apiError(c, 401, 'unauthorized', 'The Authorization header is not the shared secret.');
+  }
+
   const rawBody = await c.req.text();
-  const signature = c.req.header('X-RevenueCat-Signature');
-
-  if (!verifySignature(rawBody, signature)) {
-    return c.json({ error: 'Invalid webhook signature' }, 400);
+  const signingSecret = process.env.REVENUECAT_WEBHOOK_SIGNING_SECRET;
+  if (
+    signingSecret &&
+    !signatureIsValid(c.req.header('X-RevenueCat-Webhook-Signature'), rawBody, signingSecret)
+  ) {
+    return apiError(c, 401, 'unauthorized', 'The webhook signature is not valid.');
   }
 
-  let payload: RevenueCatWebhook;
+  const event = parseJsonObject(rawBody)?.event as Record<string, unknown> | null | undefined;
+  if (!event || typeof event !== 'object') return invalidRequest(c, 'event is required.');
+
+  const { id, type, event_timestamp_ms: timestampMs } = event;
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    typeof type !== 'string' ||
+    !Number.isSafeInteger(timestampMs)
+  ) {
+    return invalidRequest(c, 'event needs id, type and event_timestamp_ms.');
+  }
+
+  const respond = (status: string, fields: Record<string, unknown> = {}) => {
+    const level = status === 'unmatched' ? 'warn' : 'info';
+    log[level]('revenuecat event', { eventId: id, type, status, ...fields });
+    return c.json({ status });
+  };
+
   try {
-    payload = JSON.parse(rawBody) as RevenueCatWebhook;
-  } catch {
-    return c.json({ error: 'Invalid JSON payload' }, 400);
-  }
+    const supabase = getSupabaseAdmin();
 
-  const { event } = payload;
-
-  // Replay protection: reject events with timestamps older than 5 minutes
-  if (event.event_timestamp_ms != null) {
-    const eventAge = Date.now() - event.event_timestamp_ms;
-    if (eventAge > WEBHOOK_MAX_AGE_MS) {
-      console.warn(
-        `[webhook] Rejecting stale event: type=${event.type} age=${Math.round(eventAge / 1000)}s`,
-      );
-      return c.json({ error: 'Webhook event too old (possible replay)' }, 400);
+    // Checked before app_user_id, which a transfer does not have.
+    if (type === 'TRANSFER') {
+      const from = authIds(event.transferred_from);
+      const to = authIds(event.transferred_to);
+      if (!from.length && !to.length) return respond('unmatched');
+      const { data, error } = await supabase.rpc('apply_revenuecat_transfer', {
+        p_event_id: id,
+        p_from: from,
+        p_to: to,
+        p_event_timestamp_ms: timestampMs,
+      });
+      if (error) throw new Error(error.message);
+      return respond((data as { status: string }).status);
     }
-    if (eventAge < -WEBHOOK_MAX_AGE_MS) {
-      console.warn(
-        `[webhook] Rejecting future-dated event: type=${event.type} drift=${Math.round(-eventAge / 1000)}s`,
-      );
-      return c.json({ error: 'Webhook event timestamp in the future' }, 400);
-    }
-  }
 
-  if (!HANDLED_EVENTS.includes(event.type)) {
-    // Acknowledge but don't process unhandled event types
-    return c.json({ status: 'ignored', eventType: event.type });
-  }
+    if (!GRANTS.has(type) && !ENDINGS.has(type)) return respond('ignored');
 
-  const appUserId = event.app_user_id;
-  if (!appUserId) {
-    return c.json({ error: 'Missing app_user_id' }, 400);
-  }
+    const ids = authIds(event.app_user_id, event.original_app_user_id, event.aliases);
+    if (!ids.length) return respond('unmatched');
 
-  let tier: string;
-
-  if (event.type === 'CANCELLATION' || event.type === 'EXPIRATION') {
-    // Check if expiration is in the past
-    const expiresAt = event.expiration_at_ms ? new Date(event.expiration_at_ms) : new Date(0);
-    if (expiresAt <= new Date()) {
+    const named = tierFor(event.entitlement_ids);
+    let tier: Tier;
+    if (ENDINGS.has(type)) {
+      const expiresAt = event.expiration_at_ms;
+      const stillPaid = typeof expiresAt === 'number' && expiresAt > Date.now();
+      if (stillPaid && type === 'CANCELLATION') {
+        // Only auto-renew was turned off. EXPIRATION follows when the period ends.
+        return respond('ignored', { reason: 'paid until expiration' });
+      }
+      if (await hasOtherPaidPlan(ids, named)) {
+        return respond('ignored', { reason: 'another plan is active' });
+      }
       tier = 'free';
+    } else if (named) {
+      tier = named;
     } else {
-      // Still active until expiration
-      tier = mapEntitlementsToTier(event.entitlement_ids);
+      // Granting nothing must not take away what the customer already has.
+      log.error('revenuecat grant names no known entitlement', { eventId: id, type });
+      return respond('ignored', { reason: 'no known entitlement' });
     }
-  } else {
-    tier = mapEntitlementsToTier(event.entitlement_ids);
+
+    const { data, error } = await supabase.rpc('apply_revenuecat_event', {
+      p_event_id: id,
+      p_type: type,
+      p_app_user_ids: ids,
+      p_tier: tier,
+      p_event_timestamp_ms: timestampMs,
+    });
+    if (error) throw new Error(error.message);
+    return respond((data as { status: string }).status, { tier });
+  } catch (error) {
+    // A 5xx makes RevenueCat deliver the event again.
+    log.error('revenuecat event failed', {
+      eventId: id,
+      type,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return internalError(c);
   }
-
-  const supabase = getSupabaseAdmin();
-
-  // app_user_id should be the Supabase auth UUID
-  const { error } = await supabase
-    .from('users')
-    .update({
-      subscription_tier: tier,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('auth_id', appUserId);
-
-  if (error) {
-    console.error('[webhook] Failed to update user tier:', error);
-    return c.json({ error: 'Failed to update subscription' }, 500);
-  }
-
-  console.log(`[webhook] Updated user ${appUserId} to tier: ${tier} (event: ${event.type})`);
-  return c.json({ status: 'ok', tier, eventType: event.type });
 });
 
 export default syncSubscription;

@@ -1,69 +1,66 @@
 import { vi } from 'vitest';
 
 /**
- * Minimal stand-in for the parts of the supabase-js client the routes touch.
- *
- * The real client cannot be used in tests (no server, and constructing it needs
- * live credentials), and mocking per-call would hide the chained builder shape
- * the routes actually rely on. This records every operation so assertions can
- * check *what* was deleted or updated, not just that something was.
+ * A small stateful stand-in for supabase-js: tables are arrays that filters,
+ * updates and deletes really act on, so tests can assert what is left afterwards
+ * rather than which calls were made. SQL functions are supplied per test; their own
+ * behaviour is covered by backend/tests.
  */
 
-export interface RecordedOp {
-  table: string;
-  op: 'select' | 'update' | 'delete';
-  filters: Array<[string, unknown]>;
-  payload?: unknown;
-}
+export type Row = Record<string, unknown>;
+type ErrorLike = { message: string; code?: string; status?: number };
 
-export interface StorageOp {
-  bucket: string;
-  op: 'list' | 'remove';
-  arg: unknown;
+export interface FakeUser {
+  id: string;
+  email?: string;
+  last_sign_in_at?: string;
 }
-
-type ErrorLike = { message: string } | null;
 
 export interface FakeOptions {
-  /** Rows returned by `select` per table. */
-  selectData?: Record<string, unknown[]>;
-  /** Force an error from a given `${table}.${op}` key, e.g. 'loci.delete'. */
-  errors?: Record<string, string>;
-  /** Pages returned by successive storage `list` calls. */
-  storagePages?: Array<Array<{ name: string }>>;
-  storageListError?: string;
-  storageRemoveError?: string;
-  deleteUserError?: string;
+  tables?: Record<string, Row[]>;
+  /** Object paths in the loci-audio bucket. */
+  objects?: string[];
+  /** Access tokens GoTrue accepts. */
+  tokens?: Record<string, FakeUser>;
+  rpc?: Record<string, (args: Row) => unknown>;
 }
 
 export function createSupabaseFake(options: FakeOptions = {}) {
-  const ops: RecordedOp[] = [];
-  const storageOps: StorageOp[] = [];
-  let storageListCalls = 0;
+  const tables = options.tables ?? {};
+  const objects = new Set(options.objects ?? []);
+  const tokens = options.tokens ?? {};
+  const rpcCalls: Array<{ name: string; args: Row }> = [];
+  /** Queued failures by key, e.g. `users.select`, `deleteUser`, `storage.remove`. */
+  const failures = new Map<string, ErrorLike[]>();
 
-  const errorFor = (key: string): ErrorLike =>
-    options.errors?.[key] ? { message: options.errors[key] } : null;
+  const fail = (key: string, error: ErrorLike, times = 1) =>
+    failures.set(key, [...(failures.get(key) ?? []), ...Array<ErrorLike>(times).fill(error)]);
+  const nextFailure = (key: string) => failures.get(key)?.shift() ?? null;
 
   function builder(table: string) {
-    const filters: Array<[string, unknown]> = [];
-    let op: RecordedOp['op'] = 'select';
-    let payload: unknown;
+    const filters: Array<(row: Row) => boolean> = [];
+    let op: 'select' | 'update' | 'delete' = 'select';
+    let values: Row = {};
+    let headOnly = false;
 
-    const record = () => {
-      ops.push({ table, op, filters: [...filters], payload });
-      return { error: errorFor(`${table}.${op}`), data: options.selectData?.[table] ?? [] };
+    const run = () => {
+      const error = nextFailure(`${table}.${op}`);
+      if (error) return { data: null, count: null, error };
+      const matches = (row: Row) => filters.every((filter) => filter(row));
+      const rows = (tables[table] ?? []).filter(matches);
+      if (op === 'update') rows.forEach((row) => Object.assign(row, values));
+      if (op === 'delete') tables[table] = (tables[table] ?? []).filter((row) => !matches(row));
+      return { data: headOnly ? null : rows, count: rows.length, error: null };
     };
 
-    // `eq` is the terminal call in every route, so it resolves. Chaining works
-    // because the object is both thenable and further-chainable.
-    const chain: Record<string, unknown> = {
-      select(_columns?: string) {
-        op = 'select';
+    const chain = {
+      select(_columns: string, opts?: { head?: boolean }) {
+        headOnly = opts?.head ?? false;
         return chain;
       },
-      update(values: unknown) {
+      update(next: Row) {
         op = 'update';
-        payload = values;
+        values = next;
         return chain;
       },
       delete() {
@@ -71,56 +68,89 @@ export function createSupabaseFake(options: FakeOptions = {}) {
         return chain;
       },
       eq(column: string, value: unknown) {
-        filters.push([column, value]);
+        filters.push((row) => row[column] === value);
         return chain;
       },
-      limit() {
+      in(column: string, list: unknown[]) {
+        filters.push((row) => list.includes(row[column]));
         return chain;
       },
-      then(resolve: (value: unknown) => unknown) {
-        return Promise.resolve(record()).then(resolve);
+      async maybeSingle() {
+        const { data, error } = run();
+        return { data: data?.[0] ?? null, error };
+      },
+      then<T>(resolve: (value: ReturnType<typeof run>) => T) {
+        return Promise.resolve(run()).then(resolve);
       },
     };
     return chain;
   }
 
   const client = {
-    from: (table: string) => builder(table),
+    from: builder,
+    async rpc(name: string, args: Row = {}) {
+      rpcCalls.push({ name, args });
+      const error = nextFailure(`rpc.${name}`);
+      if (error) return { data: null, error };
+      const handler = options.rpc?.[name];
+      if (!handler) return { data: null, error: { message: `no function ${name}` } };
+      return { data: handler(args), error: null };
+    },
     storage: {
-      from: (bucket: string) => ({
-        list: async (prefix: string, opts?: unknown) => {
-          storageOps.push({ bucket, op: 'list', arg: { prefix, opts } });
-          if (options.storageListError) {
-            return { data: null, error: { message: options.storageListError } };
-          }
-          const page = options.storagePages?.[storageListCalls] ?? [];
-          storageListCalls += 1;
-          return { data: page, error: null };
+      from: () => ({
+        async list(prefix: string, { limit }: { limit: number }) {
+          const error = nextFailure('storage.list');
+          if (error) return { data: null, error };
+          const names = [...objects]
+            .filter((path) => path.startsWith(`${prefix}/`))
+            .map((path) => ({ name: path.slice(prefix.length + 1) }));
+          return { data: names.slice(0, limit), error: null };
         },
-        remove: async (paths: string[]) => {
-          storageOps.push({ bucket, op: 'remove', arg: paths });
-          if (options.storageRemoveError) {
-            return { data: null, error: { message: options.storageRemoveError } };
-          }
-          return { data: paths, error: null };
+        async remove(paths: string[]) {
+          const error = nextFailure('storage.remove');
+          if (error) return { data: null, error };
+          return {
+            data: paths.filter((path) => objects.delete(path)).map((name) => ({ name })),
+            error: null,
+          };
         },
       }),
     },
     auth: {
+      async getUser(token: string) {
+        const error = nextFailure('getUser');
+        if (error) return { data: { user: null }, error };
+        const user = tokens[token];
+        return user
+          ? { data: { user }, error: null }
+          : { data: { user: null }, error: { message: 'invalid JWT', status: 403 } };
+      },
       admin: {
-        deleteUser: vi.fn(async () => ({
-          data: null,
-          error: options.deleteUserError ? { message: options.deleteUserError } : null,
-        })),
+        /** Cascades the way the foreign keys do. */
+        deleteUser: vi.fn(async (authId: string) => {
+          const error = nextFailure('deleteUser');
+          if (error) return { data: null, error };
+          const profile = tables.users?.find((row) => row.auth_id === authId);
+          for (const name of Object.keys(tables)) {
+            tables[name] = tables[name].filter(
+              (row) =>
+                row.auth_id !== authId &&
+                (!profile || (row.user_id !== profile.id && row.owner_id !== profile.id))
+            );
+          }
+          return { data: {}, error: null };
+        }),
       },
     },
   };
 
-  return {
-    client,
-    ops,
-    storageOps,
-    opsFor: (table: string, op: RecordedOp['op']) =>
-      ops.filter((o) => o.table === table && o.op === op),
-  };
+  return { client, tables, objects, rpcCalls, fail };
+}
+
+export type SupabaseFake = ReturnType<typeof createSupabaseFake>;
+
+/** An unsigned JWT; GoTrue's verdict comes from the fake's `tokens`. */
+export function fakeJwt(claims: Row): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${part({ alg: 'HS256' })}.${part(claims)}.sig`;
 }

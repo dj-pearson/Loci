@@ -204,6 +204,8 @@ services:
     build:
       context: ../edge-functions
       dockerfile: Dockerfile
+    init: true
+    stop_grace_period: 30s
     container_name: lociate-edge-functions
     depends_on:
       postgres:
@@ -217,14 +219,25 @@ services:
     environment:
       SUPABASE_URL: http://kong:8000
       SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:-}
       REDIS_URL: redis://redis:6379
       PORT: 3000
+      REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:-}
+      # Optional. Whatever is empty is switched off, and the sidecar logs which.
+      REVENUECAT_WEBHOOK_SIGNING_SECRET: ${REVENUECAT_WEBHOOK_SIGNING_SECRET:-}
+      INTERNAL_JOB_TOKEN: ${INTERNAL_JOB_TOKEN:-}
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-app.lociate.ios}
+      APPLE_SECRET: ${APPLE_SECRET:-}
+      APNS_KEY_P8: ${APNS_KEY_P8:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_TOPIC: ${APNS_TOPIC:-app.lociate.ios}
+      APNS_HOST: ${APNS_HOST:-}
+      FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      EDGE_FUNCTION_VERSION: ${EDGE_FUNCTION_VERSION:-1.0.0}
     healthcheck:
-      # US-215: was `curl -f http://localhost:3000/health`, which failed on two
-      # counts — node:20-alpine has no curl, and the route is /api/health. The
-      # container was permanently unhealthy, so Traefik never routed to it.
+      # Probes /api/health/live, so an outage elsewhere does not stop webhooks.
       test: ["CMD", "node", "healthcheck.mjs"]
       interval: 10s
       timeout: 5s

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createMiddleware } from 'hono/factory';
+import { REDACTED, scrubText } from './scrub.js';
 
 /**
  * Structured JSON logging (US-215).
@@ -44,13 +45,12 @@ const REDACTED_KEYS = new Set([
   'signature',
   'token',
   'transcription',
-  'x-request-signature',
-  'x-revenuecat-signature',
+  'x-revenuecat-webhook-signature',
 ]);
 
-const REDACTED = '[redacted]';
-
 function redact(value: unknown, depth = 0): unknown {
+  // Database and provider errors quote the row they failed on.
+  if (typeof value === 'string') return scrubText(value);
   if (depth > 4 || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((item) => redact(item, depth + 1));
 
@@ -116,12 +116,14 @@ export interface RequestLogEnv {
  * Deliberately has no try/catch: Hono resolves a thrown handler error through its
  * own `onError` before control returns here, so `await next()` does not reject and
  * a catch block would be unreachable. The thrown detail is logged by the
- * `app.onError` handler in index.ts; this middleware records the outcome, deriving
+ * `app.onError` handler in app.ts; this middleware records the outcome, deriving
  * severity from the resulting status.
  */
 export const requestLogger = createMiddleware<RequestLogEnv>(async (c, next) => {
   // Honour an upstream id (Traefik/Kong) so a request keeps one id end to end.
-  const requestId = c.req.header('x-request-id') ?? randomUUID();
+  // Anything that is not a plain id is replaced, since it is written to every line.
+  const upstreamId = c.req.header('x-request-id');
+  const requestId = upstreamId && /^[\w.-]{1,128}$/.test(upstreamId) ? upstreamId : randomUUID();
   c.set('requestId', requestId);
   c.header('X-Request-Id', requestId);
 
@@ -145,14 +147,32 @@ export const requestLogger = createMiddleware<RequestLogEnv>(async (c, next) => 
   });
 });
 
+const runningJobs = new Set<Promise<unknown>>();
+
+/** Resolves once every job that is running now has finished. For shutdown. */
+export async function runningJobsSettled(): Promise<void> {
+  await Promise.allSettled([...runningJobs]);
+}
+
 /**
  * Wraps a scheduled job so its outcome is always recorded — previously a cron
  * that threw logged nothing and the run simply vanished.
  */
-export async function runScheduledJob<T>(
+export function runScheduledJob<T>(
   name: string,
   job: () => Promise<T>,
   options: { onError?: (error: unknown) => void } = {}
+): Promise<T | undefined> {
+  const run = recordJob(name, job, options);
+  runningJobs.add(run);
+  void run.finally(() => runningJobs.delete(run));
+  return run;
+}
+
+async function recordJob<T>(
+  name: string,
+  job: () => Promise<T>,
+  options: { onError?: (error: unknown) => void }
 ): Promise<T | undefined> {
   const startedAt = Date.now();
   log.info('cron started', { job: name });

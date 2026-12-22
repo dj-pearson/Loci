@@ -1,4 +1,5 @@
 import { createSign } from 'node:crypto';
+import { log } from './logger.js';
 
 /**
  * Firebase Cloud Messaging HTTP v1 sender (US-197).
@@ -90,7 +91,7 @@ export function readFcmConfig(env: NodeJS.ProcessEnv = process.env): FcmConfig |
         : parsed.private_key,
     };
   } catch {
-    console.error('[fcm] FCM_SERVICE_ACCOUNT_JSON is not valid JSON — push disabled');
+    log.error('FCM_SERVICE_ACCOUNT_JSON is not valid JSON, Android push is off');
     return null;
   }
 }
@@ -150,6 +151,7 @@ const fetchTransport: FcmTransport = async (request) => {
     method: 'POST',
     headers: request.headers,
     body: request.body,
+    signal: AbortSignal.timeout(10_000),
   });
   return { status: response.status, body: await response.text() };
 };
@@ -211,7 +213,7 @@ export async function sendFcmPush(
   const config = options.config === undefined ? readFcmConfig() : options.config;
 
   if (!config) {
-    console.warn('[fcm] FCM_SERVICE_ACCOUNT_JSON not set — skipping Android push');
+    log.debug('fcm is not configured, push skipped');
     return { ok: false, invalidToken: false, skipped: true, reason: 'NotConfigured' };
   }
 

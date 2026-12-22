@@ -21,7 +21,7 @@ export interface PushRecipient {
 export interface PushMessage {
   title: string;
   body: string;
-  /** Deep-link target; delivered as `locus_id` on both platforms. */
+  /** Deep-link target: `locusId` in the APNs payload, `locus_id` in the FCM data. */
   locusId?: string;
   /** Coalesces repeat sends of the same logical notification. */
   collapseId?: string;

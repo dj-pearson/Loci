@@ -1,149 +1,213 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSupabaseFake, type FakeOptions } from './helpers/supabase-fake.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureLog, loadApp } from './helpers/app.js';
+import { createSupabaseFake, fakeJwt, type FakeOptions } from './helpers/supabase-fake.js';
 
-const USER_ID = 'internal-user-1';
-const AUTH_ID = 'auth-uuid-1';
+const AUTH_ID = '11111111-1111-4111-8111-111111111111';
+const USER_ID = '22222222-2222-4222-8222-222222222222';
+const OTHER_ID = '33333333-3333-4333-8333-333333333333';
+const EMAIL = 'Pat@example.com';
+const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000;
 
-/**
- * Builds the route with a fresh fake. The auth middleware is stubbed to inject
- * the ids the handler reads, so these tests exercise the deletion cascade rather
- * than token validation (covered separately).
- */
-async function buildRoute(options: FakeOptions = {}) {
-  const fake = createSupabaseFake(options);
-  vi.resetModules();
-  vi.doMock('../src/middleware/auth.js', () => ({
-    getSupabaseAdmin: () => fake.client,
-    authMiddleware: async (c: { set: (k: string, v: unknown) => void }, next: () => Promise<void>) => {
-      c.set('userId', USER_ID);
-      c.set('user', { id: AUTH_ID, email: 'a@b.c' });
-      await next();
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+const token = (amrAgeMinutes?: number) =>
+  fakeJwt({
+    sub: AUTH_ID,
+    iat: nowSeconds(),
+    ...(amrAgeMinutes === undefined
+      ? {}
+      : { amr: [{ method: 'password', timestamp: Math.floor(minutesAgo(amrAgeMinutes) / 1000) }] }),
+  });
+
+async function setup(options: FakeOptions & { jwt?: string; lastSignIn?: number } = {}) {
+  const jwt = options.jwt ?? token();
+  const fake = createSupabaseFake({
+    tables: {
+      users: [
+        { id: USER_ID, auth_id: AUTH_ID },
+        { id: OTHER_ID, auth_id: 'someone-else' },
+      ],
+      loci: [
+        { id: 'l1', user_id: USER_ID },
+        { id: 'l2', user_id: OTHER_ID },
+      ],
+      households: [{ id: 'h1', owner_id: USER_ID }],
+      household_members: [{ id: 'm1', household_id: 'h1', user_id: USER_ID }],
+      login_attempts: [{ email: 'pat@example.com' }, { email: 'other@example.com' }],
     },
-  }));
-  const route = (await import('../src/routes/account-delete.js')).default;
-  return { route, fake };
+    objects: [`${USER_ID}/a.m4a`, `${USER_ID}/b.m4a`, `${OTHER_ID}/c.m4a`],
+    tokens: {
+      [jwt]: {
+        id: AUTH_ID,
+        email: EMAIL,
+        last_sign_in_at: new Date(options.lastSignIn ?? minutesAgo(1)).toISOString(),
+      },
+    },
+    ...options,
+  });
+  const { post } = await loadApp(fake);
+  const remove = (body?: unknown) =>
+    post('/api/account/delete', body, { authorization: `Bearer ${jwt}` });
+  return { fake, remove };
 }
 
+let logs: string[];
+beforeEach(() => {
+  logs = captureLog();
+});
 afterEach(() => {
-  vi.resetModules();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete process.env.APPLE_CLIENT_ID;
+  delete process.env.APPLE_SECRET;
 });
 
 describe('POST /api/account/delete', () => {
-  it('deletes memberships, owned households, audio, loci, profile, and auth user', async () => {
-    const { route, fake } = await buildRoute({
-      selectData: { households: [{ id: 'hh-1' }, { id: 'hh-2' }] },
-      storagePages: [[{ name: 'a.m4a' }, { name: 'b.m4a' }]],
-    });
+  it('removes everything of the caller and nothing of anyone else', async () => {
+    const { fake, remove } = await setup();
 
-    const response = await route.request('/delete', { method: 'POST' });
+    const response = await remove();
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      success: true,
-      audioObjectsRemoved: 2,
-    });
-
-    // Own memberships, then one membership sweep per owned household.
-    const memberDeletes = fake.opsFor('household_members', 'delete');
-    expect(memberDeletes[0].filters).toEqual([['user_id', USER_ID]]);
-    expect(memberDeletes.map((o) => o.filters)).toEqual([
-      [['user_id', USER_ID]],
-      [['household_id', 'hh-1']],
-      [['household_id', 'hh-2']],
-    ]);
-
-    expect(fake.opsFor('households', 'delete').map((o) => o.filters)).toEqual([
-      [['id', 'hh-1']],
-      [['id', 'hh-2']],
-    ]);
-    expect(fake.opsFor('loci', 'delete')[0].filters).toEqual([['user_id', USER_ID]]);
-    expect(fake.opsFor('users', 'delete')[0].filters).toEqual([['id', USER_ID]]);
-    expect(fake.client.auth.admin.deleteUser).toHaveBeenCalledWith(AUTH_ID);
-
-    expect(
-      fake.storageOps.filter((o) => o.op === 'remove').flatMap((o) => o.arg as string[])
-    ).toEqual([`${USER_ID}/a.m4a`, `${USER_ID}/b.m4a`]);
+    await expect(response.json()).resolves.toEqual({ success: true });
+    expect(fake.tables.users).toEqual([{ id: OTHER_ID, auth_id: 'someone-else' }]);
+    expect(fake.tables.loci).toEqual([{ id: 'l2', user_id: OTHER_ID }]);
+    expect(fake.tables.households).toEqual([]);
+    expect(fake.tables.household_members).toEqual([]);
+    expect(fake.tables.login_attempts).toEqual([{ email: 'other@example.com' }]);
+    expect([...fake.objects]).toEqual([`${OTHER_ID}/c.m4a`]);
   });
 
   it('removes audio beyond the first storage page', async () => {
-    // A single unpaginated list() call capped at 100, so recordings past the
-    // first page used to survive account deletion entirely.
-    const firstPage = Array.from({ length: 100 }, (_, i) => ({ name: `f${i}.m4a` }));
-    const { route, fake } = await buildRoute({
-      storagePages: [firstPage, [{ name: 'tail.m4a' }]],
+    const { fake, remove } = await setup({
+      objects: Array.from({ length: 250 }, (_, i) => `${USER_ID}/${i}.m4a`),
     });
 
-    const response = await route.request('/delete', { method: 'POST' });
-
-    await expect(response.json()).resolves.toMatchObject({ audioObjectsRemoved: 101 });
-    expect(fake.storageOps.filter((o) => o.op === 'list')).toHaveLength(2);
-    expect(fake.storageOps.filter((o) => o.op === 'remove')).toHaveLength(2);
+    expect((await remove()).status).toBe(200);
+    expect(fake.objects.size).toBe(0);
   });
 
-  it('is idempotent — a repeat call with nothing left still succeeds', async () => {
-    const { route, fake } = await buildRoute({ storagePages: [[]] });
+  it('can be repeated with the same token after the auth step fails', async () => {
+    const { fake, remove } = await setup();
+    fake.fail('deleteUser', { message: 'database is locked', status: 500 });
 
-    const first = await route.request('/delete', { method: 'POST' });
-    expect(first.status).toBe(200);
+    const first = await remove();
+    expect(first.status).toBe(500);
+    // The profile has to survive the failure, or the account is stranded.
+    expect(fake.tables.users).toHaveLength(2);
 
-    const second = await route.request('/delete', { method: 'POST' });
-    expect(second.status).toBe(200);
-    await expect(second.json()).resolves.toMatchObject({ audioObjectsRemoved: 0 });
-    expect(fake.storageOps.filter((o) => o.op === 'remove')).toHaveLength(0);
+    expect((await remove()).status).toBe(200);
+    expect(fake.tables.users).toHaveLength(1);
+    expect(fake.tables.loci).toHaveLength(1);
   });
 
-  it('treats an already-deleted auth user as success, not failure', async () => {
-    const { route } = await buildRoute({
-      storagePages: [[]],
-      deleteUserError: 'User not found',
-    });
+  it('completes when the profile row is already gone', async () => {
+    const { fake, remove } = await setup({ tables: { users: [] } });
 
-    const response = await route.request('/delete', { method: 'POST' });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ success: true });
+    expect((await remove()).status).toBe(200);
+    expect(fake.client.auth.admin.deleteUser).toHaveBeenCalledWith(AUTH_ID);
   });
 
-  it('does not report success when a row delete fails', async () => {
-    // The old handler awaited each delete without checking `error`, so a failed
-    // step still returned success — telling a user their data was erased when
-    // it was not.
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { route } = await buildRoute({
-      storagePages: [[]],
-      errors: { 'loci.delete': 'permission denied for table loci' },
-    });
+  it('treats an already deleted auth user as done', async () => {
+    const { fake, remove } = await setup();
+    fake.fail('deleteUser', { message: 'User not found', status: 404 });
+    expect((await remove()).status).toBe(200);
+  });
 
-    const response = await route.request('/delete', { method: 'POST' });
+  it.each([
+    'users.select',
+    'storage.list',
+    'storage.remove',
+    'login_attempts.delete',
+  ])('does not touch the auth user when %s fails', async (step) => {
+    const { fake, remove } = await setup();
+    fake.fail(step, { message: `boom for ${EMAIL}` });
+
+    const response = await remove();
 
     expect(response.status).toBe(500);
-    await expect(response.json()).resolves.toMatchObject({ failedStep: 'loci' });
+    const text = await response.text();
+    expect(JSON.parse(text).error).toBe('internal_error');
+    expect(text).toContain(response.headers.get('x-request-id'));
+    expect(text).not.toContain('boom');
+    expect(fake.client.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(logs.join()).toContain('boom');
+    expect(logs.join()).not.toContain(EMAIL);
   });
 
-  it('does not report success when audio removal fails', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { route } = await buildRoute({
-      storagePages: [[{ name: 'a.m4a' }]],
-      storageRemoveError: 'bucket not found',
+  it('gives up rather than looping when storage removes nothing', async () => {
+    const { fake, remove } = await setup();
+    fake.client.storage.from = () => ({
+      list: async () => ({ data: [{ name: 'stuck.m4a' }], error: null }),
+      remove: async () => ({ data: [], error: null }),
     });
+    expect((await remove()).status).toBe(500);
+  });
+});
 
-    const response = await route.request('/delete', { method: 'POST' });
+describe('recent sign-in', () => {
+  it('refuses a session whose sign-in is old, though the token is new', async () => {
+    const { fake, remove } = await setup({ jwt: token(60), lastSignIn: minutesAgo(60) });
 
-    expect(response.status).toBe(500);
-    await expect(response.json()).resolves.toMatchObject({ failedStep: 'storage-remove' });
+    const response = await remove();
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ error: 'reauth_required' });
+    expect(fake.tables.users).toHaveLength(2);
+    expect(fake.objects.size).toBe(3);
   });
 
-  it('stops before deleting the profile when the auth user delete fails', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { route } = await buildRoute({
-      storagePages: [[]],
-      deleteUserError: 'internal error',
+  it('accepts a recent amr entry when last_sign_in_at is old', async () => {
+    const { remove } = await setup({ jwt: token(2), lastSignIn: minutesAgo(600) });
+    expect((await remove()).status).toBe(200);
+  });
+
+  it('accepts a recent last_sign_in_at when the amr entry is old', async () => {
+    const { remove } = await setup({ jwt: token(600), lastSignIn: minutesAgo(2) });
+    expect((await remove()).status).toBe(200);
+  });
+
+  it('draws the line at 10 minutes', async () => {
+    const { remove } = await setup({ lastSignIn: minutesAgo(10.1) });
+    expect((await remove()).status).toBe(403);
+  });
+});
+
+describe('Sign in with Apple', () => {
+  const code = { appleAuthorizationCode: 'code-1' };
+
+  it('exchanges the code and revokes the grant', async () => {
+    process.env.APPLE_CLIENT_ID = 'app.lociate.ios';
+    process.env.APPLE_SECRET = 'client-secret';
+    const calls: Array<[string, URLSearchParams]> = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push([url, new URLSearchParams(String(init.body))]);
+      return Response.json({ refresh_token: 'apple-refresh' });
     });
+    const { remove } = await setup();
 
-    const response = await route.request('/delete', { method: 'POST' });
+    expect((await remove(code)).status).toBe(200);
+    expect(calls.map(([url]) => url)).toEqual([
+      'https://appleid.apple.com/auth/token',
+      'https://appleid.apple.com/auth/revoke',
+    ]);
+    expect(calls[0][1].get('code')).toBe('code-1');
+    expect(calls[1][1].get('token')).toBe('apple-refresh');
+    expect(calls[1][1].get('client_id')).toBe('app.lociate.ios');
+  });
 
-    expect(response.status).toBe(500);
-    await expect(response.json()).resolves.toMatchObject({ failedStep: 'auth-user' });
+  it('still deletes the account when Apple refuses', async () => {
+    process.env.APPLE_CLIENT_ID = 'app.lociate.ios';
+    process.env.APPLE_SECRET = 'client-secret';
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 400 }));
+    const { fake, remove } = await setup();
+
+    expect((await remove(code)).status).toBe(200);
+    expect(fake.tables.users).toHaveLength(1);
+    expect(logs.join()).toContain('apple grant not revoked');
+  });
+
+  it('rejects a code that is not a string', async () => {
+    const { remove } = await setup();
+    expect((await remove({ appleAuthorizationCode: 7 })).status).toBe(400);
   });
 });

@@ -1,5 +1,6 @@
 import { createPrivateKey, createSign } from 'node:crypto';
 import http2 from 'node:http2';
+import { log } from './logger.js';
 
 /**
  * APNs HTTP/2 provider (US-196).
@@ -21,6 +22,7 @@ const SANDBOX_HOST = 'https://api.sandbox.push.apple.com';
 const TOKEN_TTL_SECONDS = 3000; // 50 minutes
 const DEFAULT_MAX_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 250;
+const TRANSPORT_TIMEOUT_MS = 10_000;
 
 export interface ApnsConfig {
   keyP8: string;
@@ -177,6 +179,10 @@ export const http2Transport: ApnsTransport = (request) =>
     };
 
     session.on('error', (error) => finish(() => reject(error)));
+    session.setTimeout(TRANSPORT_TIMEOUT_MS, () => {
+      finish(() => reject(new Error('APNs did not answer in time')));
+      session.destroy();
+    });
 
     const stream = session.request({
       ':method': 'POST',
@@ -221,7 +227,7 @@ export async function sendApnsPush(
   if (!config) {
     // Deliberately a no-op rather than a throw: a self-hosted deployment without
     // APNs credentials should still run the rest of the sidecar.
-    console.warn('[apns] APNS_KEY_P8/APNS_KEY_ID/APNS_TEAM_ID not set — skipping push');
+    log.debug('apns is not configured, push skipped');
     return { ok: false, invalidToken: false, skipped: true, reason: 'NotConfigured' };
   }
 
