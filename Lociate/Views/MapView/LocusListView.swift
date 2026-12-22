@@ -69,17 +69,19 @@ struct LocusListView: View {
         return List {
             if !allLoci.isEmpty {
                 Section {
+                    EmptyView()
+                } header: {
+                    // A header, because a row would cut the corners off the chips.
                     CategoryFilterBar(
                         selectedCategories: $viewModel.selectedCategories,
                         lociCounts: Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +),
                         showFamilyLoci: hasHousehold ? $viewModel.showFamilyLoci : nil,
                         inset: 0
                     )
-                    // The row ends where the notes do, but the chips go on to the edge.
                     .scrollClipDisabled()
+                    .textCase(nil)
+                    .listRowInsets(EdgeInsets())
                 }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
                 .listSectionSpacing(Space.xs)
             }
 
