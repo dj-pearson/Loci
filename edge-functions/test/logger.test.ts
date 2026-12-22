@@ -251,7 +251,7 @@ describe('runScheduledJob', () => {
     const onError = vi.fn();
 
     const result = await runScheduledJob(
-      'analyze-loci',
+      'purge-deleted-loci',
       async () => {
         throw new Error('anthropic 503');
       },
@@ -262,7 +262,7 @@ describe('runScheduledJob', () => {
     expect(logs.err[0]).toMatchObject({
       level: 'error',
       msg: 'cron failed',
-      job: 'analyze-loci',
+      job: 'purge-deleted-loci',
       error: 'anthropic 503',
     });
     expect(onError).toHaveBeenCalledOnce();
