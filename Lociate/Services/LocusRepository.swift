@@ -88,18 +88,20 @@ struct LocusRepository {
     // MARK: - Edit
 
     func apply(_ edit: Edit, to locus: Locus) throws {
-        locus.category = edit.category
-        locus.transcription = InputSanitizer.sanitizeTranscription(edit.transcription)
-        set(edit.sharing, on: locus)
-        locus.markChangedLocally()
-        try commit()
+        try change([locus]) {
+            locus.category = edit.category
+            locus.transcription = InputSanitizer.sanitizeTranscription(edit.transcription)
+            set(edit.sharing, on: locus)
+            locus.markChangedLocally()
+        }
     }
 
     func setSharing(_ sharing: Sharing, for locus: Locus) throws {
         guard sharing != .unchanged else { return }
-        set(sharing, on: locus)
-        locus.markChangedLocally()
-        try commit()
+        try change([locus]) {
+            set(sharing, on: locus)
+            locus.markChangedLocally()
+        }
     }
 
     private func set(_ sharing: Sharing, on locus: Locus) {
@@ -122,20 +124,22 @@ struct LocusRepository {
         var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         guard let locus = try modelContext.fetch(descriptor).first, locus.deletedAt == nil else { return }
-        locus.locationName = name
-        locus.markChangedLocally()
-        try commit()
+        try change([locus]) {
+            locus.locationName = name
+            locus.markChangedLocally()
+        }
     }
 
     /// Swaps in a new recording. The old file goes only after the note points at the new one.
     func replaceAudio(of locus: Locus, with newFileURL: URL, transcription: String) throws {
         let oldURL = audioURL(for: locus)
-        locus.audioFileURL = newFileURL.lastPathComponent
-        locus.transcription = InputSanitizer.sanitizeTranscription(transcription)
-        // The uploaded object is the old recording.
-        locus.remoteAudioPath = nil
-        locus.markChangedLocally()
-        try commit()
+        try change([locus]) {
+            locus.audioFileURL = newFileURL.lastPathComponent
+            locus.transcription = InputSanitizer.sanitizeTranscription(transcription)
+            // The uploaded object is the old recording.
+            locus.remoteAudioPath = nil
+            locus.markChangedLocally()
+        }
 
         if oldURL?.lastPathComponent != newFileURL.lastPathComponent {
             removeAudioFile(at: oldURL)
@@ -146,11 +150,12 @@ struct LocusRepository {
 
     func setArchived(_ isArchived: Bool, for loci: [Locus]) throws {
         let now = Date()
-        for locus in loci {
-            locus.isArchived = isArchived
-            locus.markChangedLocally(at: now)
+        try change(loci) {
+            for locus in loci {
+                locus.isArchived = isArchived
+                locus.markChangedLocally(at: now)
+            }
         }
-        try commit()
     }
 
     // MARK: - Delete
@@ -163,20 +168,37 @@ struct LocusRepository {
         let audioURLs = loci.map(audioURL(for:))
         let now = Date()
 
-        for locus in loci {
-            if locus.hasReachedServer {
-                locus.deletedAt = now
-                locus.markChangedLocally(at: now)
-            } else {
-                modelContext.delete(locus)
+        try change(loci.filter(\.hasReachedServer)) {
+            for locus in loci {
+                if locus.hasReachedServer {
+                    locus.deletedAt = now
+                    locus.markChangedLocally(at: now)
+                } else {
+                    modelContext.delete(locus)
+                }
             }
         }
-        try commit()
 
         audioURLs.forEach(removeAudioFile(at:))
     }
 
     // MARK: - Commit
+
+    /// Makes `changes` and saves them. If the save fails, `loci` get their old values back.
+    ///
+    /// `ModelContext.rollback()` drops the pending change but leaves the new values on a
+    /// model that is already in memory, so a retry would start from an edit that was never
+    /// saved, and the screen would show it.
+    private func change(_ loci: [Locus], _ changes: () -> Void) throws {
+        let before = loci.map(LocusSnapshot.init)
+        changes()
+        do {
+            try commit()
+        } catch {
+            zip(loci, before).forEach { locus, snapshot in snapshot.restore(to: locus) }
+            throw error
+        }
+    }
 
     private func commit() throws {
         do {
@@ -188,5 +210,55 @@ struct LocusRepository {
         }
         NotificationCenter.default.post(name: .lociDidChange, object: nil)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+/// Every field `LocusRepository` can change, as it was before a change.
+@MainActor
+private struct LocusSnapshot {
+    private let locationName: String?
+    private let audioFileURL: String
+    private let transcription: String
+    private let categoryRawValue: String
+    private let isShared: Bool
+    private let createdByName: String?
+    private let householdId: UUID?
+    private let updatedAt: Date
+    private let isArchived: Bool
+    private let syncStatusRawValue: String
+    private let deletedAt: Date?
+    private let remoteAudioPath: String?
+    private let needsSync: Bool
+
+    init(_ locus: Locus) {
+        locationName = locus.locationName
+        audioFileURL = locus.audioFileURL
+        transcription = locus.transcription
+        categoryRawValue = locus.categoryRawValue
+        isShared = locus.isShared
+        createdByName = locus.createdByName
+        householdId = locus.householdId
+        updatedAt = locus.updatedAt
+        isArchived = locus.isArchived
+        syncStatusRawValue = locus.syncStatusRawValue
+        deletedAt = locus.deletedAt
+        remoteAudioPath = locus.remoteAudioPath
+        needsSync = locus.needsSync
+    }
+
+    func restore(to locus: Locus) {
+        locus.locationName = locationName
+        locus.audioFileURL = audioFileURL
+        locus.transcription = transcription
+        locus.categoryRawValue = categoryRawValue
+        locus.isShared = isShared
+        locus.createdByName = createdByName
+        locus.householdId = householdId
+        locus.updatedAt = updatedAt
+        locus.isArchived = isArchived
+        locus.syncStatusRawValue = syncStatusRawValue
+        locus.deletedAt = deletedAt
+        locus.remoteAudioPath = remoteAudioPath
+        locus.needsSync = needsSync
     }
 }

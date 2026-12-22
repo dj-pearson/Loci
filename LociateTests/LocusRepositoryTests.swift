@@ -138,6 +138,9 @@ final class LocusRepositoryTests: XCTestCase {
         fixture.saveFails = true
         XCTAssertFalse(fixture.viewModel(for: locus).replaceAudio(newFileURL: newURL, newTranscription: "after"))
         XCTAssertTrue(fixture.fileExists())
+        XCTAssertEqual(locus.audioFileURL, "note.m4a", "A failed save must not show as saved")
+        XCTAssertEqual(locus.transcription, "before")
+        XCTAssertEqual(locus.remoteAudioPath, "owner/note.m4a")
 
         fixture.saveFails = false
         XCTAssertTrue(fixture.viewModel(for: locus).replaceAudio(newFileURL: newURL, newTranscription: "after"))
@@ -148,6 +151,23 @@ final class LocusRepositoryTests: XCTestCase {
     }
 
     // MARK: - Archive
+
+    @MainActor
+    func testFailedArchiveAndSharingLeaveTheNoteAsItWas() throws {
+        let fixture = try Fixture()
+        let locus = try fixture.makeLocus()
+        let updatedAt = locus.updatedAt
+
+        fixture.saveFails = true
+        XCTAssertThrowsError(try fixture.repository.setArchived(true, for: [locus]))
+        XCTAssertThrowsError(try fixture.repository.setSharing(
+            .on(householdId: UUID(), createdByName: "Ann"), for: locus
+        ))
+        XCTAssertFalse(locus.isArchived)
+        XCTAssertFalse(locus.isShared)
+        XCTAssertNil(locus.householdId)
+        XCTAssertEqual(locus.updatedAt, updatedAt)
+    }
 
     @MainActor
     func testArchiveAndUndo() throws {
