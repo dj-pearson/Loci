@@ -36,7 +36,7 @@ Create these accounts before touching anything else. Free tier unless noted.
 | App Store Connect | App listing, TestFlight, subscriptions | Included |
 | GitHub | Repo + Actions CI/CD | Free (public) / paid private |
 | RevenueCat | Subscription management | Free up to $2.5k MTR |
-| TelemetryDeck | Privacy-focused analytics | Free up to 1M signals/mo |
+| TelemetryDeck | Privacy-focused analytics (iOS) | Free tier, see its pricing page |
 | Google Play Console | Play listing, subscriptions, releases | $25 once |
 | Firebase | Android push (FCM) | Free |
 | Sentry (optional) | Crash reports from the apps and the sidecar | Free tier |
@@ -78,16 +78,10 @@ its own App ID.
 
 This key is reusable across all your apps.
 
-### 2.5 Sign in with Apple — Services ID
+### 2.5 Sign in with Apple — no Services ID
 
-Needed for Supabase Auth to validate Apple tokens server-side.
-
-1. Identifiers → `+` → **Services IDs**
-2. Description: `Lociate Web Auth`; Identifier: `app.lociate.ios.signin`
-3. Enable **Sign in with Apple**, configure:
-   - Primary App ID: `app.lociate.ios`
-   - Domain: `api.lociate.app`
-   - Return URL: `https://api.lociate.app/auth/v1/callback`
+The apps sign in natively and Supabase Auth checks the token against the bundle ID, so no
+Services ID is needed. Apple's web sign-in would need one, and Lociate doesn't use it.
 
 ### 2.6 Sign in with Apple — Private Key
 
@@ -95,7 +89,7 @@ Needed for Supabase Auth to validate Apple tokens server-side.
 2. Configure — primary App ID: `app.lociate.ios`
 3. Download `.p8`. Record Key ID.
 
-You'll use this to mint the `APPLE_SECRET` JWT in [Section 7](#7-sign-in-with-apple--backend-credentials).
+You'll use this to make the `APPLE_SECRET` JWT in [Section 7](#7-sign-in-with-apple--backend-credentials).
 
 ### 2.7 App Store Connect API key
 
@@ -150,35 +144,40 @@ This is the data collection questionnaire. **Answer accurately** — see [Append
 
 When you create the first submission, you'll fill in:
 
-- **Screenshots**: 6.9" iPhone (1320×2868 or 1290×2796), 3–10 of them. Upload these by hand; the release lane uploads the text only.
+- **Screenshots**: 6.9" iPhone (1320×2868 or 1290×2796) and 13" iPad (2064×2752 or 2048×2732), 3–10 of each. The iPad set is required because the app runs on iPad. Upload these by hand; the release lane uploads the text only.
 - **App Preview Video** (optional but high-converting): 15–30s, portrait, shot at 1080×1920 or 1290×2796.
 - **Promotional Text** (170 chars, editable without resubmission) — see Appendix A
 - **Description** (4000 chars) — see Appendix A
 - **Keywords** (100 chars, comma-separated) — see Appendix A
 - **Support URL**: `https://lociate.app/support`
 - **Marketing URL**: `https://lociate.app`
-- **Copyright**: `© 2026 Pearson Media`
+- **Copyright** and **categories**: the release lane sets these from the files in Appendix A
 - **Demo Account**: Create a real test account and hand Apple reviewers credentials. Location-based apps get rejected if reviewers can't trigger your core flows.
-- **Notes for Reviewer**: Explain that recording requires physical location; include how to test via Simulator location injection.
+- **Notes for Reviewer**: `review_information/notes.txt`, uploaded by the release lane. It explains background location and how to test an alert
 
 ---
 
 ## 4. App Store Connect — Subscriptions (In-App Purchases)
 
-The Lociate app has **6 products** across **3 subscription groups**. Create them in order.
+The Lociate app has **6 products**: four subscriptions in **one group**, and two one-time
+purchases. One group matters: Apple lets a person hold one subscription per group, so moving
+from Premium to Family replaces the first. With two groups they would pay for both.
 
-### 4.1 Shared Secret (for RevenueCat webhooks)
+These are the prices the website quotes too (`web/src/config.ts`), so change them together.
+The apps show whatever the store returns.
+
+### 4.1 Shared Secret (for RevenueCat)
 
 Before creating products, grab the App-Specific Shared Secret:
 
 1. App Store Connect → your app → **App Information** → scroll to **App-Specific Shared Secret**
 2. Generate → copy → save as `APP_STORE_SHARED_SECRET` (you'll paste this into RevenueCat, not GitHub).
 
-### 4.2 Create Subscription Group: **Lociate Premium**
+### 4.2 Create Subscription Group: **Lociate**
 
-Features → Subscriptions → `+` Subscription Group → name `Lociate Premium`.
-
-Add two subscriptions in this group (users can only have one active in the group at a time — upgrades/downgrades work automatically):
+Monetization → Subscriptions → `+` Subscription Group → name `Lociate`. Put all four
+subscriptions in it, and in the group's level list rank both Family products above both
+Premium products, so that Premium to Family counts as an upgrade and takes effect at once.
 
 #### Product: `premium_monthly`
 
@@ -187,11 +186,10 @@ Add two subscriptions in this group (users can only have one active in the group
 | Reference Name | Lociate Premium Monthly |
 | Product ID | `premium_monthly` |
 | Subscription Duration | 1 Month |
-| Price | $3.99 USD (Tier 4) |
+| Price | $3.99 USD |
 | Free Trial | 7 days (Introductory Offer → Free Trial) |
 | Family Sharing | **Off** (keep Family for the family tier) |
-| Localized Display Name | Lociate Premium (Monthly) |
-| Localized Description | See Appendix B |
+| Localized Display Name, Description | See Appendix B |
 
 #### Product: `premium_yearly`
 
@@ -203,12 +201,14 @@ Add two subscriptions in this group (users can only have one active in the group
 | Price | $29.99 USD (≈ 37% savings) |
 | Free Trial | 7 days |
 | Family Sharing | Off |
-| Localized Display Name | Lociate Premium (Yearly) |
-| Localized Description | See Appendix B |
+| Localized Display Name, Description | See Appendix B |
 
-### 4.3 Create Subscription Group: **Lociate Family**
+### 4.3 Family products, in the same group
 
-Features → Subscriptions → `+` Subscription Group → name `Lociate Family`.
+Apple's own **Family Sharing** switch is separate from Lociate households. The app doesn't need
+it: the subscriber creates the household and invites the others. Turning it on gives every
+member of the buyer's Apple family the Family plan as well, and Apple doesn't let you turn it
+off again, so decide before you switch it on.
 
 #### Product: `family_monthly`
 
@@ -219,7 +219,7 @@ Features → Subscriptions → `+` Subscription Group → name `Lociate Family`.
 | Duration | 1 Month |
 | Price | $5.99 USD |
 | Free Trial | 7 days |
-| Family Sharing | **On** (required) |
+| Family Sharing | Optional, see above |
 
 #### Product: `family_yearly`
 
@@ -230,13 +230,13 @@ Features → Subscriptions → `+` Subscription Group → name `Lociate Family`.
 | Duration | 1 Year |
 | Price | $44.99 USD |
 | Free Trial | 7 days |
-| Family Sharing | On |
+| Family Sharing | Optional, see above |
 
-### 4.4 Create Non-Renewing / Lifetime Products
+### 4.4 Create Lifetime Products
 
 Lociate has two lifetime SKUs per `RevenueCatConfiguration.swift`. Configure as **Non-Consumable In-App Purchases**, not subscriptions.
 
-Features → In-App Purchases → `+` → Non-Consumable:
+Monetization → In-App Purchases → `+` → Non-Consumable:
 
 #### Product: `lifetime_individual`
 
@@ -254,14 +254,14 @@ Features → In-App Purchases → `+` → Non-Consumable:
 | Reference Name | Lociate Lifetime Family |
 | Product ID | `lifetime_family` |
 | Price | $89.99 USD |
-| Family Sharing | On |
+| Family Sharing | Optional, see §4.3 |
 
 ### 4.5 Subscription Review Information
 
 Each subscription needs a screenshot showing the paywall UI and a review note. Reviewers will **reject** the first submission if this is missing. Prepare:
 
 - A screenshot of your paywall displaying this exact product
-- Review notes: *"Tap Settings → Upgrade → select plan. Free trial auto-converts after 7 days; cancel in Settings → Subscriptions."*
+- Review notes: *"Tap Settings → Manage Subscription → select plan. Free trial auto-converts after 7 days; cancel in Settings → Subscriptions."*
 
 ### 4.6 Product IDs — Source of Truth
 
@@ -269,7 +269,7 @@ These must match Swift code exactly:
 
 ```swift
 // Lociate/Services/RevenueCatConfiguration.swift
-// Offering IDs:
+// Product IDs, which are also the RevenueCat package IDs (§5.5):
 //   premium_monthly, premium_yearly
 //   family_monthly, family_yearly
 //   lifetime_individual, lifetime_family
@@ -316,16 +316,20 @@ Rule: anyone with `family` also has `premium` (family products are attached to b
 
 ### 5.5 Create Offerings
 
-Offerings → default offering → add packages:
+Offerings → default offering → add six packages. For each one choose **Custom** and type the
+identifier exactly. The iOS app finds a plan by its package identifier, so RevenueCat's
+built-in ones, such as `$rc_monthly`, leave that plan without a buy button.
 
 | Package | Duration | Product |
 |---|---|---|
-| `$rc_monthly` | Monthly | `premium_monthly` |
-| `$rc_annual` | Annual | `premium_yearly` |
-| `$rc_lifetime` | Lifetime | `lifetime_individual` |
-| Custom: `family_monthly` | Monthly | `family_monthly` |
-| Custom: `family_yearly` | Annual | `family_yearly` |
-| Custom: `family_lifetime` | Lifetime | `lifetime_family` |
+| `premium_monthly` | Monthly | `premium_monthly` |
+| `premium_yearly` | Annual | `premium_yearly` |
+| `lifetime_individual` | Lifetime | `lifetime_individual` |
+| `family_monthly` | Monthly | `family_monthly` |
+| `family_yearly` | Annual | `family_yearly` |
+| `lifetime_family` | Lifetime | `lifetime_family` |
+
+Mark this offering as **current**. The app reads no other.
 
 ### 5.6 Get the public API keys
 
@@ -359,9 +363,11 @@ No further config needed in the dashboard — the Swift client sends signals dir
 
 ## 7. Sign in with Apple — Backend Credentials
 
-Supabase GoTrue validates Apple tokens by minting a client-secret JWT. You need:
+GoTrue accepts an Apple sign-in when the token was issued for `APPLE_CLIENT_ID`. The secret is
+for something else: the sidecar uses it to revoke the Apple grant when someone deletes their
+account, which Apple requires. GoTrue only insists that it isn't empty. You need:
 
-- `APPLE_CLIENT_ID` = `app.lociate.ios` (the native app bundle ID — NOT the Services ID)
+- `APPLE_CLIENT_ID` = `app.lociate.ios` (the bundle ID)
 - `APPLE_SECRET` = a JWT you generate and rotate every ~6 months
 
 ### Generate APPLE_SECRET
@@ -461,7 +467,7 @@ SPF and DKIM records to the DNS of the sender's domain, or the messages land in 
 | `API_EXTERNAL_URL` | `https://api.lociate.app` | Also the `SUPABASE_URL` GitHub secret |
 | `SITE_URL` | `https://lociate.app` | |
 | `ADDITIONAL_REDIRECT_URLS` | `lociate://auth-callback` | Lets the links in emails open the app |
-| `APPLE_CLIENT_ID` | `app.lociate.ios` | Bundle ID, not the Services ID |
+| `APPLE_CLIENT_ID` | `app.lociate.ios` | The bundle ID |
 | `APPLE_SECRET` | JWT from §7 | **Secret**. Expires after 6 months |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | from the mail provider; the port is usually `587` | **Secret** (the last) |
 | `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` | the sender's address, `Lociate` | An address on a domain set up at the provider |
@@ -628,7 +634,7 @@ The apps call these through Kong as `https://api.lociate.app/functions/v1/api/..
 | `POST /api/account/delete` | Apps |
 | `POST /api/webhook/revenuecat` | RevenueCat, on `edge.lociate.app` |
 | `POST /api/digest/run` | You, with `INTERNAL_JOB_TOKEN` |
-| `GET /api/health` | Uptime monitor. 503 names the dependency that is down |
+| `GET /api/health` | Uptime monitor. 503 when a dependency is down; with `INTERNAL_JOB_TOKEN` as the bearer token it says which |
 | `GET /api/health/live` | Container health check. Says only that the process runs |
 
 ### 9.2 Scheduled jobs
@@ -671,7 +677,7 @@ Work top-to-bottom. Each item must be ✅ before hitting *Submit for Review*.
   - [ ] Record voice note → audio uploads to `loci-audio` bucket
   - [ ] Background geofence triggers while walking past a pinned location
   - [ ] Paywall shows all 6 products with correct localized pricing
-  - [ ] Purchase flow (use StoreKit Config sandbox account) completes; RevenueCat dashboard shows the event; webhook fires edge function; user's `premium` entitlement updates in backend
+  - [ ] A purchase with a sandbox tester (App Store Connect → Users and Access → Sandbox) completes; RevenueCat shows the event, the webhook answers 200, and `users.subscription_tier` changes
 
 ### App Store Connect
 - [ ] All 6 subscription/IAP products: **Ready to Submit**
@@ -703,12 +709,15 @@ the files, not the App Store Connect form, or the next release overwrites your c
 
 | Store | Files |
 |---|---|
-| App Store | [Lociate/fastlane/metadata/en-US](Lociate/fastlane/metadata/en-US) |
+| App Store, text | [Lociate/fastlane/metadata/en-US](Lociate/fastlane/metadata/en-US) |
+| App Store, copyright, categories and `review_information/` | [Lociate/fastlane/metadata](Lociate/fastlane/metadata) |
 | Google Play | [android/fastlane/metadata/android/en-US](android/fastlane/metadata/android/en-US), pasted into Play Console by hand |
 
-`python3 scripts/check-store-metadata.py` checks every length limit. Before the
-first submission, fill in the contact and the demo user under `review_information/`,
-`phone_number.txt` included. The demo password goes in the `APP_REVIEW_DEMO_PASSWORD` GitHub
+Leave each file in its folder. fastlane ignores a review or category file inside `en-US/` and
+stops on a folder it doesn't know. `python3 scripts/check-store-metadata.py` checks that, the
+length limits, and that no text states a price or names Apple's products on Google Play.
+Before the first submission, check the contact and the demo user under `review_information/`
+and fill in `phone_number.txt`, which is empty; the release lane stops without it. The demo password goes in the `APP_REVIEW_DEMO_PASSWORD` GitHub
 secret and never in the repository, which is public.
 
 ---
@@ -742,13 +751,16 @@ Based on the current architecture (Apple Speech on-device, self-hosted Supabase,
 | User Content | Audio Data | Yes | Yes | No | App Functionality |
 | User Content | Other (transcripts) | Yes | Yes | No | App Functionality |
 | Identifiers | User ID | Yes | Yes | No | App Functionality |
-| Usage Data | Product Interaction | Yes (TelemetryDeck, anonymous) | No | No | Analytics |
-| Diagnostics | Crash Data | Yes, if `SENTRY_DSN` is set (Sentry) | No | No | App Functionality |
+| Usage Data | Product Interaction | Yes (TelemetryDeck, with a hash of the account ID) | Yes | No | Analytics |
+| Diagnostics | Crash Data | Yes, if `SENTRY_DSN` is set (Sentry, with the same hash) | Yes | No | App Functionality |
 | Purchases | Purchase History | Yes (RevenueCat) | Yes | No | App Functionality |
 
 ### Tracking
 
 **Does your app track users?** → **No**. Lociate uses no cross-app tracking, no IDFA, no ad networks.
+
+A hash of an account ID always gives the same value, so Apple counts it as linked to the user.
+`Lociate/PrivacyInfo.xcprivacy` has to say the same as this table.
 
 ### Data Security
 
@@ -758,14 +770,17 @@ Based on the current architecture (Apple Speech on-device, self-hosted Supabase,
 
 ### Age Rating
 
-- **4+** (no objectionable content). If user-generated content (voice notes in shared households) is surfaced to Apple, bump to **12+** due to "Infrequent/Mild Mature/Suggestive Themes" — pick the conservative answer on your first submission.
+Answer the questionnaire in App Store Connect and let it set the rating. No to every kind of
+objectionable content, and yes to user-generated content, because household members hear each
+other's notes. The site says the app isn't meant for children under 13, so if the result is
+lower, set the age category override to 13+.
 
 ---
 
 ## Where to go when things break
 
 - **TestFlight build "missing compliance"** — `ITSAppUsesNonExemptEncryption=false` in `Info.plist` is already set; re-verify before panicking.
-- **Apple Sign In returns error in production** — 95% of the time it's `APPLE_SECRET` expired (6-month max). Regenerate per §7.
+- **Apple Sign In returns error in production** — check that `APPLE_CLIENT_ID` is `app.lociate.ios`, that the App ID has the Sign in with Apple capability, and what the `auth` container logs. `APPLE_SECRET` isn't the cause, since sign-in doesn't use it.
 - **RevenueCat webhook 401s** — `REVENUECAT_WEBHOOK_SECRET` differs from the Authorization header value in RevenueCat. They must be identical (§5.7).
 - **Cert pinning fails in CI but works locally** — `CERT_PIN_HASH` was captured against a different cert than the one Coolify is currently serving. Extract it again as in `DEPLOYMENT.md` §5.
 - **Reviewer rejects IAP** — 90% of the time it's missing subscription review screenshots per product. See §4.5.

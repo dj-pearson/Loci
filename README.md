@@ -11,12 +11,13 @@ Voice-first app for iOS and Android that pins voice notes to GPS coordinates. Wh
 | Layer | Technology |
 |-------|-----------|
 | iOS App | Swift 5.9+, SwiftUI, SwiftData, CoreLocation (CLMonitor), Apple Speech, MapKit, WidgetKit |
-| Android App | Kotlin, Jetpack Compose, Room, Google Maps, geofencing |
+| Android App | Kotlin, Jetpack Compose, Room, Google Maps, geofencing, Glance |
 | Auth | Supabase Auth (Apple Sign In + Email) |
 | Backend | Self-hosted Supabase, PostgreSQL 15+ with PostGIS, on Contabo/Coolify |
 | Edge Functions | Node.js 24 + Hono framework (Docker sidecar) |
 | Subscriptions | RevenueCat |
-| Analytics | TelemetryDeck |
+| Analytics | TelemetryDeck (iOS only) |
+| Crash reports | Sentry, when a DSN is set |
 | Marketing Site | Astro + Tailwind on Cloudflare Pages |
 | CI/CD | GitHub Actions, Fastlane, SwiftLint, ktlint |
 
@@ -36,7 +37,9 @@ Loci/
 │   ├── Views/                # SwiftUI views (MapView, Record, Detail, etc.)
 │   ├── Services/             # Business logic (Location, Audio, Sync, etc.)
 │   ├── Widget/               # WidgetKit extension
-│   └── Utilities/            # Helpers, extensions, constants
+│   ├── Utilities/            # Helpers, extensions, constants
+│   ├── LociateTests/         # Unit tests
+│   └── fastlane/             # Lanes and the App Store listing
 ├── android/                  # Android app
 ├── backend/
 │   ├── init/                 # Roles and schemas for a new database
@@ -44,6 +47,7 @@ Loci/
 │   ├── docker-compose.yml    # Local development
 │   └── docker-compose.prod.yml # Production, on Coolify
 ├── edge-functions/           # Node.js + Hono Docker sidecar
+├── design/                   # Icon artwork, the source of the generated PNGs
 ├── docs/API_CONTRACT.md      # What the backend accepts and returns
 ├── scripts/                  # Generators, migrations, checks
 ├── web/                      # Astro marketing site
@@ -79,14 +83,17 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... REVENUECAT_API_KEY=... \
   TELEMETRYDECK_APP_ID=... CERT_PIN_HASH=... bash scripts/generate-secrets.sh --ios
 ```
 
-SPM dependencies (supabase-swift, RevenueCat, TelemetryDeck) resolve on first
-build; `xcodebuild -resolvePackageDependencies` does it explicitly.
+SPM dependencies (supabase-swift, RevenueCat, TelemetryDeck, Sentry) resolve on the first
+build, at the versions in the committed `Package.resolved`. The ranges are in
+`scripts/generate-xcodeproj.py`. CI fails when the two no longer fit together.
+
+Replace the simulator below with one from `xcrun simctl list devices available`.
 
 ```bash
 xcodebuild -project Lociate/Lociate.xcodeproj -scheme Lociate \
-  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 15' build
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' build
 xcodebuild -project Lociate/Lociate.xcodeproj -scheme Lociate \
-  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 15' test
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
 App icons are generated from `design/*.svg` (requires `pip install cairosvg pillow`):
@@ -104,10 +111,10 @@ cd android && ./gradlew assembleDebug
 ./gradlew ktlintCheck      # ktlintFormat fixes most findings
 ```
 
-A release build fails deliberately when `MAPS_API_KEY` is unset — a blank map
-screen in a shipped app is worse than a failed build. It also fails without the upload
-key (`DEPLOYMENT.md` §3.1). Pass `-PallowMissingMapsKey -PallowUnsignedRelease` only for a
-throwaway build.
+A release build fails when `SUPABASE_URL` (which has to be https), `SUPABASE_ANON_KEY` or
+`MAPS_API_KEY` is missing or a placeholder, and without the upload key (`DEPLOYMENT.md`
+§3.1). For a throwaway build, `-PallowMissingMapsKey` skips the Maps check and
+`-PallowUnsignedRelease` the signing one.
 
 ### Edge functions
 
@@ -154,6 +161,7 @@ python3 backend/tests/stack/stack_test.py     # boots the production stack; need
 ```bash
 python3 .github/scripts/check-workflows.py    # runner routing, action pins, permissions
 python3 .github/scripts/check-docs.py         # secret names, links and section numbers
+python3 scripts/check-store-metadata.py       # store listing limits, wording and file layout
 python3 -m unittest discover -s .github/scripts/tests
 ```
 
@@ -161,6 +169,7 @@ python3 -m unittest discover -s .github/scripts/tests
 
 ```bash
 cd web && npm ci && npm test && npm run build && npm run check:site
+npm run images             # after changing design/AppIcon.svg or the share image
 ```
 
 The build generates `.well-known/apple-app-site-association` and `assetlinks.json`

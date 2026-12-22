@@ -181,7 +181,8 @@ for cert in chain-*.pem; do
 done
 ```
 
-Use the second value for `CERT_PIN_HASH`. On iOS the backup defaults to ISRG Root X1
+Use the second value for `CERT_PIN_HASH`. Let's Encrypt can switch intermediates at any
+renewal, and then only the backup pin, a root, keeps the apps connected. So set both. On iOS the backup defaults to ISRG Root X1
 (`C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`); set `CERT_BACKUP_PIN_HASH` to that value
 explicitly so that Android gets it too. An empty `CERT_PIN_HASH` turns pinning off, and
 the release workflows refuse to build without it.
@@ -210,7 +211,7 @@ list. CI compares it with the workflow files, so update it in the same commit.
 | `MATCH_GIT_URL` | yes | testflight.yml, release.yml | [Section 2.3](#23-fastlane-match) |
 | `MATCH_PASSWORD` | yes | testflight.yml, release.yml | [Section 2.3](#23-fastlane-match) |
 | `MATCH_GIT_BASIC_AUTHORIZATION` | yes | testflight.yml, release.yml | Base64 of `user:token` |
-| `APP_REVIEW_DEMO_PASSWORD` | yes | release.yml | Password of the account in `review_information/demo_user.txt` |
+| `APP_REVIEW_DEMO_PASSWORD` | yes | release.yml | Password of the account in `Lociate/fastlane/metadata/review_information/demo_user.txt` |
 | `SLACK_WEBHOOK_URL` | no | testflight.yml, release.yml | Incoming webhook |
 | `MAPS_API_KEY` | yes | android-ci.yml, android-release.yml | [Section 4](#4-app-service-keys) |
 | `REVENUECAT_ANDROID_API_KEY` | yes | android-ci.yml, android-release.yml | Google key, `goog_` |
@@ -277,13 +278,19 @@ project settings and lists the build variables. `APPLE_TEAM_ID` and
 **and** preview, or the build stops: without them universal links and App Links break
 without any error on the phone.
 
-After the first deploy, check the two association files. Both must be `application/json`
-and answer 200 without a redirect:
+Both apps claim links on `lociate.app` and `www.lociate.app`, so attach both domains to the
+Pages project and don't redirect one to the other. After the first deploy, check the two
+association files on each. They must be `application/json` and answer 200 without a redirect:
 
 ```bash
-curl -sI https://lociate.app/.well-known/apple-app-site-association
-curl -sI https://lociate.app/.well-known/assetlinks.json
+for host in lociate.app www.lociate.app; do
+  curl -sI "https://$host/.well-known/apple-app-site-association"
+  curl -sI "https://$host/.well-known/assetlinks.json"
+done
 ```
+
+The build also writes `/.well-known/security.txt` with an expiry 360 days ahead. Deploy the
+site at least once a year, or that file expires.
 
 ---
 
@@ -330,7 +337,7 @@ the next push brings the problem back.
 
 | Secret | When | How |
 |---|---|---|
-| `APPLE_SECRET` (Coolify) | every 5 months; Apple rejects it after 6 | `LAUNCH_RUNBOOK.md` §7, then redeploy. Sign in with Apple fails until you do |
+| `APPLE_SECRET` (Coolify) | every 5 months; Apple rejects it after 6 | `LAUNCH_RUNBOOK.md` §7, then redeploy. Signing in keeps working with an expired one, but deleting an account no longer revokes its Apple grant |
 | `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH` | before the server's CA or intermediate changes | See below |
 | `ASC_API_KEY`, `MATCH_GIT_BASIC_AUTHORIZATION` | yearly, or when someone leaves | Create the new one, update the secret, run TestFlight by hand, revoke the old one |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yearly | Add a key to the service account, update the secret, delete the old key |
@@ -350,9 +357,10 @@ repository is public and copies exist.
 
 ## 11. Incidents
 
-1. **Look.** `https://edge.lociate.app/api/health` returns 503 and names the failing
-   dependency. Then Sentry, then the Coolify logs; users can give you the `X-Request-Id`
-   of a failed request.
+1. **Look.** `https://edge.lociate.app/api/health` returns 503 when a dependency is down.
+   Send `Authorization: Bearer <INTERNAL_JOB_TOKEN>` to see which one, or read the sidecar's
+   log. Then Sentry, then the other Coolify logs; users can give you the `X-Request-Id` of a
+   failed request.
 2. **Contain.** Use [section 9](#9-rollback). Recording works offline, so an outage delays
    sync and loses nothing on the phone.
 3. **If data was exposed,** keep the logs, rotate the affected secrets

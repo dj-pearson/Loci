@@ -41,7 +41,7 @@ This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, th
 - [ ] **⚠️** Apple Developer Program membership active ($99/yr)
 - [ ] **⚠️** App ID `app.lociate.ios` registered with capabilities: Sign In With Apple, Push, App Groups, Associated Domains
 - [ ] **⚠️** App ID `app.lociate.ios.widget` registered with App Groups, and `group.app.lociate.ios` assigned to both
-- [ ] **⚠️** Services ID created for Sign In With Apple (needed for backend `APPLE_SECRET`)
+- [ ] Sign in with Apple key (`.p8`) created, for the backend's `APPLE_SECRET` (LAUNCH_RUNBOOK.md §2.6, §7). No Services ID is needed
 - [ ] **⚠️** APNs Auth Key (`.p8`) generated and downloaded (used for push via edge fns)
 - [ ] **⚠️** Fastlane match private repo created and `bundle exec fastlane create_certificates` run once on a Mac, so that profiles exist for both App IDs (`DEPLOYMENT.md` §2.3)
 - [ ] **⚠️** App Store Connect API key created → GitHub secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY` (the last one is the `.p8` file **base64-encoded**)
@@ -60,39 +60,45 @@ cannot be generated in CI and are the remaining manual work.
 
 ### Blocking before submission
 
-- [ ] **⚠️** Replace the placeholder in
-      `Lociate/fastlane/metadata/en-US/review_information/demo_password.txt` —
-      the check warns about this, and shipping it leaves the reviewer at a dead end
+- [ ] **⚠️** `Lociate/fastlane/metadata/review_information/phone_number.txt` filled in, and the
+      demo password stored as the `APP_REVIEW_DEMO_PASSWORD` GitHub secret. The release
+      lane stops without either
 - [ ] **⚠️** Demo account created and seeded with several loci **and one household**,
       so Family sharing is reviewable without the reviewer creating a second account
-- [ ] **⚠️** App Store screenshots: 6.7" (1290×2796) and 6.5" (1284×2778), 3–10 each.
-      iPad 12.9" only if the iPad listing is enabled.
+- [ ] **⚠️** App Store screenshots: 6.9" iPhone (1320×2868 or 1290×2796) and 13" iPad
+      (2064×2752 or 2048×2732), 3–10 each. The app runs on iPad, so both are required
 - [ ] **⚠️** Play Store: feature graphic 1024×500, phone screenshots 2–8
       (min 320px on the short edge), 512×512 icon — generated at
-      `Lociate/fastlane/metadata/store-assets/play-store-icon-512.png`
+      `Lociate/fastlane/store-assets/play-store-icon-512.png`
 
 ### Screenshot capture procedure
 
-Repeatable so a rebuild does not mean re-improvising:
+There is no automated run. Use the demo account in a debug build, so that every screen has
+something to show:
 
 ```bash
-# 1. Boot the required simulators
-xcrun simctl boot "iPhone 15 Pro Max"     # 6.7"
-xcrun simctl boot "iPhone 14 Plus"        # 6.5"
+# 1. Pick a 6.9" iPhone and a 13" iPad from this list, and boot one
+xcrun simctl list devices available
+xcrun simctl boot "iPhone 17 Pro Max"
+xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100
 
-# 2. Seed demo content so every screen has something to show. The seed uses the
-#    same fixtures as backend/seed.sql.
-xcodebuild -project Lociate/Lociate.xcodeproj -scheme Lociate \
-  -destination 'platform=iOS Simulator,name=iPhone 15 Pro Max' \
-  -testPlan Screenshots test
+# 2. Run the app on it from Xcode, sign in with the demo account in Settings and wait for
+#    the notes to sync. Set the location near them under Features > Location.
 
-# 3. Capture, in this order — the listing tells a story
+# 3. Capture, in this order
 xcrun simctl io booted screenshot 01-map.png        # map with colour-coded pins
-xcrun simctl io booted screenshot 02-recording.png  # recording in progress
-xcrun simctl io booted screenshot 03-detail.png     # locus detail + transcription
-xcrun simctl io booted screenshot 04-list.png       # list with category filters
-xcrun simctl io booted screenshot 05-family.png     # household members
+xcrun simctl io booted screenshot 02-alert.png      # an alert on arrival
+xcrun simctl io booted screenshot 03-recording.png  # recording in progress
+xcrun simctl io booted screenshot 04-detail.png     # note detail and transcription
+xcrun simctl io booted screenshot 05-list.png       # list with category filters
+xcrun simctl io booted screenshot 06-family.png     # household members
+
+# 4. Shut it down and repeat with the iPad
+xcrun simctl shutdown booted
 ```
+
+The demo account needs the Family plan. Grant its customer the `family` entitlement
+in RevenueCat; the webhook then updates the server.
 
 - [ ] Screenshots contain no real personal data — use the demo account only
 - [ ] Status bar shows a clean time and full battery (`xcrun simctl status_bar`)
@@ -101,15 +107,16 @@ xcrun simctl io booted screenshot 05-family.png     # household members
 
 ### Data safety / privacy answers
 
-- [ ] Play Data safety form answered to match `Lociate/PrivacyInfo.xcprivacy` and
-      App Store privacy answers. All three must agree — Apple and Google both
-      compare declarations against observed behaviour:
+- [ ] Play Data safety form answered for the Android app. Apple and Google both compare
+      declarations against observed behaviour. The App Store answers are in
+      LAUNCH_RUNBOOK.md Appendix C and must match `Lociate/PrivacyInfo.xcprivacy`:
       - Location (precise): collected, linked, **not** shared, app functionality
       - Audio: collected, linked, not shared, app functionality
       - Email + name: collected, linked, not shared, account management
-      - App activity: collected, **not** linked, analytics
-      - Crash logs: collected, not linked, diagnostics
-- [ ] Data deletion URL provided (Play requires one): `https://lociate.app/support`
+      - Purchase history: collected, linked, not shared, app functionality
+      - App activity: **not** collected; the Android app has no analytics
+      - Crash logs: collected if `SENTRY_DSN` is set, diagnostics
+- [ ] Data deletion URL provided (Play requires one): `https://lociate.app/support/#delete-account`
 - [ ] "Data is encrypted in transit" — yes; "users can request deletion" — yes
       (Settings → Delete Account, backed by `/functions/v1/api/account/delete`)
 
@@ -386,7 +393,7 @@ See LAUNCH_RUNBOOK.md §8–9 for the full Coolify walkthrough. Checklist summar
 
 ## 6. Third-party dashboards (**ℹ️ Manual**)
 
-- [ ] **RevenueCat** — project created, Apple + Google entitlements + offerings configured; the public **Apple** key copied into `REVENUECAT_API_KEY` and the public **Google** key into `REVENUECAT_ANDROID_API_KEY`. (LAUNCH_RUNBOOK.md §5)
+- [ ] **RevenueCat** — project created, Apple + Google entitlements configured, and a current offering whose six package identifiers equal the product IDs; the public **Apple** key copied into `REVENUECAT_API_KEY` and the public **Google** key into `REVENUECAT_ANDROID_API_KEY`. (LAUNCH_RUNBOOK.md §5)
 - [ ] **TelemetryDeck** — app created; App ID → GH secret `TELEMETRYDECK_APP_ID`. (LAUNCH_RUNBOOK.md §6)
 - [ ] **Sentry** (US-199) — project created for each surface; DSNs into
       `SENTRY_DSN` (GitHub secret for iOS/Android builds, Coolify for edge).
@@ -514,6 +521,7 @@ on Android. Both files are now generated at build time by
       curl -sI https://lociate.app/.well-known/apple-app-site-association | grep -i content-type
       curl -sI https://lociate.app/.well-known/assetlinks.json | grep -i content-type
       ```
+      Repeat for `www.lociate.app`, which both apps claim too (`DEPLOYMENT.md` §8).
       (`web/public/_headers` sets this; Cloudflare Pages honours it.)
 - [ ] iOS: confirm Apple's CDN has picked up the file —
       `curl -s "https://app-site-association.cdn-apple.com/a/v1/lociate.app"`
