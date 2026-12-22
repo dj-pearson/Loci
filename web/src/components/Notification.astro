@@ -1,0 +1,39 @@
+---
+import Logo from './Logo.astro';
+
+// The alert as the phone shows it. Drawn in HTML so it stays sharp and readable.
+interface Props {
+  title: string;
+  /** Joined with a middle dot, as the app does. */
+  subtitle: string[];
+  body: string;
+  time?: string;
+  actions?: boolean;
+  class?: string;
+}
+const { title, subtitle, body, time = 'now', actions = false, class: className } = Astro.props;
+---
+
+<div class:list={['alert', className]}>
+  <div class="flex gap-3 p-4">
+    <Logo size={38} class="shrink-0" />
+    <div class="min-w-0 flex-1 leading-snug">
+      <div class="flex items-baseline justify-between gap-3">
+        <p class="font-bold">{title}</p>
+        <p class="text-sm text-ink-2">{time}</p>
+      </div>
+      <p class="text-sm text-ink-2">
+        {subtitle.map((part, i) => (
+          <Fragment>{i > 0 && <span class="mr-[0.3em]">{'\u00b7'}</span>}{part}</Fragment>
+        ))}
+      </p>
+      <p class="mt-1">{body}</p>
+    </div>
+  </div>
+  {actions && (
+    <div class="grid grid-cols-2 border-t border-line text-center font-semibold text-blue">
+      <span class="py-3">View</span>
+      <span class="border-l border-line py-3">Archive</span>
+    </div>
+  )}
+</div>

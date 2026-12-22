@@ -1,0 +1,17 @@
+---
+import StoreCta from './StoreCta.astro';
+
+interface Props {
+  heading: string;
+}
+---
+
+<section class="border-t border-line bg-white">
+  <div class="wrap grid gap-8 py-16 lg:grid-cols-2 lg:items-center lg:gap-20 lg:py-20">
+    <div>
+      <h2>{Astro.props.heading}</h2>
+      <p class="mt-4 max-w-[48ch]"><slot /></p>
+    </div>
+    <StoreCta />
+  </div>
+</section>

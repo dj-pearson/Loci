@@ -1,0 +1,316 @@
+@import 'tailwindcss';
+
+/*
+ * Overpass descends from Highway Gothic, the lettering on US road signs, which
+ * is why a site about places uses it. Self-hosted from Fontsource (OFL-1.1).
+ */
+@font-face {
+  font-family: 'Overpass Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  /* Centres capitals in the line box, so text sits level with icons. */
+  ascent-override: 98%;
+  descent-override: 28%;
+  line-gap-override: 0%;
+  src: url('@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+@theme {
+  --font-sans: 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif;
+
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-paper: #f3f6fa;
+  --color-ink: #0f1b33;
+  --color-ink-2: #44546f;
+  --color-line: #ccd6e4;
+  --color-blue: #2563eb;
+  --color-blue-deep: #1b4fc4;
+  --color-blue-night: #7aa2ff;
+  --color-water: #d5e3f7;
+  --color-signal: #c9341f;
+
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.55;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  h1 {
+    font-size: clamp(2.75rem, 1.7rem + 4.4vw, 5rem);
+    line-height: 0.98;
+    letter-spacing: -0.035em;
+  }
+  h2 {
+    font-size: clamp(2rem, 1.5rem + 2vw, 3.125rem);
+    line-height: 1.06;
+    letter-spacing: -0.028em;
+  }
+  h3 {
+    font-size: 1.5rem;
+    line-height: 1.2;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-blue);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  .night :focus-visible {
+    outline-color: var(--color-blue-night);
+  }
+}
+
+@layer components {
+  .wrap {
+    width: 100%;
+    max-width: 75rem;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+  .btn {
+    display: inline-flex;
+    min-height: 3.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    background: var(--color-blue);
+    padding: 0 1.5rem;
+    color: var(--color-white);
+    font-size: 1.125rem;
+    font-weight: 700;
+    transition: background-color 150ms ease-out;
+  }
+  .btn:hover {
+    background: var(--color-blue-deep);
+  }
+  .btn-quiet {
+    background: var(--color-ink);
+  }
+  .btn-small {
+    min-height: 2.75rem;
+    padding-inline: 1rem;
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+  .link {
+    color: var(--color-blue-deep);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  .link:hover {
+    text-decoration-thickness: 2px;
+  }
+  .tap {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+  }
+
+  /* Map. The colours are variables so one drawing serves day and night. */
+  .town-defs {
+    position: absolute;
+  }
+  .map {
+    --map-water: #d5e3f7;
+    --map-depth: #c3d6f1;
+    --map-land: #e9eef5;
+    --map-building: #dbe3ee;
+    --map-road: #ffffff;
+    --map-park: #d5e4e6;
+    --map-label: #44546f;
+    --map-route: #2563eb;
+    display: block;
+    background: var(--map-water);
+  }
+  .map-night {
+    --map-water: #0b1428;
+    --map-depth: #14213d;
+    --map-land: #14213c;
+    --map-building: #1b2a4a;
+    --map-road: #293a5f;
+    --map-park: #17304a;
+    --map-label: #a9b8d3;
+    --map-route: #7aa2ff;
+  }
+  .t-water {
+    fill: var(--map-water);
+  }
+  .t-depth {
+    stroke: var(--map-depth);
+    stroke-width: 1.5;
+  }
+  .t-land {
+    fill: var(--map-land);
+  }
+  .t-building {
+    fill: var(--map-building);
+  }
+  .t-road {
+    stroke: var(--map-road);
+  }
+  .t-park {
+    fill: var(--map-park);
+  }
+  .t-shore {
+    stroke: var(--map-depth);
+    stroke-width: 6;
+  }
+  .t-pier {
+    fill: var(--map-road);
+  }
+  .map-label {
+    fill: var(--map-label);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .map-route {
+    fill: none;
+    stroke: var(--map-route);
+    stroke-width: 6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 0.1 13;
+  }
+  .map-ring {
+    fill: var(--map-route);
+    fill-opacity: 0.12;
+    stroke: var(--map-route);
+    stroke-width: 2.5;
+  }
+  /* Same points as the route in src/pages/index.astro. */
+  .walker {
+    offset-path: path('M1855 184L1728 211L1746 290L1635 314L1568 328');
+    offset-distance: 100%;
+  }
+  .map-you {
+    fill: var(--color-blue);
+    stroke: var(--color-white);
+    stroke-width: 4;
+  }
+  .pin-body {
+    fill: var(--color-blue);
+    stroke: var(--color-white);
+    stroke-width: 2.5;
+  }
+  .pin-icon {
+    color: var(--color-white);
+  }
+  .pin-shadow {
+    fill: var(--color-ink);
+    fill-opacity: 0.28;
+  }
+  .map-night .pin-body {
+    fill: var(--color-blue-night);
+    stroke: var(--color-ink);
+  }
+  .map-night .pin-icon {
+    color: var(--color-ink);
+  }
+
+  .alert {
+    border-radius: 1rem;
+    background: var(--color-white);
+    color: var(--color-ink);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 0.16);
+  }
+  .panel {
+    border-radius: 1rem;
+    background: var(--color-white);
+    color: var(--color-ink);
+  }
+  .waveform {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Long-form pages. */
+  .prose h2 {
+    margin-top: 3.5rem;
+    font-size: 1.75rem;
+  }
+  .prose h3 {
+    margin-top: 2rem;
+    font-size: 1.25rem;
+  }
+  .prose p,
+  .prose ul {
+    margin-top: 1rem;
+    max-width: 70ch;
+  }
+  .prose ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .prose li + li {
+    margin-top: 0.5rem;
+  }
+  .prose a {
+    color: var(--color-blue-deep);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+/* The hero walk: a dot reaches the circle, then the alert arrives. */
+@media (prefers-reduced-motion: no-preference) {
+  .walker {
+    animation: walk 2.6s cubic-bezier(0.45, 0, 0.35, 1) 0.4s both;
+  }
+  .walk-ring {
+    animation: arrive 0.5s ease-out 2.3s both;
+  }
+  .walk-alert {
+    animation: alert-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) 2.7s both;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+}
+@keyframes walk {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes arrive {
+  from {
+    fill-opacity: 0.03;
+    stroke-opacity: 0.45;
+  }
+}
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}

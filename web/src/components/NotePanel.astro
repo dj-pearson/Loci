@@ -1,0 +1,35 @@
+---
+import Icon, { type IconName } from './Icon.astro';
+import Waveform from './Waveform.astro';
+
+interface Props {
+  place: string;
+  when: string;
+  words: string;
+  category: string;
+  icon: IconName;
+  length: string;
+}
+const { place, when, words, category, icon, length } = Astro.props;
+---
+
+<div class="panel p-6">
+  <div class="flex items-start justify-between gap-4">
+    <div>
+      <p class="text-lg font-bold leading-tight">{place}</p>
+      <p class="mt-1 text-sm text-ink-2">{when}</p>
+    </div>
+    <span class="flex items-center gap-1.5 rounded-lg bg-water px-3 py-1.5 text-sm font-semibold">
+      <Icon name={icon} size={16} />
+      <span>{category}</span>
+    </span>
+  </div>
+  <p class="mt-4">{words}</p>
+  <div class="mt-5 flex items-center gap-4">
+    <span class="grid size-11 shrink-0 place-items-center rounded-full bg-blue text-white">
+      <Icon name="play" size={18} />
+    </span>
+    <Waveform bars={48} seed={11} heard={0.35} class="text-blue" />
+    <span class="text-sm tabular-nums text-ink-2">{length}</span>
+  </div>
+</div>

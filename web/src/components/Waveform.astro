@@ -1,0 +1,35 @@
+---
+import { speech } from '../lib/town';
+
+interface Props {
+  bars?: number;
+  seed?: number;
+  /** Share of bars drawn as already heard, 0 to 1. */
+  heard?: number;
+  class?: string;
+}
+const { bars = 48, seed = 3, heard = 1, class: className } = Astro.props;
+const levels = speech(bars, seed);
+const draw = (from: number, to: number) =>
+  levels
+    .slice(from, to)
+    .map((level, i) => {
+      const h = Math.max(2, Math.round(level * 40));
+      return `M${(from + i) * 6 + 3} ${22 - h / 2}v${h}`;
+    })
+    .join('');
+const split = Math.round(bars * heard);
+---
+
+<svg
+  viewBox={`0 0 ${bars * 6} 44`}
+  class:list={['waveform', className]}
+  fill="none"
+  stroke="currentColor"
+  stroke-width="3"
+  stroke-linecap="round"
+  aria-hidden="true"
+>
+  <path d={draw(0, split)} />
+  {split < bars && <path d={draw(split, bars)} opacity="0.3" />}
+</svg>
