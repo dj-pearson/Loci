@@ -1,6 +1,6 @@
 {
   "project": "Lociate",
-  "branchName": "claude/production-gaps-deep-dive-yoov53",
+  "branchName": "claude/blissful-mayer-jdwbhy",
   "description": "Lociate - Voice-first iOS app that pins voice notes to GPS coordinates with proximity-triggered retrieval and family sharing. Built with SwiftUI, SwiftData, CoreLocation, PostGIS Supabase backend, and Cloudflare Pages marketing site.",
   "userStories": [
     {
@@ -3877,6 +3877,1769 @@
       "priority": "high",
       "passes": true,
       "notes": "An unsigned build has no code signature, therefore no application-identifier entitlement, therefore no default Keychain access group — every SecItem call fails. CI builds the simulator target with CODE_SIGNING_ALLOWED=NO, so AudioEncryptionService.getOrCreateKey() failed for all eleven tests before a byte was encrypted. Note the entitlements files carry app groups, applesignin and associated-domains but no keychain-access-groups, and DEVELOPMENT_TEAM is empty, so team-based signing is not an option in CI either. What those tests exist to cover is the AES-GCM behaviour — round trip, tamper detection, truncation, in-place rewrite, temp-file lifecycle — none of which involves the Keychain, so depending on it made them fail for a reason unrelated to what they assert. AudioEncryptionService now carries a `#if DEBUG` `keyOverrideForTesting` seam that getOrCreateKey consults first; the tests pin a fresh 256-bit key in setUp and clear it in tearDown. Compiled out of release builds entirely, so there is no production surface. The trade-off is explicit: the Keychain path is no longer covered by these tests, but it was only ever covered incidentally. RequestSigningServiceTests already skips 7 of its 9 tests when REQUEST_SIGNING_KEY is the CI placeholder, which is intentional and unchanged."
+    },
+    {
+      "id": "US-231",
+      "title": "Restrict which profile columns a signed-in user may write",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: db).",
+      "acceptanceCriteria": [
+        "As authenticated, UPDATE users SET subscription_tier='family' on own row raises an error",
+        "As authenticated, updating own display_name, apns_token and fcm_token succeeds",
+        "As service_role, updating subscription_tier succeeds",
+        "Inserting an unknown tier, role or category fails a CHECK",
+        "New assertions for each are in backend/tests and run-backend-tests.sh passes without a blanket GRANT hiding them"
+      ],
+      "priority": 231,
+      "passes": false,
+      "notes": "Files: backend/migrations/001_create_users.sql, backend/tests/10_rls_isolation_test.sql"
+    },
+    {
+      "id": "US-232",
+      "title": "Restrict database functions to the roles that need them",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: db).",
+      "acceptanceCriteria": [
+        "has_function_privilege is false for anon and authenticated on all listed functions",
+        "As authenticated, calling nearby_loci with another user's id raises permission denied",
+        "service_role can still call each function",
+        "A test asserts every SECURITY DEFINER function in public has proconfig containing search_path"
+      ],
+      "priority": 232,
+      "passes": false,
+      "notes": "Files: backend/migrations/001_create_users.sql, backend/migrations/004_rls_policies.sql, backend/migrations/006_nearby_loci_rpc.sql, backend/migrations/007_loci_clusters_rpc.sql, backend/migrations/009_login_attempts.sql"
+    },
+    {
+      "id": "US-233",
+      "title": "Tighten household membership and audio storage policies",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: db).",
+      "acceptanceCriteria": [
+        "Owner inserting another user into household_members as authenticated is denied",
+        "Insert or update of a locus with a non-member household_id is denied",
+        "is_shared=true with null household_id is rejected",
+        "created_by_name always equals the author's display name on insert and update",
+        "A 7th member is rejected at the database",
+        "Co-member can SELECT the object for a shared locus",
+        "Co-member cannot SELECT the object for a private locus of the same user",
+        "Un-sharing a locus immediately removes access",
+        "Uppercase and lowercase filenames both resolve"
+      ],
+      "priority": 233,
+      "passes": false,
+      "notes": "Files: backend/migrations/003_create_households.sql, backend/migrations/004_rls_policies.sql, backend/migrations/005_storage_bucket.sql, backend/migrations/010_fix_rls_recursion.sql, backend/tests/10_rls_isolation_test.sql"
+    },
+    {
+      "id": "US-234",
+      "title": "Leaving or being removed from a household doesn't end sharing",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: db).",
+      "acceptanceCriteria": [
+        "After a member is deleted, remaining members see 0 of their loci",
+        "After household delete, no locus has is_shared=true with null household_id",
+        "Both clients purge foreign loci on leave (Android unit test)"
+      ],
+      "priority": 234,
+      "passes": false,
+      "notes": "Files: Lociate/ViewModels/HouseholdViewModel.swift, backend/migrations/003_create_households.sql, backend/migrations/010_fix_rls_recursion.sql"
+    },
+    {
+      "id": "US-235",
+      "title": "Household creation is rejected by RLS on iOS",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: db). Also covers: Invite accept is racy, codes are predictable and never consumed, and errors come back as 500",
+      "acceptanceCriteria": [
+        "Family-tier user's create_household returns the row and creates exactly one owner membership",
+        "Free and premium users get a distinct error",
+        "Direct INSERT into households as authenticated is denied",
+        "Both clients call the RPC",
+        "10 parallel accepts on a household with 5 members add exactly one",
+        "Codes come from node:crypto",
+        "Empty or invalid JSON returns 400 on every route",
+        "Error responses carry a stable code and the iOS mapping uses it",
+        "household-invite and contextual-select have test files covering each status code"
+      ],
+      "priority": 235,
+      "passes": false,
+      "notes": "Files: Lociate/ViewModels/HouseholdViewModel.swift, backend/migrations/003_create_households.sql, backend/migrations/004_rls_policies.sql, backend/migrations/010_fix_rls_recursion.sql, edge-functions/src/routes/household-invite.ts"
+    },
+    {
+      "id": "US-236",
+      "title": "Server returns geography as WKB hex, which clients parse to 0,0",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: db).",
+      "acceptanceCriteria": [
+        "SELECT latitude, longitude returns the values written through EWKT",
+        "iOS LocusRemotePayload decodes latitude/longitude and parsePoint's (0,0) fallback is gone",
+        "Unit tests parse '2026-01-02T03:04:05.123456+00:00', '...05.123Z' and '...05Z'",
+        "Invite expiry shown in iOS is about 48 hours out"
+      ],
+      "priority": 236,
+      "passes": false,
+      "notes": "Files: Lociate/Services/SyncService.swift, backend/migrations/002_create_loci.sql, edge-functions/src/routes/household-invite.ts"
+    },
+    {
+      "id": "US-237",
+      "title": "Deletions don't propagate, and updated_at is trusted from client clocks",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: db).",
+      "acceptanceCriteria": [
+        "Update by any client moves updated_at to server now()",
+        "Deleting on device A removes it on device B at next sync (integration script against Postgres)",
+        "deleteRemoteAudio or its replacement has a caller",
+        "Purge job deletes only tombstones older than 30 days and logs a count",
+        "EXPLAIN of the incremental query uses the new index with 10k rows"
+      ],
+      "priority": 237,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AudioSyncService.swift, Lociate/Services/SyncService.swift, Lociate/Views/Components/UndoSnackbar.swift, android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, backend/migrations/002_create_loci.sql"
+    },
+    {
+      "id": "US-238",
+      "title": "Free-tier trigger blocks edits at the cap and is bypassed by un-archiving",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: db).",
+      "acceptanceCriteria": [
+        "Upsert of an existing id succeeds at 10 and at 15 active loci",
+        "11th new active insert fails",
+        "Un-archiving into an 11th active locus fails",
+        "Archiving always succeeds",
+        "Two concurrent inserts at 9 leave exactly 10"
+      ],
+      "priority": 238,
+      "passes": false,
+      "notes": "Files: backend/migrations/008_tier_enforcement.sql, backend/tests/10_rls_isolation_test.sql"
+    },
+    {
+      "id": "US-239",
+      "title": "Profile creation leaks email addresses to household members",
+      "description": "As someone whose private notes are stored in Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: db).",
+      "acceptanceCriteria": [
+        "Trigger test for display_name, full_name and neither",
+        "No users.display_name matches its auth email after migration",
+        "Changing users.display_name updates household_members",
+        "iOS and Android write the name to the server"
+      ],
+      "priority": 239,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AuthService.swift, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, backend/migrations/001_create_users.sql, edge-functions/src/routes/household-invite.ts"
+    },
+    {
+      "id": "US-240",
+      "title": "Request signing breaks account deletion in production for every client, and the shared key ships inside the apps",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: edge).",
+      "acceptanceCriteria": [
+        "Repo-wide grep for REQUEST_SIGNING_KEY returns nothing outside history docs",
+        "POST /api/account/delete with a valid fresh JWT reaches the handler in production config",
+        "A stale session gets 401 with code reauth_required, covered by a test"
+      ],
+      "priority": 240,
+      "passes": false,
+      "notes": "Files: .github/workflows/deploy.yml, Lociate/Services/SecureURLSession.swift, android/app/src/main/java/app/lociate/android/util/RequestSigningInterceptor.kt, backend/docker-compose.prod.yml, edge-functions/src/index.ts, edge-functions/src/middleware/request-signing.ts"
+    },
+    {
+      "id": "US-241",
+      "title": "RevenueCat subscription state never reaches the server",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: edge).",
+      "acceptanceCriteria": [
+        "Request with the right Authorization header is accepted; wrong or missing gets 401",
+        "A 60-minute-old first delivery is applied",
+        "The same event id twice changes state once",
+        "An older EXPIRATION arriving after a newer RENEWAL doesn't downgrade",
+        "Malformed body gets 400, not 500",
+        "RevenueCatConfiguration.identify and resetUser each have a caller in the auth flow"
+      ],
+      "priority": 241,
+      "passes": false,
+      "notes": "Files: LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, Lociate/Services/RevenueCatConfiguration.swift, edge-functions/src/routes/sync-subscription.ts, edge-functions/test/sync-subscription.test.ts"
+    },
+    {
+      "id": "US-242",
+      "title": "Require internal authentication on scheduled-job endpoints",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: edge).",
+      "acceptanceCriteria": [
+        "Unauthenticated POST to both /run routes returns 401 or 404 and the job function isn't invoked",
+        "Valid token returns 200",
+        "Unset token returns 404",
+        "Test enumerates app.routes and asserts every non-allowlisted route rejects an unauthenticated request"
+      ],
+      "priority": 242,
+      "passes": false,
+      "notes": "Files: edge-functions/src/index.ts, edge-functions/src/routes/analyze-loci.ts, edge-functions/src/routes/push-digest.ts"
+    },
+    {
+      "id": "US-243",
+      "title": "Nightly AI summary clusters notes across a continent, duplicates itself every night, and sends transcriptions to Anthropic without disclosure",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: edge).",
+      "acceptanceCriteria": [
+        "Either no code path sends transcriptions off the backend, or an opt-in defaulting to false gates it and the policy names Anthropic",
+        "If kept: notes more than 50 m apart never cluster, and running the job twice creates no second summary",
+        "privacy.astro matches shipped behaviour"
+      ],
+      "priority": 243,
+      "passes": false,
+      "notes": "Files: backend/migrations/007_loci_clusters_rpc.sql, edge-functions/src/routes/analyze-loci.ts, web/src/pages/privacy.astro"
+    },
+    {
+      "id": "US-244",
+      "title": "Account deletion can strand the auth user permanently and doesn't clean every store",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: edge).",
+      "acceptanceCriteria": [
+        "Test: deleteUser fails once, retry with the same JWT succeeds and leaves no rows",
+        "Test: valid JWT with no public.users row still completes deletion",
+        "login_attempts rows for the email are gone",
+        "SQL test: deleting auth.users cascades to users, loci, households and members"
+      ],
+      "priority": 244,
+      "passes": false,
+      "notes": "Files: edge-functions/src/middleware/auth.ts, edge-functions/src/routes/account-delete.ts, edge-functions/test/account-delete.test.ts"
+    },
+    {
+      "id": "US-245",
+      "title": "Push is unconfigurable in production and the promised household-share push doesn't exist",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: edge).",
+      "acceptanceCriteria": [
+        "docker compose config shows every variable read by edge-functions/src (scripted grep of process.env vs compose)",
+        "digest_enabled=false users get no push",
+        "A user in America/Chicago is selected only in the 10:00 local hour",
+        "notify-share by a non-author returns 403; a repeat call sends nothing"
+      ],
+      "priority": 245,
+      "passes": false,
+      "notes": "Files: backend/.env.example, backend/docker-compose.prod.yml, backend/docker-compose.yml, edge-functions/.env.example, edge-functions/src/routes/push-digest.ts"
+    },
+    {
+      "id": "US-246",
+      "title": "Sidecar operational gaps: no graceful shutdown, one-way Redis failover, raw IPs and unredacted error objects in logs",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: edge).",
+      "acceptanceCriteria": [
+        "SIGTERM during an in-flight request lets it finish and the process exits 0",
+        "Limiter returns to Redis after Redis comes back (test with a fake client)",
+        "/api/health/live is 200 with the DB down",
+        "No console. in src outside logger.ts",
+        "npm audit --omit=dev exits 0 at moderate",
+        "Container config runs as a non-root user"
+      ],
+      "priority": 246,
+      "passes": false,
+      "notes": "Files: edge-functions/Dockerfile, edge-functions/package.json, edge-functions/src/index.ts, edge-functions/src/middleware/auth-rate-limit.ts, edge-functions/src/middleware/rate-limit.ts, edge-functions/src/routes/health.ts, edge-functions/src/routes/sync-subscription.ts"
+    },
+    {
+      "id": "US-247",
+      "title": "No API contract, dead endpoints, and backend tests that hide real privileges",
+      "description": "As an operator of the Lociate API, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: edge).",
+      "acceptanceCriteria": [
+        "CI fails when a client references a missing column, RPC, bucket or route",
+        "contextual-select, nearby_loci and /regenerate are gone, with no remaining references",
+        "run-backend-tests.sh issues no GRANT statements",
+        "Catalog query for unindexed FKs in public returns 0 rows"
+      ],
+      "priority": 247,
+      "passes": false,
+      "notes": "Files: backend/migrations/003_create_households.sql, backend/tests/00_bootstrap.sql, edge-functions/src/routes/contextual-select.ts, edge-functions/src/routes/household-invite.ts, scripts/run-backend-tests.sh"
+    },
+    {
+      "id": "US-248",
+      "title": "Backend compose stack cannot boot or authenticate: Kong keys are literal placeholders, a healthcheck can never pass, and the DB image has no Supabase roles or schemas",
+      "description": "As an operator deploying Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: infra).",
+      "acceptanceCriteria": [
+        "Applying backend/init then 001..N to a bare postgis database succeeds without 00_bootstrap.sql's grants",
+        "A static test asserts every healthcheck binary exists for its image and that no literal ${...} reaches rendered Kong config",
+        "Rendered kong config contains the env-supplied keys",
+        "seed.sql applies cleanly to a migrated scratch DB and is re-runnable",
+        "docker compose config passes for both files and there is no dependency on an uncheckable service"
+      ],
+      "priority": 248,
+      "passes": false,
+      "notes": "Files: backend/.env.example, backend/docker-compose.prod.yml, backend/docker-compose.yml, backend/kong.yml, backend/migrations/001_create_users.sql"
+    },
+    {
+      "id": "US-249",
+      "title": "Brute-force protection is decorative, and production auth has no email delivery or verification",
+      "description": "As an operator deploying Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: infra).",
+      "acceptanceCriteria": [
+        "SQL test: hook function rejects after 10 failures in 15 minutes and resets on success",
+        "No exported auth helper in edge-functions lacks a caller",
+        "docker compose -f docker-compose.prod.yml config fails when SMTP vars are missing",
+        "Reset link opens the app on a set-password screen"
+      ],
+      "priority": 249,
+      "passes": false,
+      "notes": "Files: backend/docker-compose.prod.yml, backend/kong.yml, backend/migrations/009_login_attempts.sql, edge-functions/src/middleware/auth-rate-limit.ts, edge-functions/src/routes/auth-verify.ts"
+    },
+    {
+      "id": "US-250",
+      "title": "No backup, restore, or rollback path for the only copy of users' recordings",
+      "description": "As an operator deploying Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: infra). Also covers: No backups of voice notes or the database, and no restore procedure",
+      "acceptanceCriteria": [
+        "backup.sh then restore.sh on local Postgres yields equal row counts for users, loci, households, household_members",
+        "Backup exits non-zero and leaves no partial artifact when pg_dump fails",
+        "Runbook references only docker-compose.prod.yml for production, and every listed route exists in app.routes",
+        "Backup retention is 30 days or less",
+        "backup.sh then restore.sh reproduces a seeded database with identical row counts per table",
+        "backup.sh exits non-zero when the dump or upload fails",
+        "Backups are encrypted before leaving the host, and no key is in the repo",
+        "The runbook has a tested restore section and the checklist has a backup gate"
+      ],
+      "priority": 250,
+      "passes": false,
+      "notes": "Files: LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, backend/docker-compose.prod.yml, scripts/, scripts/apply-migrations.sh"
+    },
+    {
+      "id": "US-251",
+      "title": "Production compose drops push, crash-reporting and log settings, and the runbook deploys the dev compose file",
+      "description": "As an operator deploying Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: infra).",
+      "acceptanceCriteria": [
+        "docker compose -f backend/docker-compose.prod.yml config shows every process.env key read by edge-functions/src",
+        "The env-parity script runs in CI and fails when a key is removed",
+        "No production instruction in the runbook references docker-compose.yml or raw psql migration runs"
+      ],
+      "priority": 251,
+      "passes": false,
+      "notes": "Files: LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, backend/.env.example, backend/docker-compose.prod.yml"
+    },
+    {
+      "id": "US-252",
+      "title": "Home page publishes testimonials and a 5-star aggregateRating for an app that has no App Store listing",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: web).",
+      "acceptanceCriteria": [
+        "The built site contains no 'Beta tester', 'aggregateRating', 'ratingValue' or 'What People Are Saying'",
+        "No 'Most Popular' label remains",
+        "The home page has no empty gap at 1440 or 390"
+      ],
+      "priority": 252,
+      "passes": false,
+      "notes": "Files: web/src/pages/index.astro"
+    },
+    {
+      "id": "US-253",
+      "title": "Privacy policy omits Anthropic, Sentry, push and speech services, and makes statements the code contradicts",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: web).",
+      "acceptanceCriteria": [
+        "The policy names Anthropic, Sentry, Google and Apple Speech with purpose and data sent",
+        "No page says audio 'never' leaves the device unless both clients force on-device recognition",
+        "The policy describes Settings > Delete Account and does not describe a control the app lacks",
+        "It mentions Android, login-attempt email/IP retention and the hashed analytics id",
+        "The policy, PrivacyInfo.xcprivacy and LAUNCH_CHECKLIST data-safety answers agree"
+      ],
+      "priority": 253,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AnalyticsService.swift, Lociate/Services/TranscriptionService.swift, android/app/src/main/java/app/lociate/android/service/SpeechRecognitionService.kt, backend/docker-compose.prod.yml, edge-functions/src/routes/analyze-loci.ts, web/src/pages/index.astro, web/src/pages/privacy.astro, web/src/pages/support.astro"
+    },
+    {
+      "id": "US-254",
+      "title": "Every download and review link is dead, and the smart banner still says APPSTORE_ID",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: web).",
+      "acceptanceCriteria": [
+        "Built without the env vars, dist has no apps.apple.com/app link, no APPSTORE_ID and no id0000000000",
+        "Built with PUBLIC_APP_STORE_ID=1234567890, every CTA and the smart banner use that id",
+        "Store badge markup exists in one component only",
+        "A CTA is reachable at 390px width"
+      ],
+      "priority": 254,
+      "passes": false,
+      "notes": "Files: web/src/layouts/BaseLayout.astro, web/src/pages/features/family-sharing.astro, web/src/pages/features/location-reminders.astro, web/src/pages/features/voice-notes.astro, web/src/pages/index.astro, web/src/pages/open.astro, web/src/pages/support.astro"
+    },
+    {
+      "id": "US-255",
+      "title": "Support contact form posts to an endpoint that does not exist",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: web).",
+      "acceptanceCriteria": [
+        "No form in dist posts to a URL without an implementation in the repo",
+        "If a form remains, each input has an associated label and submission has tested success and failure states",
+        "The support page offers a working account-deletion route"
+      ],
+      "priority": 255,
+      "passes": false,
+      "notes": "Files: web/src/pages/support.astro"
+    },
+    {
+      "id": "US-256",
+      "title": "Fallback pages for /open/<id> and /locus/<id> return 404, and the /open script builds an invalid app URL",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: web).",
+      "acceptanceCriteria": [
+        "/open/<uuid> and /locus/<uuid> serve the fallback page with status 200 under wrangler pages dev",
+        "The generated URL for a valid id is lociate://locus/<uuid>",
+        "No scheme redirect happens for /open without an id or with a malformed one",
+        "The page keeps noindex"
+      ],
+      "priority": 256,
+      "passes": false,
+      "notes": "Files: Lociate/ViewModels/NavigationRouter.swift, web/public/_headers, web/scripts/generate-association-files.mjs, web/src/pages/open.astro"
+    },
+    {
+      "id": "US-257",
+      "title": "Site sends no security headers and no caching policy for hashed assets",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: web).",
+      "acceptanceCriteria": [
+        "wrangler pages dev returns all listed headers on / and /privacy/",
+        "Playwright loads every page with no CSP violation in the console",
+        "Files under /_astro/ return immutable caching, and the .well-known content types are unchanged"
+      ],
+      "priority": 257,
+      "passes": false,
+      "notes": "Files: web/public/_headers, web/src/pages/open.astro"
+    },
+    {
+      "id": "US-258",
+      "title": "Missing OG image, touch icon and 404 page; sitemap lists a noindex page; invalid structured data",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: web).",
+      "acceptanceCriteria": [
+        "Every asset URL in built HTML and JSON-LD resolves to a file in dist",
+        "dist/404.html exists and unknown paths return 404 under wrangler pages dev",
+        "The sitemap excludes /open/",
+        "No SearchAction remains, and canonical, sitemap and internal links use the same slash form"
+      ],
+      "priority": 258,
+      "passes": false,
+      "notes": "Files: web/astro.config.mjs, web/public/, web/src/layouts/BaseLayout.astro, web/src/pages/, web/src/pages/index.astro"
+    },
+    {
+      "id": "US-259",
+      "title": "Marketing site is the generic SaaS template the craft floor rejects and never shows the product",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: web).",
+      "acceptanceCriteria": [
+        "npx impeccable detect on dist reports no low-contrast, undersized-text, overused-font, ai-color-palette or buzzword findings",
+        "The hero contains a product visual at 1440 and 390 with no horizontal scroll",
+        "No emoji are used as icons and no page exceeds one em dash in body copy",
+        "axe-core reports zero serious or critical issues on every page",
+        "The declared font is self-hosted and loads"
+      ],
+      "priority": 259,
+      "passes": false,
+      "notes": "Files: web/src/layouts/BaseLayout.astro, web/src/pages/features/family-sharing.astro, web/src/pages/features/location-reminders.astro, web/src/pages/features/voice-notes.astro, web/src/pages/index.astro, web/src/pages/support.astro, web/tailwind.config.mjs"
+    },
+    {
+      "id": "US-260",
+      "title": "Site, FAQ and store copy promise behaviour the product does not have",
+      "description": "As a visitor to lociate.app, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: web).",
+      "acceptanceCriteria": [
+        "None of '6x', 'as long as you need', 'no battery drain' or 'manual sync' appears in dist unless the feature exists",
+        "Search is labelled Premium wherever it is described",
+        "The Android full description contains no 'Apple' or 'iOS', enforced by check-store-metadata.py",
+        "The terms define (\"loci\") and cover Google Play billing"
+      ],
+      "priority": 260,
+      "passes": false,
+      "notes": "Files: Lociate/fastlane/metadata/en-US/description.txt, android/fastlane/metadata/android/en-US/full_description.txt, web/src/pages/features/location-reminders.astro, web/src/pages/features/voice-notes.astro, web/src/pages/index.astro, web/src/pages/support.astro, web/src/pages/terms.astro"
+    },
+    {
+      "id": "US-261",
+      "title": "Public repo runs pull_request jobs on a persistent self-hosted Mac, so a fork PR can execute code on it",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ops).",
+      "acceptanceCriteria": [
+        "No workflow with a pull_request or pull_request_target trigger can resolve runs-on to a self-hosted label",
+        "A CI script fails if a pull_request workflow references vars.RUNNER_MACOS or self-hosted",
+        "SECURITY.md or DEPLOYMENT.md lists the required fork-approval, branch-protection and runner settings"
+      ],
+      "priority": 261,
+      "passes": false,
+      "notes": "Files: .github/workflows/ci.yml"
+    },
+    {
+      "id": "US-262",
+      "title": "iOS CI and release pipelines cannot run: retired macos-14 image, missing Xcode 15.4, and a secrets script that breaks on macOS",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ops).",
+      "acceptanceCriteria": [
+        "No workflow references macos-14 or Xcode_15.4",
+        "generate-secrets.sh contains no 'local -n' and no 'realpath --relative-to'",
+        "generate-secrets.sh --ios succeeds with CERT_PIN_HASH empty; each release workflow fails early when it is empty",
+        "Release workflows check the SDK version before archiving"
+      ],
+      "priority": 262,
+      "passes": false,
+      "notes": "Files: .github/workflows/ci.yml, .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml, scripts/generate-secrets.sh"
+    },
+    {
+      "id": "US-263",
+      "title": "No signed release can be produced on either platform: Android has no signingConfig, iOS match skips the widget and signing is Automatic with an empty team",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ops). Also covers: Release pipeline yields an unsigned bundle and omits Firebase and Sentry config",
+      "acceptanceCriteria": [
+        "With a throwaway keystore, ./gradlew bundleRelease yields an AAB that jarsigner -verify reports as verified",
+        "android-release.yml verifies the signature before upload",
+        "Matchfile and every build_app export_options cover app.lociate.ios and app.lociate.ios.widget",
+        "DEPLOYMENT.md lists both App IDs",
+        "With a throwaway keystore and env vars, bundleRelease produces an AAB that passes `jarsigner -verify`",
+        "The release workflow writes google-services.json to the path Gradle checks and passes SENTRY_DSN",
+        "Unit tests must pass before the upload step runs",
+        "google-services.json.example names the correct path"
+      ],
+      "priority": 263,
+      "passes": false,
+      "notes": "Files: .github/workflows/android-release.yml, Lociate/fastlane/Appfile, Lociate/fastlane/Fastfile, Lociate/fastlane/Matchfile, android/app/build.gradle.kts, scripts/generate-xcodeproj.py"
+    },
+    {
+      "id": "US-264",
+      "title": "Crash reporting, request signing and FCM are never passed into release builds",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ops).",
+      "acceptanceCriteria": [
+        "All four release workflows pass SENTRY_DSN and REQUEST_SIGNING_KEY, and fail if the signing key is empty",
+        "android-release.yml writes android/app/google-services.json, and every doc uses that path",
+        "A CI script checks that each secret listed in LAUNCH_CHECKLIST section 7 for a workflow is referenced by it",
+        "mapping.txt is uploaded with the release"
+      ],
+      "priority": 264,
+      "passes": false,
+      "notes": "Files: .github/workflows/android-release.yml, .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml, LAUNCH_CHECKLIST.md, android/app/build.gradle.kts, android/google-services.json.example"
+    },
+    {
+      "id": "US-265",
+      "title": "Workflow inputs are interpolated straight into shell scripts that hold signing secrets",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ops).",
+      "acceptanceCriteria": [
+        "No run: block contains ${{ inputs.* }}, ${{ github.event.* }} or ${{ github.ref_name }}",
+        "A CI check (zizmor or actionlint plus a grep) enforces this",
+        "A version of '1.0; id' is rejected before any other step",
+        "Notes containing quotes, backticks and $ reach fastlane unchanged"
+      ],
+      "priority": 265,
+      "passes": false,
+      "notes": "Files: .github/workflows/android-release.yml, .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml"
+    },
+    {
+      "id": "US-266",
+      "title": "Versioning is unreliable: three iOS workflows use independent run numbers, agvtool has no versioning system, and one click auto-releases to the public",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ops).",
+      "acceptanceCriteria": [
+        "Build number logic exists in one place, and no workflow uses github.run_number as an iOS build number",
+        "Archive settings give app and widget the same MARKETING_VERSION and CURRENT_PROJECT_VERSION",
+        "TestFlight upload runs only after CI succeeds for the same commit",
+        "Store release jobs declare environment: production, and Play production uses a staged fraction"
+      ],
+      "priority": 266,
+      "passes": false,
+      "notes": "Files: .github/workflows/deploy.yml, .github/workflows/release.yml, .github/workflows/testflight.yml, Lociate/fastlane/Fastfile, scripts/generate-xcodeproj.py"
+    },
+    {
+      "id": "US-267",
+      "title": "No web deployment pipeline, no Pages config, and CI would publish placeholder association files",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ops).",
+      "acceptanceCriteria": [
+        "The repo holds enough config to recreate the Pages project",
+        "A production-mode build without either value exits non-zero, and malformed values are rejected",
+        "The association generator runs once per npm run build",
+        "CI runs a link and header check over the built site"
+      ],
+      "priority": 267,
+      "passes": false,
+      "notes": "Files: .github/workflows/ci.yml, LAUNCH_CHECKLIST.md, web/package.json, web/scripts/generate-association-files.mjs"
+    },
+    {
+      "id": "US-268",
+      "title": "No vulnerability reporting policy, dependency updates, code scanning, code owners or token restrictions",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ops).",
+      "acceptanceCriteria": [
+        "Every uses: in .github/workflows is pinned to a 40-character SHA, enforced in CI",
+        "Every workflow declares top-level permissions",
+        "dependabot.yml, CodeQL workflow, SECURITY.md, CODEOWNERS, LICENSE and PR template exist, and dependabot.yml parses",
+        "fastlane runs through bundle exec with a committed lockfile"
+      ],
+      "priority": 268,
+      "passes": false,
+      "notes": "Files: .github/, .github/workflows/android-ci.yml, .github/workflows/android-release.yml, .github/workflows/ci.yml, SECURITY.md"
+    },
+    {
+      "id": "US-269",
+      "title": "Android lint gate is fake: ktlint isn't installed and its failure is swallowed; instrumented tests never run",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ops). Also covers: Android CI does not check what it claims: no ktlint plugin, no release or R8 build, no instrumented tests",
+      "acceptanceCriteria": [
+        "./gradlew ktlintCheck exists and passes, and a deliberate violation fails it",
+        "No '|| true' remains on a check step in any workflow",
+        "CI builds a minified release variant on every PR",
+        "The instrumented smoke test runs in a workflow",
+        "`./gradlew ktlintCheck` exists, and a deliberate style error fails the job",
+        "CI assembles a minified release variant successfully",
+        "CI runs the androidTest smoke tests on an emulator without GrantPermissionRule covering for missing permission requests",
+        "Unit tests exist for LocusDto serialization and RecordingViewModel failure paths",
+        "No `|| true` remains in android-ci.yml"
+      ],
+      "priority": 269,
+      "passes": false,
+      "notes": "Files: .github/workflows/android-ci.yml, android/app/build.gradle.kts, android/app/proguard-rules.pro, android/build.gradle.kts, android/gradle/libs.versions.toml"
+    },
+    {
+      "id": "US-270",
+      "title": "End-of-life runtime and vulnerable dependencies: Node 20 everywhere, Astro 4, and iOS packages never locked",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ops).",
+      "acceptanceCriteria": [
+        "No file references Node 20, and edge tests and build pass on the new version",
+        "npm audit --audit-level=high exits 0 in web and edge-functions",
+        "The Astro build emits the same routes as before, and screenshots are compared",
+        "Package.resolved is tracked and not ignored",
+        "The edge container runs as a non-root user"
+      ],
+      "priority": 270,
+      "passes": false,
+      "notes": "Files: .github/workflows/ci.yml, .gitignore, CLAUDE.md, edge-functions/Dockerfile, edge-functions/package.json, web/package-lock.json, web/package.json"
+    },
+    {
+      "id": "US-271",
+      "title": "Operator docs give wrong triggers, wrong secret names and a wrong API-key format",
+      "description": "As a maintainer releasing Lociate, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ops).",
+      "acceptanceCriteria": [
+        "The script reports no difference between documented and referenced secret names, and runs in CI",
+        "No doc claims deploys from main or CI on develop",
+        "All three docs describe ASC_API_KEY as base64",
+        "Rollback and rotation sections exist for backend, iOS, Android and web",
+        "All relative links and section references in the docs resolve"
+      ],
+      "priority": 271,
+      "passes": false,
+      "notes": "Files: CLAUDE.md, DEPLOYMENT.md, LAUNCH_CHECKLIST.md, LAUNCH_RUNBOOK.md, README.md"
+    },
+    {
+      "id": "US-272",
+      "title": "Recording runs off the main thread, so its timers never fire and SwiftData's main context is mutated from a background thread",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios1).",
+      "acceptanceCriteria": [
+        "The listed classes are @MainActor",
+        "The sync code never receives the UI ModelContext",
+        "A unit test on RecordViewModel with stub services sees recordingDuration increase after startRecording",
+        "Main Thread Checker and -com.apple.CoreData.ConcurrencyDebug 1 are clean during record and save"
+      ],
+      "priority": 272,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AudioService.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/AuthService.swift, Lociate/Services/SyncService.swift, Lociate/Services/TranscriptionService.swift, Lociate/ViewModels/RecordViewModel.swift"
+    },
+    {
+      "id": "US-273",
+      "title": "Users who sign in still appear signed out, sessions are not restored, and Settings Sign Out does not sign out",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios1). Also covers: Signed-in state never reaches the UI, so the account screens and the only paywall are unreachable",
+      "acceptanceCriteria": [
+        "SettingsViewModel has no isSignedIn or currentUser stored state",
+        "Relaunch with a stored session shows the signed-in account, including in airplane mode",
+        "Settings Sign Out ends the Supabase session and clears the push token",
+        "Daily use for more than 7 days does not expire the session",
+        "Tests cover .initialSession, offline restore and invalid refresh token",
+        "SettingsViewModel declares no isSignedIn, currentUser or subscriptionTier stored state",
+        "PaywallView is reachable from Settings while signed out",
+        "observeAuthState handles .initialSession, and restoreSession and syncLocalProfile each have a caller",
+        "Settings Sign Out calls AuthService.signOut",
+        "A unit test asserts that the settings state follows AuthService.isAuthenticated"
+      ],
+      "priority": 273,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/AuthService.swift, Lociate/Services/SessionManager.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Settings/ManageSubscriptionView.swift, Lociate/Views/Settings/SettingsView.swift"
+    },
+    {
+      "id": "US-274",
+      "title": "Certificate pinning rejects every connection for non RSA-2048 keys, and the default backup pin can never match",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios1).",
+      "acceptanceCriteria": [
+        "A test asserts the ISRG Root X1 public key hashes to C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=",
+        "Fixture tests cover RSA-2048, RSA-4096, EC P-256 and EC P-384 against openssl output",
+        "An empty primary pin yields an empty pinnedDomains"
+      ],
+      "priority": 274,
+      "passes": false,
+      "notes": "Files: Lociate/Configuration/BuildSecrets.swift.example, Lociate/Services/CertificatePinningDelegate.swift, scripts/generate-secrets.sh"
+    },
+    {
+      "id": "US-275",
+      "title": "Finishing onboarding leaves a blank screen, because UserDefaults-backed properties are not observed",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios1).",
+      "acceptanceCriteria": [
+        "No @Observable class exposes a UI-bound property that is computed only from UserDefaults",
+        "A withObservationTracking test fires when hasCompletedOnboarding, notificationsEnabled and the biometric flag change",
+        "Completing the last onboarding step shows the map without a relaunch"
+      ],
+      "priority": 275,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/BiometricLockService.swift, Lociate/ViewModels/OnboardingViewModel.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Onboarding/OnboardingFlowView.swift"
+    },
+    {
+      "id": "US-276",
+      "title": "Clear Cache can delete every recording if its database read fails, and a store that fails to open crashes every launch",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios1).",
+      "acceptanceCriteria": [
+        "A throwing fetch deletes nothing",
+        "SchemaMigrationPlan exists and is used by both the app and widget containers",
+        "A test opens a V1 fixture store under V2 with every locus intact",
+        "A corrupt store shows the recovery screen, not a crash"
+      ],
+      "priority": 276,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Utilities/ModelContainerConfiguration.swift, Lociate/ViewModels/SettingsViewModel.swift"
+    },
+    {
+      "id": "US-277",
+      "title": "Session and audio keys cannot be read while the phone is locked, so background work will fail",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios1).",
+      "acceptanceCriteria": [
+        "No delete-then-add in either Keychain writer",
+        "Session and audio key use AfterFirstUnlockThisDeviceOnly and stay non-synchronizable",
+        "A test with a fake keychain shows a failed write keeps the old session",
+        "Existing users keep their session and audio key after upgrade"
+      ],
+      "priority": 277,
+      "passes": false,
+      "notes": "Files: Lociate/Services/KeychainService.swift, Lociate/Services/SupabaseClient.swift"
+    },
+    {
+      "id": "US-278",
+      "title": "The security log is always empty, and analytics counts security events as app launches while sending email hashes",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios1).",
+      "acceptanceCriteria": [
+        "Sign-in, failure and sign-out show up in the security log",
+        "No analytics payload has email_hash and only real launches send app_launch",
+        "setUser and clearUser each have one caller",
+        "Two addresses with the same last 16 characters have separate lockouts",
+        "No AnalyticsEvent case is without a caller"
+      ],
+      "priority": 278,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AnalyticsService.swift, Lociate/Services/AuthService.swift, Lociate/Services/IntegrityCheckService.swift, Lociate/Services/LoginAttemptTracker.swift, Lociate/Services/SecurityAuditLogger.swift"
+    },
+    {
+      "id": "US-279",
+      "title": "Deleting a note from the detail screen destroys its audio but keeps the note; edits are never saved",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios1).",
+      "acceptanceCriteria": [
+        "LocusDetailViewModel cannot be constructed without a ModelContext",
+        "An in-memory ModelContainer test shows deleteLocus removes the Locus and its file",
+        "When save throws, the audio file still exists and an error is exposed to the view",
+        "LocusDeepLinkView does not construct the view model inside body"
+      ],
+      "priority": 279,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/ViewModels/LocusDetailViewModel.swift, Lociate/Views/Detail/LocusDetailView.swift"
+    },
+    {
+      "id": "US-280",
+      "title": "Proximity alerts never fire: GeofenceManager's loci provider and entry handler are never set",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios2).",
+      "acceptanceCriteria": [
+        "grep shows a production caller for scheduleGeofenceNotification and for the loci source",
+        "Wiring runs from the app delegate or App init, not from .onAppear/.task",
+        "A unit test with a mock monitor shows 25 loci register the nearest 20, and that archive and delete unregister",
+        "A unit test shows an entry event for a known id schedules one notification",
+        "A locus created at the current position does not alert immediately"
+      ],
+      "priority": 280,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/AppDelegate.swift, Lociate/Services/GeofenceManager.swift, Lociate/Services/NotificationService.swift, Lociate/Utilities/AppConstants.swift, Lociate/ViewModels/SettingsViewModel.swift"
+    },
+    {
+      "id": "US-281",
+      "title": "Alerts are off by default, the shown quiet hours are not applied, and the Archive action does nothing",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios2). Also covers: Proximity notifications are off by default, with nothing telling the user",
+      "acceptanceCriteria": [
+        "On a fresh install with permission granted an entry event outside quiet hours schedules a notification",
+        "The default quiet hours in Settings are the ones enforced, including across midnight",
+        "Suppressed alerts survive relaunch",
+        "The Archive action archives the note with the app terminated",
+        "A shared note keeps its place name in the subtitle",
+        "With empty UserDefaults and permission granted, scheduleGeofenceNotification creates a request immediately outside quiet hours",
+        "Displayed quiet hours equal the hours enforced when nothing is stored",
+        "A note triggered during quiet hours is delivered at their end even if the app was terminated",
+        "A shared note's subtitle contains the location name"
+      ],
+      "priority": 281,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/NotificationService.swift, Lociate/ViewModels/NavigationRouter.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Onboarding/NotificationPermissionView.swift"
+    },
+    {
+      "id": "US-282",
+      "title": "Onboarding never requests Always location, which background geofences need, and its privacy copy is wrong",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios2).",
+      "acceptanceCriteria": [
+        "requestAlwaysAuthorization is reached from the onboarding flow after a When-In-Use grant",
+        "Denied state shows an Open Settings action",
+        "The map shows a persistent, dismissible notice when authorization is below Always",
+        "The strings about location never leaving the phone and 2% battery are gone from the source and from Localizable.xcstrings"
+      ],
+      "priority": 282,
+      "passes": false,
+      "notes": "Files: Lociate/Services/LocationService.swift, Lociate/ViewModels/HomeMapViewModel.swift, Lociate/Views/Onboarding/FirstLocusView.swift, Lociate/Views/Onboarding/LocationPermissionView.swift"
+    },
+    {
+      "id": "US-283",
+      "title": "Notes are pinned to a stale location, or to 0,0 when there is no fix",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios2). Also covers: Recording can continue unseen, discarded audio is kept on disk, and a missing location saves at 0,0",
+      "acceptanceCriteria": [
+        "No code path creates a Locus at 0,0",
+        "The saved coordinate comes from a fix no older than 30 s or a user-placed pin",
+        "High-accuracy updates run only while the record sheet is open",
+        "Tests cover stale, inaccurate and missing fixes",
+        "No code path returns or saves a hardcoded 0,0 coordinate",
+        "Discard, Cancel and Record Again each delete the temporary audio file",
+        "The recorder is stopped whenever the recording view disappears",
+        "A recording without location prompts for a pin and keeps the audio",
+        "Denial alerts contain an Open Settings action"
+      ],
+      "priority": 283,
+      "passes": false,
+      "notes": "Files: Lociate/Services/LocationService.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Onboarding/FirstLocusView.swift, Lociate/Views/Record/RecordingView.swift"
+    },
+    {
+      "id": "US-284",
+      "title": "In-place audio encryption can lose recordings, breaks fallback transcription and fails silently",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios2).",
+      "acceptanceCriteria": [
+        "No try? around encryptFile in the recording path",
+        "File transcription always reads plaintext",
+        "50 concurrent first encryptions all decrypt with one key (injected key store)",
+        "A write failure leaves the original file intact",
+        "The migration sweep has a caller"
+      ],
+      "priority": 284,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AudioEncryptionService.swift, Lociate/Services/AudioService.swift, Lociate/Services/KeychainService.swift, Lociate/ViewModels/RecordViewModel.swift"
+    },
+    {
+      "id": "US-285",
+      "title": "Recordings are not protected from interruptions, and last words and long notes are lost",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios2). Also covers: Audio playback fails silently, resume restarts, and the waveform is random",
+      "acceptanceCriteria": [
+        "A simulated interruption leaves a playable note and correct UI state",
+        "requiresOnDeviceRecognition is never false",
+        "A second recording in one sheet auto-stops at 5:00",
+        "A recognizer that returns final then error does not crash",
+        "A recording cut off by app termination is offered for recovery at next launch",
+        "Pausing and resuming an encrypted note continues from the paused time",
+        "A missing file shows an error message in the playback bar",
+        "Waveform heights come from audio samples, or no waveform is shown",
+        "The slider responds to VoiceOver increment and decrement and announces time"
+      ],
+      "priority": 285,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AudioPlayerService.swift, Lociate/Services/AudioService.swift, Lociate/Services/TranscriptionService.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Components/AudioPlaybackBar.swift, Lociate/Views/Components/AudioWaveformView.swift, Lociate/Views/Detail/LocusDetailView.swift"
+    },
+    {
+      "id": "US-286",
+      "title": "Downloaded loci land at 0,0, and remote edits never apply",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios3).",
+      "acceptanceCriteria": [
+        "Tests decode the hex above to 40.74,-73.98 and parse all three timestamp shapes",
+        "A SQL test asserts the selected view or columns return numeric lat/lon and keep RLS",
+        "No #Predicate in Lociate/ uses .uuidString",
+        "An undecodable location is skipped and logged, not stored at 0,0",
+        "A remote move updates the local coordinate and re-registers its geofence"
+      ],
+      "priority": 286,
+      "passes": false,
+      "notes": "Files: Lociate/Services/SyncService.swift, backend/migrations/002_create_loci.sql"
+    },
+    {
+      "id": "US-287",
+      "title": "Edits and deletes never sync, deleted notes come back, and local edits can be overwritten",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios3).",
+      "acceptanceCriteria": [
+        "Edit, archive, share and late geocode each mark a synced locus modified",
+        "A deleted note stays deleted after relaunch and disappears from a second device",
+        "An edit made while its upload is in flight is uploaded on the next pass",
+        "The cursor comes from server time and survives relaunch",
+        "2500 remote rows download completely"
+      ],
+      "priority": 287,
+      "passes": false,
+      "notes": "Files: Lociate/Models/Locus.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/LocusDetailViewModel.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Components/LocusContextMenu.swift, Lociate/Views/Components/UndoSnackbar.swift, Lociate/Views/Settings/DataManagementView.swift, backend/migrations"
+    },
+    {
+      "id": "US-288",
+      "title": "Recordings never reach the server, and downloaded audio could not be played",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios3).",
+      "acceptanceCriteria": [
+        "audioFileURL never contains '/'",
+        "Uploaded objects have 'ftyp' at bytes 4-7",
+        "A shared note's audio downloads from the owner's folder",
+        "iOS and Android produce the same object path for the same ids",
+        "A second sync pass with no changes uploads 0 audio files",
+        "Cache eviction skips audio that is not uploaded"
+      ],
+      "priority": 288,
+      "passes": false,
+      "notes": "Files: Lociate/Models/Locus.swift, Lociate/Services/AudioCacheManager.swift, Lociate/Services/AudioEncryptionService.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/LocusDetailViewModel.swift"
+    },
+    {
+      "id": "US-289",
+      "title": "Cloud sync never runs on iOS and has no Premium gate",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios3). Also covers: The app offers cloud sync, but nothing runs it",
+      "acceptanceCriteria": [
+        "Each trigger has a production call site",
+        "performFullSync returns without a network call for .free, covered by a test",
+        "The background task uses the same ModelContainer as the UI",
+        "Overlapping triggers run one pass",
+        "The Settings last-sync row updates after a successful sync",
+        "SyncService and AudioSyncService are constructed in app code and registerBackgroundTask is called at launch",
+        "The last-sync timestamp is written after a successful sync and shown in Settings",
+        "A sync failure is visible in Settings with a retry",
+        "Free or signed-out users make no sync requests and see why"
+      ],
+      "priority": 289,
+      "passes": false,
+      "notes": "Files: Lociate/Info.plist, Lociate/LociateApp.swift, Lociate/Services/AppDelegate.swift, Lociate/Services/AudioSyncService.swift, Lociate/Services/BackgroundSyncManager.swift, Lociate/Services/NetworkMonitor.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/SettingsViewModel.swift, Lociate/Views/Settings/SettingsView.swift"
+    },
+    {
+      "id": "US-290",
+      "title": "Household create, join and invite all fail against the real backend",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios3).",
+      "acceptanceCriteria": [
+        "A SQL test as `authenticated` creates a household and receives its row, and a non-member still cannot read it",
+        "A contract test checks that every functions.invoke path in Swift matches a mounted Hono route after Kong stripping",
+        "Parsing 2026-01-02T03:04:05.123Z gives the exact instant, not now",
+        "The household is present after relaunch and after reinstall plus sign-in",
+        "A free user sees the upgrade prompt"
+      ],
+      "priority": 290,
+      "passes": false,
+      "notes": "Files: Lociate/ViewModels/HouseholdViewModel.swift, Lociate/Views/Settings/SettingsView.swift, backend/kong.yml, backend/migrations/004_rls_policies.sql, backend/migrations/010_fix_rls_recursion.sql, edge-functions/src/index.ts"
+    },
+    {
+      "id": "US-291",
+      "title": "Sharing an existing note from Edit or the context menu shares it with nobody, and shared notes lose their author",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios3). Also covers: Family sharing controls are missing or write incomplete data, and the household is not loaded on relaunch",
+      "acceptanceCriteria": [
+        "No code sets isShared outside the repository method",
+        "Sharing from Edit, the context menu and the recording sheet all set householdId and author",
+        "A SQL test rejects is_shared with null household_id, and household ids the user is not in",
+        "Received notes are read-only on iOS and are never uploaded",
+        "isShared is assigned in only one place outside models and sync",
+        "A shared locus always has householdId and createdByName",
+        "EditLocusSheet shows the sharing toggle for a household member",
+        "Household and members are visible after relaunch while offline",
+        "Create Family while signed out shows a message and a Sign In action"
+      ],
+      "priority": 291,
+      "passes": false,
+      "notes": "Files: Lociate/Models/Locus.swift, Lociate/Services/SyncService.swift, Lociate/ViewModels/HomeMapViewModel.swift, Lociate/ViewModels/HouseholdViewModel.swift, Lociate/Views/Components/LocusContextMenu.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Detail/LocusDetailView.swift, Lociate/Views/MapView/HomeMapView.swift, Lociate/Views/MapView/LocusListView.swift"
+    },
+    {
+      "id": "US-292",
+      "title": "Both account-deletion paths fail, and one tells the user it worked",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios3). Also covers: Account deletion fails on both paths, yet the app reports success Also covers: iOS invite and account-deletion calls hit edge paths that don't exist (404)",
+      "acceptanceCriteria": [
+        "No reference to delete_user_account remains",
+        "SettingsView and AccountView both call the same AuthService method",
+        "An HTTP test drives the client's exact path, headers and signature through the Hono app and gets 200",
+        "A non-2xx response leaves local data intact and shows an error",
+        "The local wipe also covers Documents/audio, geofences, Keychain and widget defaults",
+        "A request to /functions/v1/api/account/delete in the shape the client sends passes the middleware and returns 2xx in an edge-function test with REQUEST_SIGNING_KEY set",
+        "A 4xx, 5xx or offline result leaves local data intact and shows an error",
+        "delete_user_account is no longer referenced, or a migration defines it",
+        "Only one deleteAccount implementation remains in the iOS app",
+        "Success removes all SwiftData records and audio files",
+        "No Swift source references household-invite/, a bare account/delete, or delete_user_account",
+        "Contract test fails if a client invokes an unmounted path",
+        "iOS deletion failure leaves local data intact and surfaces an error",
+        "Only one server deletion implementation remains"
+      ],
+      "priority": 292,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AuthService.swift, Lociate/ViewModels/HouseholdViewModel.swift, Lociate/Views/Settings/AccountView.swift, Lociate/Views/Settings/SettingsView.swift, backend/kong.yml, edge-functions/src/index.ts, edge-functions/src/middleware/request-signing.ts"
+    },
+    {
+      "id": "US-293",
+      "title": "Purchases are not tied to the account, and paying users can be blocked at 10 notes",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4).",
+      "acceptanceCriteria": [
+        "SubscriptionService() is constructed exactly once in production code",
+        "identify runs on sign-in and restore, reset on sign-out",
+        "A SQL test at 10 loci upserts an existing id successfully while an 11th new id is still rejected",
+        "A family subscriber records an 11th note, and offline relaunch keeps the paid tier"
+      ],
+      "priority": 293,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AuthService.swift, Lociate/Services/RevenueCatConfiguration.swift, Lociate/Services/SubscriptionService.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/MapView/HomeMapView.swift, backend/migrations/008_tier_enforcement.sql, edge-functions/src/routes/sync-subscription.ts"
+    },
+    {
+      "id": "US-294",
+      "title": "Tier limits are not enforced or explained: hitting the cap does nothing, and AI and search are free",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: ios4). Also covers: Tier limits have no UI: blocked recording does nothing, paywall links are ignored, and paid features are ungated",
+      "acceptanceCriteria": [
+        "categorize has no default tier",
+        "The 11th recording by a free user shows an upgrade prompt",
+        "Re-recording works at the cap",
+        "lociate://paywall opens the paywall from cold and warm start",
+        "Free search shows an upsell",
+        "Client and server count the same rows, with tests on both",
+        "SubscriptionService( is constructed exactly once outside tests and previews",
+        "Recording the 11th note on Free presents the paywall",
+        "lociate://paywall presents PaywallView",
+        "Search, AI categorisation and Create Family are blocked on Free with an upgrade path"
+      ],
+      "priority": 294,
+      "passes": false,
+      "notes": "Files: Lociate/Services/AICategoryService.swift, Lociate/Services/NavigationRouter.swift, Lociate/Utilities/TierEnforcement.swift, Lociate/ViewModels/NavigationRouter.swift, Lociate/ViewModels/RecordViewModel.swift, Lociate/Views/Components/UpgradePromptView.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Record/RecordingView.swift, Lociate/Views/Settings/SettingsView.swift"
+    },
+    {
+      "id": "US-295",
+      "title": "The paywall lacks auto-renew disclosure and states prices, discounts and trials it cannot back up",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4).",
+      "acceptanceCriteria": [
+        "No literal currency amount, 37% or limited time string remains in PaywallView.swift",
+        "Disclosure text naming price, period, renewal and cancellation is visible beside the purchase button",
+        "An ineligible user sees no trial wording",
+        "Offerings failure shows an error with Retry, and purchase buttons are disabled",
+        "Restore with no purchases shows a message",
+        "The billing control has an accessibility label"
+      ],
+      "priority": 295,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Settings/PaywallView.swift"
+    },
+    {
+      "id": "US-296",
+      "title": "Turning on Face ID lock has no usage description, and Export hands the user unplayable files",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4). Also covers: Data export shares a raw folder with encrypted audio and hides every failure",
+      "acceptanceCriteria": [
+        "Info.plist has NSFaceIDUsageDescription with catalog entries, and CI asserts it",
+        "Exported .m4a files have 'ftyp' at bytes 4-7",
+        "Export yields one .zip with JSON that maps notes to audio files",
+        "The temp export is gone after sharing",
+        "Failures are shown to the user",
+        "Export produces one .zip containing loci.json and playable .m4a files",
+        "A failed file is listed for the user",
+        "No loci-export-* directory remains after sharing",
+        "The coming-in-a-future-update text is gone"
+      ],
+      "priority": 296,
+      "passes": false,
+      "notes": "Files: Lociate/Info.plist, Lociate/InfoPlist.xcstrings, Lociate/Services/AudioEncryptionService.swift, Lociate/Services/BiometricLockService.swift, Lociate/Views/Settings/DataManagementView.swift, Lociate/Views/Settings/SettingsView.swift"
+    },
+    {
+      "id": "US-297",
+      "title": "Password reset and email confirmation links go nowhere, and email sign-ups expose their address to family",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4). Also covers: Sign-up, password reset and Apple sign-in give no feedback or misleading errors",
+      "acceptanceCriteria": [
+        "A SQL test shows display_name metadata is used and an email never becomes a display name",
+        "A reset link opens the app and lets the user set a new password",
+        "Sign-up with confirmation on shows a check-your-email state",
+        "Prod compose documents the redirect URL",
+        "A rename reaches users.display_name and the household member row",
+        "Sign-up without a session shows a check-your-email state",
+        "Password reset shows a confirmation, and a network failure shows an error",
+        "Cancelling Apple sign-in shows no alert",
+        "An invalid email shows the invalid-email message even after another error",
+        "Only one navigation bar is visible on sign-in"
+      ],
+      "priority": 297,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/AuthService.swift, Lociate/ViewModels/NavigationRouter.swift, Lociate/Views/Settings/AccountView.swift, Lociate/Views/Settings/SettingsView.swift, Lociate/Views/Settings/SignInView.swift, backend/docker-compose.prod.yml, backend/migrations/001_create_users.sql"
+    },
+    {
+      "id": "US-298",
+      "title": "Biometric lock and app-switcher cover do not cover sheets",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4).",
+      "acceptanceCriteria": [
+        "Lock and cover are hosted in their own UIWindow",
+        "With the edit sheet open, backgrounding shows only the cover in the app switcher",
+        "Returning while locked allows no interaction with the sheet, including through VoiceOver",
+        "Unlocking restores the sheet with its unsaved text"
+      ],
+      "priority": 298,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Views/Components/BiometricLockView.swift"
+    },
+    {
+      "id": "US-299",
+      "title": "Archived notes cannot be found or restored, and the notification Archive action does nothing",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4).",
+      "acceptanceCriteria": [
+        "An Archived screen lists archived notes with Unarchive and Delete, and has an empty state",
+        "notificationTappedArchive has an observer, or is replaced by a direct handler, and the locus becomes archived with its geofence removed",
+        "The Add Note action opens recording at that place or is removed"
+      ],
+      "priority": 299,
+      "passes": false,
+      "notes": "Files: Lociate/Services/NavigationRouter.swift, Lociate/Services/NotificationService.swift, Lociate/ViewModels/LocusDetailViewModel.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Settings/DataManagementView.swift"
+    },
+    {
+      "id": "US-300",
+      "title": "List contents go stale after create and delete, and search covers only loaded pages",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4).",
+      "acceptanceCriteria": [
+        "After a delete, the removed Locus is not in the displayed array before the next render",
+        "Search finds a match that is the 45th newest note",
+        "Exactly one empty state renders in each case",
+        "The no-notes state on map and list has a working Record button",
+        "LocusListView has one refreshable modifier"
+      ],
+      "priority": 300,
+      "passes": false,
+      "notes": "Files: Lociate/Utilities/PaginatedLocusQuery.swift, Lociate/Views/Components/EmptyStateView.swift, Lociate/Views/MapView/HomeMapView.swift, Lociate/Views/MapView/LocusListView.swift"
+    },
+    {
+      "id": "US-301",
+      "title": "Deep links push twice, ignore the current tab and reopen after Back",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: ios4).",
+      "acceptanceCriteria": [
+        "selectedTab lives in NavigationRouter and a deep link sets it",
+        "Only one navigation stack responds to a deep link",
+        "Pending id is nil after first use, covered by a unit test",
+        "A notification tapped while on Settings shows the note; Back does not reopen it"
+      ],
+      "priority": 301,
+      "passes": false,
+      "notes": "Files: Lociate/LociateApp.swift, Lociate/Services/NavigationRouter.swift, Lociate/Views/MapView/HomeMapView.swift"
+    },
+    {
+      "id": "US-302",
+      "title": "The visual design is the stock blue and indigo template, with two token systems and three chip components",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios5).",
+      "acceptanceCriteria": [
+        "AccentColor has light and dark values that match the brand colour",
+        "No LinearGradient or RadialGradient pairs blue with indigo or purple under Lociate/",
+        "One spacing scale and one radius scale remain",
+        "One category chip component is used by the list, map and edit sheet"
+      ],
+      "priority": 302,
+      "passes": false,
+      "notes": "Files: Lociate/Assets.xcassets/AccentColor.colorset/Contents.json, Lociate/DesignSystem/DesignSystem.swift, Lociate/Utilities/Theme.swift, Lociate/Views/Components/EmptyStateView.swift, Lociate/Views/Components/RecordButton.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Onboarding/OnboardingPageView.swift, Lociate/Views/Settings/PaywallView.swift"
+    },
+    {
+      "id": "US-303",
+      "title": "Icon-only controls lack VoiceOver labels and several targets are under 44pt",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios5).",
+      "acceptanceCriteria": [
+        "A script in scripts/ fails when a Button whose label is only an Image has no accessibilityLabel, and it passes",
+        "No interactive frame below 44x44 remains in Views",
+        "Category buttons and filter chips expose the selected trait",
+        "The undo message is announced and stays reachable under VoiceOver",
+        "Reduce Motion disables slide and shake animations"
+      ],
+      "priority": 303,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Components/IntegrityWarningBanner.swift, Lociate/Views/Components/UndoSnackbar.swift, Lociate/Views/Detail/EditLocusSheet.swift, Lociate/Views/Detail/LocusDetailView.swift, Lociate/Views/MapView/HomeMapView.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Settings/HouseholdMembersView.swift, Lociate/Views/Settings/SignInView.swift"
+    },
+    {
+      "id": "US-304",
+      "title": "Screens clip at large text sizes, and category colours fail contrast",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios5).",
+      "acceptanceCriteria": [
+        "No fixed .system(size:) is used for text; decorative icons use @ScaledMetric",
+        "Onboarding and paywall buttons are reachable at AX5 on an iPhone SE",
+        "A script computes category foreground/background contrast from the asset catalog and passes at 3:1 for icons and 4.5:1 for text in light and dark"
+      ],
+      "priority": 304,
+      "passes": false,
+      "notes": "Files: Lociate/Models/LocusCategory.swift, Lociate/Views/Onboarding/OnboardingPageView.swift, Lociate/Views/Settings/CreateHouseholdView.swift, Lociate/Views/Settings/JoinHouseholdView.swift, Lociate/Views/Settings/PaywallView.swift"
+    },
+    {
+      "id": "US-305",
+      "title": "Widget data goes stale, has no localized strings or colours, and exposes a non-working shortcut",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios5).",
+      "acceptanceCriteria": [
+        "Archive, delete, edit and undo all lead to reloadTimelines",
+        "The widget Resources phase lists Localizable.xcstrings and an asset catalog, and the Xcode Project Up To Date CI check passes",
+        "Distances follow the locale",
+        "OpenLocusIntent opens the chosen note or no longer exists",
+        "No-location and no-notes states have different text"
+      ],
+      "priority": 305,
+      "passes": false,
+      "notes": "Files: Lociate/Lociate.xcodeproj/project.pbxproj, Lociate/Widget/NearbyLociTimelineProvider.swift, Lociate/Widget/NearbyLociWidget.swift, scripts/generate-xcodeproj.py"
+    },
+    {
+      "id": "US-306",
+      "title": "Finished-looking screens are never shown, and Settings has duplicate or silent actions",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: low, lane: ios5).",
+      "acceptanceCriteria": [
+        "A script lists every View struct with no non-preview reference, and the list is empty",
+        "Settings links to About, Support, Terms and Privacy",
+        "Sign Out and Delete Account exist in one screen only",
+        "Clear Cache asks for confirmation and reports the result"
+      ],
+      "priority": 306,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Components/ErrorBannerView.swift, Lociate/Views/Components/LaunchScreenView.swift, Lociate/Views/Components/SkeletonView.swift, Lociate/Views/Search/SearchView.swift, Lociate/Views/Settings/AboutView.swift, Lociate/Views/Settings/AccountView.swift, Lociate/Views/Settings/NotificationPreferencesView.swift, Lociate/Views/Settings/SettingsView.swift"
+    },
+    {
+      "id": "US-307",
+      "title": "Count strings have no plural forms and some text bypasses localization",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: low, lane: ios5).",
+      "acceptanceCriteria": [
+        "No key or value in Localizable.xcstrings contains (s)",
+        "Each count string has one and other variations",
+        "check-localization.py fails on a seeded example of each pattern and passes on the tree"
+      ],
+      "priority": 307,
+      "passes": false,
+      "notes": "Files: Lociate/Localizable.xcstrings, Lociate/Views/Components/ReAuthView.swift, Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Settings/PaywallView.swift, scripts/check-localization.py"
+    },
+    {
+      "id": "US-308",
+      "title": "There are no tests for sync, sharing, auth or recording, and nothing checks the client-server contract",
+      "description": "As an iPhone user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: ios5).",
+      "acceptanceCriteria": [
+        "The contract script fails on the current code for delete_user_account, account/delete and household-invite/*, and passes after the fixes",
+        "The Linux swift test job runs the pure-logic tests in ubuntu CI",
+        "SyncService merge, delete and conflict cases are covered with a stub client",
+        "The iOS build and test jobs are required on pull requests"
+      ],
+      "priority": 308,
+      "passes": false,
+      "notes": "Files: .github/workflows/ci.yml, Lociate/Services/SyncService.swift, Lociate/ViewModels/HouseholdViewModel.swift, LociateTests, backend/tests, edge-functions"
+    },
+    {
+      "id": "US-309",
+      "title": "Android module does not compile: static SupabaseClientProvider use, wrong auth API, unqualified Context in Hilt graph",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and1). Also covers: Android source cannot build: HouseholdViewModel uses SupabaseClientProvider as a static object, and GeofenceService injects an unqualified Context",
+      "acceptanceCriteria": [
+        "`./gradlew :app:assembleDebug :app:testDebugUnitTest` exits 0 from a clean checkout",
+        "`rg 'SupabaseClientProvider\\.client' android/app/src/main` returns no matches",
+        "No @Inject constructor takes an unqualified android.content.Context unless AppModule has a @Provides for that type",
+        "./gradlew :app:assembleDebug exits 0 from a clean checkout with JDK 17/21",
+        "./gradlew :app:testDebugUnitTest exits 0",
+        "grep -rn 'SupabaseClientProvider\\.client' android/app/src/main returns no hits",
+        "No @Inject constructor in the app takes an unqualified android.content.Context without a matching @Provides"
+      ],
+      "priority": 309,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/SupabaseClient.kt, android/app/src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt, android/app/src/main/java/app/lociate/android/di/AppModule.kt, android/app/src/main/java/app/lociate/android/service/GeofenceService.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt"
+    },
+    {
+      "id": "US-310",
+      "title": "local.properties is never read, and a release-only Maps key check runs at configuration time for every build",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: low, lane: and1).",
+      "acceptanceCriteria": [
+        "With no secrets, `./gradlew :app:assembleDebug` succeeds and prints the Maps warning",
+        "With SUPABASE_URL=https://x.test only in android/local.properties, generated BuildConfig.java contains https://x.test",
+        "`./gradlew :app:bundleRelease` with missing Maps or Supabase values fails with a message naming the variable"
+      ],
+      "priority": 310,
+      "passes": false,
+      "notes": "Files: .github/workflows/android-ci.yml, .github/workflows/android-release.yml, android/app/build.gradle.kts, android/local.properties.example, scripts/generate-secrets.sh"
+    },
+    {
+      "id": "US-311",
+      "title": "Hilt workers cannot be instantiated: no HiltWorkerFactory, so sync and geofence registration never run",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and1). Also covers: HiltWorkerFactory is never installed, so SyncWorker and GeofenceRegistrationWorker can never be instantiated",
+      "acceptanceCriteria": [
+        "LociateApplication implements Configuration.Provider and returns HiltWorkerFactory",
+        "The merged manifest contains no WorkManagerInitializer meta-data",
+        "A JVM or Robolectric test runs SyncWorker and GeofenceRegistrationWorker.doWork() via the Hilt factory",
+        "`./gradlew lintDebug` reports no RemoveWorkManagerInitializer issue",
+        "LociateApplication implements Configuration.Provider and returns a Configuration using the injected HiltWorkerFactory",
+        "The merged debug manifest contains no androidx.work.WorkManagerInitializer meta-data",
+        "A Robolectric test using WorkManagerTestInitHelper with the Hilt factory runs GeofenceRegistrationWorker and SyncWorker to a non-instantiation-failure result"
+      ],
+      "priority": 311,
+      "passes": false,
+      "notes": "Files: android/app/src/main/AndroidManifest.xml, android/app/src/main/java/app/lociate/android/LociateApplication.kt, android/app/src/main/java/app/lociate/android/service/GeofenceRegistrationWorker.kt, android/app/src/main/java/app/lociate/android/service/SyncWorker.kt"
+    },
+    {
+      "id": "US-312",
+      "title": "Authentication is a dead end: sign-in never calls AuthRepository; no sign-up, reset, sign-out or session restore",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and1). Also covers: Sign-in screen is a stub that spins forever; AuthRepository has no callers, and there is no sign-up, reset, session restore or sign-out",
+      "acceptanceCriteria": [
+        "Tapping Sign In calls AuthRepository.signIn and leaves the loading state on success and on failure",
+        "Unit test: an IOException does not increment LoginAttemptTracker and gives a connectivity message",
+        "Sign-up, password reset and sign-out are reachable, and weak passwords are blocked by PasswordValidator",
+        "Unit test: sign-up metadata contains full_name with \"O'Brien\" unescaped",
+        "Settings shows the signed-in account and tier",
+        "No empty onClick or onDone lambda remains in SignInScreen",
+        "Submitting valid credentials calls AuthRepository.signIn and navigates back on success; failure clears the spinner and shows the error",
+        "The keyboard Done action submits",
+        "Sign Up and Forgot password both open working flows",
+        "restoreSession is called on cold start and Settings shows the signed-in email with a Sign Out action",
+        "Sign-up sends full_name in user metadata",
+        "AuthViewModel unit tests cover success, failure, lockout and email-confirmation-pending",
+        "No empty onClick lambdas remain in SignInScreen.kt"
+      ],
+      "priority": 312,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/auth/SignInScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/util/InputSanitizer.kt, backend/migrations/001_create_users.sql"
+    },
+    {
+      "id": "US-313",
+      "title": "Session tokens are stored in plain SharedPreferences while the secure token keys are never written",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and1).",
+      "acceptanceCriteria": [
+        "install(Auth) sets a sessionManager that round-trips a UserSession through SecurePreferences (unit test)",
+        "No code path opens an unencrypted preferences file for these keys",
+        "A simulated Keystore failure leaves the app usable and signed out, and is reported"
+      ],
+      "priority": 313,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/SupabaseClient.kt, android/app/src/main/java/app/lociate/android/data/remote/api/AuthRepository.kt, android/app/src/main/java/app/lociate/android/util/SecurePreferences.kt"
+    },
+    {
+      "id": "US-314",
+      "title": "No runtime permission is ever requested, and tapping Record without the mic permission crashes",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and1). Also covers: No runtime permission is ever requested, so tapping Record crashes and location, geofences and notifications never work",
+      "acceptanceCriteria": [
+        "With no permissions granted, tapping Record shows a system request or rationale and does not crash",
+        "Unit test: a recorder that throws leaves the UI in an error state",
+        "Onboarding appears once on first launch only",
+        "Background location is requested separately, after a disclosure screen",
+        "Granting location enqueues geofence registration",
+        "Tapping record without RECORD_AUDIO shows the system prompt or a rationale and never throws",
+        "Permanent denial shows an explanation and a button that opens ACTION_APPLICATION_DETAILS_SETTINGS",
+        "Background location is requested only after foreground is granted, and only after an in-app disclosure",
+        "POST_NOTIFICATIONS is requested on API 33+",
+        "GeofenceRegistrationWorker is enqueued on background-location grant",
+        "A Robolectric or unit test covers startRecording with a failing recorder and asserts an error state, not a crash"
+      ],
+      "priority": 314,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/service/AudioRecorderService.kt, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/onboarding/OnboardingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt, android/app/src/main/res/values/strings.xml"
+    },
+    {
+      "id": "US-315",
+      "title": "Onboarding is unreachable and does not cover permissions or a first note",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and1).",
+      "acceptanceCriteria": [
+        "A fresh install opens onboarding; a later launch opens the map without flashing onboarding",
+        "Skip and Get Started both persist completion",
+        "Denying a permission still allows completion",
+        "Every page is fully reachable at 200% font scale and in landscape",
+        "A test covers start-destination selection for both flag values"
+      ],
+      "priority": 315,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Onboarding/OnboardingFlowView.swift, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/onboarding/OnboardingScreen.kt, android/app/src/main/java/app/lociate/android/util/SecurePreferences.kt"
+    },
+    {
+      "id": "US-316",
+      "title": "Room schemas are not committed, so the migration test cannot run and future migrations are unprotected",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and1).",
+      "acceptanceCriteria": [
+        "schemas/.../1.json and 2.json are tracked in git",
+        "The 1 to 2 migration test passes under testDebugUnitTest",
+        "CI fails when a build changes files under android/app/schemas"
+      ],
+      "priority": 316,
+      "passes": false,
+      "notes": "Files: android/app/build.gradle.kts, android/app/src/androidTest/java/app/lociate/android/LociateDatabaseMigrationTest.kt, android/app/src/main/java/app/lociate/android/data/local/LociateDatabase.kt"
+    },
+    {
+      "id": "US-317",
+      "title": "Saving can silently do nothing or pin the note to a stale place",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and2). Also covers: Saving a voice note can silently do nothing or lose the recording when location is unavailable",
+      "acceptanceCriteria": [
+        "Unit test: a null location produces a visible error state and the audio file still exists",
+        "Unit test: a cached fix older than the threshold triggers a fresh request",
+        "The locus row is saved before geocoding completes",
+        "Geocoder is never called on Dispatchers.Main",
+        "With a null location, Save produces a visible state with a retry action and the audio file still exists",
+        "Coarse-only permission produces a saved locus",
+        "Dismissing the post-recording sheet by swipe or back asks for confirmation before deleting audio",
+        "A repository exception resets isSaving and shows an error",
+        "Unit tests cover null location, coarse location, save exception and discard confirmation"
+      ],
+      "priority": 317,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/service/LocationService.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+    },
+    {
+      "id": "US-318",
+      "title": "Recording is not protected: no foreground service, and back navigation leaves the microphone running",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and2). Also covers: Recording keeps running after back navigation and has no foreground service, length limit or interruption handling",
+      "acceptanceCriteria": [
+        "Starting a recording starts a foreground service of type microphone, and stopping ends it",
+        "Unit test: clearing the ViewModel while recording calls stopRecording and handles the file",
+        "Unit test: a second startRecording while active is refused without creating a new recorder",
+        "LocationForegroundService and FOREGROUND_SERVICE_LOCATION are gone from the merged manifest",
+        "Back during recording prompts; after leaving, AudioRecorderService.isRecording is false",
+        "Clearing the ViewModel while recording releases the recorder",
+        "The foreground service is started on record and stopped on finish, or the unused service and permission declarations are removed",
+        "A visible timer runs and recording stops automatically at 300 seconds with the note kept",
+        "A stop() exception never leads to the save sheet",
+        "Unit tests cover onCleared, the cap and the failed stop"
+      ],
+      "priority": 318,
+      "passes": false,
+      "notes": "Files: android/app/src/main/AndroidManifest.xml, android/app/src/main/java/app/lociate/android/service/AudioRecorderService.kt, android/app/src/main/java/app/lociate/android/service/LocationForegroundService.kt, android/app/src/main/java/app/lociate/android/service/RecordingForegroundService.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+    },
+    {
+      "id": "US-319",
+      "title": "Speech recognition is effectively unavailable on Android 11+, may be cloud-based, and drops text",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and2). Also covers: Transcription is always unavailable on API 30+, and where it runs it isn't restricted to on-device",
+      "acceptanceCriteria": [
+        "The merged manifest declares a query for android.speech.RecognitionService",
+        "No code path uses a possibly networked recognizer without offline preference",
+        "Unit test: two consecutive result segments are joined in the saved transcription",
+        "Unit test: saving with only a partial result stores it",
+        "The user sees a message when transcription is unavailable, and the note still saves",
+        "The merged manifest contains the RecognitionService query",
+        "No code path starts a recognizer without the on-device API or EXTRA_PREFER_OFFLINE",
+        "EXTRA_LANGUAGE is a language-tag string",
+        "When recognition is unavailable the recording screen says so and the note can still be saved",
+        "Saving with only a partial result stores the partial text",
+        "Unit tests cover unavailable, partial-only and multi-segment cases"
+      ],
+      "priority": 319,
+      "passes": false,
+      "notes": "Files: android/app/src/main/AndroidManifest.xml, android/app/src/main/java/app/lociate/android/service/SpeechRecognitionService.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+    },
+    {
+      "id": "US-320",
+      "title": "Geofences notify at the wrong time and are never removed or rotated",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and2).",
+      "acceptanceCriteria": [
+        "Unit test: reconcile(old, new) returns correct add and remove sets, including new empty",
+        "Unit test: an archived, deleted or recently notified locus does not notify",
+        "Saving a locus while standing at it produces no immediate notification",
+        "Archive and delete remove the geofence",
+        "A failed addGeofences Task makes the worker return retry or failure"
+      ],
+      "priority": 320,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt, android/app/src/main/java/app/lociate/android/service/GeofenceRegistrationWorker.kt, android/app/src/main/java/app/lociate/android/service/GeofenceService.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt"
+    },
+    {
+      "id": "US-321",
+      "title": "Post-recording sheet hides the transcript, playback, location and suggested category, and has no Share with family toggle",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and2).",
+      "acceptanceCriteria": [
+        "The sheet shows location, transcript and playback before saving",
+        "The category saved equals the category displayed as selected",
+        "A household member can toggle sharing, and the saved locus has isShared = true and a non-null householdId",
+        "Free users see no suggestion and General selected",
+        "Unit tests cover the suggestion, override and shared cases"
+      ],
+      "priority": 321,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Components/ShareWithFamilyToggle.swift, Lociate/Views/Record/PostRecordingSheet.swift, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt"
+    },
+    {
+      "id": "US-322",
+      "title": "Notification taps, App Links and widget taps are ignored by MainActivity",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and2). Also covers: Notification taps, widget taps and https/custom-scheme links all land on the Map; nothing consumes the deep link",
+      "acceptanceCriteria": [
+        "A Robolectric or Compose test launching MainActivity with extra locus_id shows that locus's detail screen, for both cold start and onNewIntent",
+        "lociate://paywall opens the paywall",
+        "With biometric lock on, navigation happens only after unlock",
+        "Rotation after a deep link does not push a second detail screen",
+        "An intent with extra locus_id or data lociate://locus/<uuid>, loci://locus/<uuid> or https://lociate.app/open/<uuid> opens the detail route for that id, cold and warm",
+        "With biometric lock on, the destination opens only after unlock",
+        "Rotation does not re-trigger the navigation",
+        "An invalid or unknown id does not crash and shows a not-found state with back"
+      ],
+      "priority": 322,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/MainActivity.kt, android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/util/DeepLinkValidator.kt, android/app/src/main/java/app/lociate/android/widget/NearbyLociWidget.kt"
+    },
+    {
+      "id": "US-323",
+      "title": "Biometric lock discards navigation and in-progress work each time the app is backgrounded",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and2). Also covers: Biometric lock can lock users out permanently and resets the app on every unlock",
+      "acceptanceCriteria": [
+        "Compose test: from a detail screen, lock then unlock returns to the same detail screen",
+        "An unsaved recording is still available after lock and unlock",
+        "With the lock enabled, the app's recents preview is blank",
+        "Unlock success and failure create audit entries",
+        "The lock cannot be enabled without an enrolled credential, and enabling requires a successful prompt",
+        "Removing the device credential after enabling does not leave the app unreachable",
+        "After background and unlock, the user returns to the same route with scroll and form state intact",
+        "Locked content is not exposed to TalkBack or visible behind the gate",
+        "Unit tests cover the enable rule and the no-credential path"
+      ],
+      "priority": 323,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/service/BiometricLockService.kt, android/app/src/main/java/app/lociate/android/ui/MainActivity.kt, android/app/src/main/java/app/lociate/android/ui/component/BiometricLockGate.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsViewModel.kt"
+    },
+    {
+      "id": "US-324",
+      "title": "Sync payload does not match public.loci: every Android upload and download fails",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and3). Also covers: Android sync payload, storage path and household writes don't match the schema, so every write fails",
+      "acceptanceCriteria": [
+        "A unit test asserts the serialized upload JSON keys are a subset of the loci columns in 002_create_loci.sql and contain location, audio_url and user_id",
+        "The serialized payload inserted as role authenticated into a DB with all migrations succeeds under RLS",
+        "A unit test decodes a real PostgREST loci row, including location, into the right latitude and longitude",
+        "The storage path's first segment equals public.users.id, and iOS and Android build the same path for the same locus",
+        "A JVM test serializes LocusDto and the resulting JSON inserts into the migrated schema",
+        "Every DTO @SerialName exists as a column (contract test)",
+        "SyncWorker calls both upload and downloadAndMerge",
+        "Household join uses validate and accept, with no direct insert into household_members",
+        "Android Settings has a working delete-account action"
+      ],
+      "priority": 324,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/api/SyncRepository.kt, android/app/src/main/java/app/lociate/android/data/remote/dto/LocusDto.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, backend/migrations/002_create_loci.sql, backend/migrations/004_rls_policies.sql, backend/migrations/005_storage_bucket.sql"
+    },
+    {
+      "id": "US-325",
+      "title": "Sync is upload-only and loses changes: no download, edits not flagged, deletes resurrect, no audio download",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and3).",
+      "acceptanceCriteria": [
+        "A unit test shows a category change on a SYNCED locus makes getUnsynced() return it",
+        "A unit test shows deleting a synced locus queues a remote delete and a later merge does not recreate it",
+        "SyncWorker invokes both upload and download",
+        "A locus created on another device becomes playable, with audioFilePath pointing to an existing local file",
+        "An edit made while its upload is in flight remains MODIFIED"
+      ],
+      "priority": 325,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/data/remote/api/SyncRepository.kt, android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, android/app/src/main/java/app/lociate/android/service/SyncWorker.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt"
+    },
+    {
+      "id": "US-326",
+      "title": "Household create and join cannot succeed against the schema or RLS, and edge invite routes are unused",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and3). Also covers: Household create, join and invite flows bypass the server contract and are rejected by RLS",
+      "acceptanceCriteria": [
+        "A SQL test as role authenticated shows the create flow yields a household its owner can select",
+        "Join calls the accept endpoint, and 404, 409 and 410 each map to a distinct message",
+        "Client code no longer generates invite codes",
+        "A locus saved with sharing on has a non-null household_id and is readable by another member under RLS",
+        "Signed-out users get a sign-in prompt instead of an endless spinner",
+        "Create inserts owner_id = public.users.id and an owner household_members row, verified against Postgres with migrations applied and RLS on",
+        "Join posts to the accept route and never queries households by invite_code",
+        "Leave deletes the caller's membership row and errors are not reported as success",
+        "Expired, full, invalid and already-member responses each show a distinct localized message",
+        "No screen displays a raw exception message"
+      ],
+      "priority": 326,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, backend/migrations/003_create_households.sql, backend/migrations/004_rls_policies.sql, backend/migrations/010_fix_rls_recursion.sql, edge-functions/src/routes/household-invite.ts"
+    },
+    {
+      "id": "US-327",
+      "title": "Household members screen shows Remove to every member, never offers Leave, and Leave can be cancelled by its own navigation",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and3).",
+      "acceptanceCriteria": [
+        "A non-owner sees Leave and no Remove buttons; the owner sees Remove on others and no Leave",
+        "Leave navigates back only after server success and shows an error otherwise",
+        "A user with no household sees an empty state with Create and Join actions",
+        "Invite code shows its expiry and can be shared and regenerated by the owner",
+        "ViewModel tests cover owner and member roles"
+      ],
+      "priority": 327,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdMembersScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt"
+    },
+    {
+      "id": "US-328",
+      "title": "Purchases unlock nothing: tier is never persisted, never sent to the server, and tier gates have no callers",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and3). Also covers: Subscription tier never reaches the features: paying users stay locked out of family features, AI and the widget, while the free limit, search and share gates are not enforced Also covers: Android purchases never update the server tier",
+      "acceptanceCriteria": [
+        "Unit test: an entitlement change to FAMILY updates user_profile, widget snapshot isPremium and household gating",
+        "Unit test: a FREE user with 10 active loci is refused on save and offered the upgrade",
+        "Unit test: a PENDING purchase yields a pending result and no unlock",
+        "Restore with no purchases says none were found",
+        "Each SubscriptionTier capability property has at least one production caller",
+        "The app user id sent with purchases equals the Supabase auth user id",
+        "A single tier source is injected in every consumer; grep shows no code reading a hard-coded or never-written tier",
+        "Free tier with 10 personal loci: tapping record shows an upgrade prompt and does not start recording",
+        "Free tier search shows an upgrade prompt; Premium returns results",
+        "Setting the tier to FAMILY enables create-household controls and unlocks the widget",
+        "Tier is loaded at app start without opening the paywall and survives an offline restart",
+        "An Android purchase results in public.users.subscription_tier updating through a verified server path",
+        "Unit tests cover each gate for FREE, PREMIUM and FAMILY",
+        "Android configures RevenueCat with the Supabase auth user id after sign-in and logs out on sign-out",
+        "currentTier comes from RevenueCat entitlements premium/family",
+        "No direct BillingClient purchase flow remains",
+        "Unit test covers entitlement to tier mapping"
+      ],
+      "priority": 328,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/service/BillingService.kt, android/app/src/main/java/app/lociate/android/ui/component/UpgradePrompt.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdViewModel.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt, android/app/src/main/java/app/lociate/android/ui/screen/search/SearchScreen.kt, android/app/src/main/java/app/lociate/android/widget/WidgetDataSource.kt, backend/migrations/008_tier_enforcement.sql, edge-functions/src/routes/sync-subscription.ts"
+    },
+    {
+      "id": "US-329",
+      "title": "Dependency and SDK levels are likely below Google Play's current submission minimums",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: blocker, lane: and3). Also covers: Play Billing 6.1.0 and paywall compliance gaps will block release and purchases",
+      "acceptanceCriteria": [
+        "targetSdk and the billing library meet the minimums published on the day of the change, with the policy link in the commit body",
+        "No dependency coordinate is hardcoded in app/build.gradle.kts",
+        "assembleDebug, lintDebug and testDebugUnitTest pass at the new levels",
+        "The billing dependency meets the current Play minimum version",
+        "With no products loaded, no price is displayed and Subscribe is replaced by a retry state",
+        "An offer with a free trial shows trial length, recurring price and period, and an enabled button",
+        "The paywall shows renewal terms plus Terms and Privacy links",
+        "Restore distinguishes restored, nothing to restore and error, after the query completes",
+        "Unacknowledged purchases found by queryPurchases are acknowledged",
+        "Pending purchases do not grant a tier or show success",
+        "Unit tests cover price formatting for trial and non-trial offers"
+      ],
+      "priority": 329,
+      "passes": false,
+      "notes": "Files: android/app/build.gradle.kts, android/app/src/main/java/app/lociate/android/service/BillingService.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallViewModel.kt, android/gradle/libs.versions.toml"
+    },
+    {
+      "id": "US-330",
+      "title": "No in-app account deletion or data export, and edge request signing would fail behind Kong",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and3).",
+      "acceptanceCriteria": [
+        "Delete calls the endpoint and clears local state only after a success response; a failure keeps the data and offers retry",
+        "Export writes an archive holding every non-deleted locus and its audio",
+        "A test vector for the path as sent through Kong verifies in both the Kotlin and TypeScript signing tests",
+        "Every tappable Settings row has a non-empty action"
+      ],
+      "priority": 330,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/service/PushRegistrationService.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/util/RequestSigningInterceptor.kt, backend/kong.yml, edge-functions/src/middleware/request-signing.ts"
+    },
+    {
+      "id": "US-331",
+      "title": "Queued FCM tokens are not flushed when a session or network returns",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and3).",
+      "acceptanceCriteria": [
+        "Unit test: a pending token is written once the session becomes authenticated after startup",
+        "Unit test: sign-out then sign-in as another user registers a token for the second user without a restart",
+        "Sign-out while offline still invalidates the device token once connectivity returns",
+        "Digest notifications use their own channel id"
+      ],
+      "priority": 331,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/LociateApplication.kt, android/app/src/main/java/app/lociate/android/service/LociateMessagingService.kt, android/app/src/main/java/app/lociate/android/service/PushRegistrationService.kt, android/app/src/main/java/app/lociate/android/util/NetworkMonitor.kt"
+    },
+    {
+      "id": "US-332",
+      "title": "Certificate pins apply to *.supabase.co, but production is api.lociate.app, so pinning never takes effect",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and3).",
+      "acceptanceCriteria": [
+        "Unit test: with SUPABASE_URL https://api.lociate.app and pins set, the pinner has pins for api.lociate.app",
+        "The release build fails if a primary pin is set without a backup",
+        "The merged debug config permits cleartext to 10.0.2.2 and the release config does not"
+      ],
+      "priority": 332,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/util/CertificatePinning.kt, android/app/src/main/res/xml/network_security_config.xml"
+    },
+    {
+      "id": "US-333",
+      "title": "Swipe-to-archive never archives and Undo does nothing",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and4). Also covers: List swipe shows 'Locus archived' but archives nothing, and Undo is an empty branch",
+      "acceptanceCriteria": [
+        "Test: swiping sets is_archived = 1 and sync_status = MODIFIED; Undo restores is_archived = 0 and the row reappears",
+        "Archived loci can be listed and restored",
+        "Delete asks for confirmation",
+        "Tapping Edit opens a sheet whose saved changes persist and are marked for sync",
+        "Swiping sets is_archived = 1 in Room and the row leaves the list",
+        "Undo restores the row and its geofence",
+        "Archive and delete call GeofenceService.removeGeofence with the locus id",
+        "Each row exposes Archive and Delete accessibility actions",
+        "Unit tests cover archive, undo and geofence removal"
+      ],
+      "priority": 333,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, android/app/src/main/java/app/lociate/android/service/GeofenceService.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/ListScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/MapViewModel.kt"
+    },
+    {
+      "id": "US-334",
+      "title": "Detail screen: Edit is dead, delete is instant and leaves audio behind, resume restarts the clip, and a missing note shows a blank page",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and4).",
+      "acceptanceCriteria": [
+        "Edit opens a sheet; saving persists category and transcription and updates updated_at and sync_status",
+        "Delete requires confirmation and removes both the Room row and the audio file",
+        "Pause then play continues from the same position",
+        "The slider seeks and exposes a time-based state description",
+        "An unknown id shows a not-found message, and a missing audio file shows an error",
+        "Unit tests cover resume, seek, edit and delete"
+      ],
+      "priority": 334,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Detail/EditLocusSheet.swift, android/app/src/main/java/app/lociate/android/data/repository/LocusRepositoryImpl.kt, android/app/src/main/java/app/lociate/android/service/AudioPlayerService.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/detail/LocusDetailViewModel.kt"
+    },
+    {
+      "id": "US-335",
+      "title": "Settings is mostly decorative: hard-coded Guest/Free account, a no-op Proximity Alerts toggle, and dead Data Management and About rows",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and4).",
+      "acceptanceCriteria": [
+        "No onClick = { } remains in SettingsScreen.kt",
+        "Turning proximity alerts off persists across restart and suppresses geofence notifications",
+        "Quiet hours suppress notifications inside the window, including windows crossing midnight",
+        "Account deletion calls the edge route, then clears Room, audio files, preferences and the session",
+        "Export produces a shareable archive offline",
+        "Archived notes can be restored",
+        "Version comes from BuildConfig"
+      ],
+      "priority": 335,
+      "passes": false,
+      "notes": "Files: Lociate/Views/Settings/AboutView.swift, Lociate/Views/Settings/DataManagementView.swift, Lociate/Views/Settings/NotificationPreferencesView.swift, android/app/src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsViewModel.kt, edge-functions/src/routes/account-delete.ts"
+    },
+    {
+      "id": "US-336",
+      "title": "Map has no current-location dot, recentre button, clustering, map style or attribution, opens on the wrong place, and its search button overlaps the filter chips",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and4).",
+      "acceptanceCriteria": [
+        "With location granted, the map shows the my-location dot and a working recentre button",
+        "Nearby markers cluster, and tapping a cluster zooms in",
+        "The search button and chips do not overlap at 360dp width",
+        "The empty state never renders while loading",
+        "Every category has a distinguishable marker",
+        "Shared notes from others show the creator's name"
+      ],
+      "priority": 336,
+      "passes": false,
+      "notes": "Files: Lociate/Views/MapView/HomeMapView.swift, android/app/src/main/java/app/lociate/android/ui/component/LociateMapView.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/MapScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/MapViewModel.kt"
+    },
+    {
+      "id": "US-337",
+      "title": "Search shows nothing for no results or short queries, and the list lacks sorting, sections, bulk actions and manual sync",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and4).",
+      "acceptanceCriteria": [
+        "A query with no matches shows 'No results for \"x\"'",
+        "Pressing Search keeps results on screen",
+        "Rotation keeps both query and results",
+        "Searching for % returns only notes containing %",
+        "The list can be sorted by nearest, newest and oldest, and is grouped by date for the date sorts",
+        "Bulk archive can be undone",
+        "Pull-to-refresh enqueues SyncWorker when signed in with a paid tier",
+        "The offline indicator follows NetworkMonitor"
+      ],
+      "priority": 337,
+      "passes": false,
+      "notes": "Files: Lociate/Views/MapView/LocusListView.swift, Lociate/Views/Search/SearchResultsView.swift, android/app/src/main/java/app/lociate/android/service/SyncWorker.kt, android/app/src/main/java/app/lociate/android/ui/screen/map/ListScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/search/SearchScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/search/SearchViewModel.kt"
+    },
+    {
+      "id": "US-338",
+      "title": "Widget is always locked or stale",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and4).",
+      "acceptanceCriteria": [
+        "Unit test: any LocationService fix updates the stored widget coordinate",
+        "Unit test: archive, delete and tier changes trigger requestUpdate",
+        "With biometric lock on, the snapshot contains no transcription text",
+        "Fallback titles use LocusCategory.displayName"
+      ],
+      "priority": 338,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingViewModel.kt, android/app/src/main/java/app/lociate/android/widget/WidgetDataSource.kt, android/app/src/main/java/app/lociate/android/widget/WidgetUpdater.kt"
+    },
+    {
+      "id": "US-339",
+      "title": "About 130 user-facing strings are hard-coded in Compose and services; most of strings.xml is unused",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and5).",
+      "acceptanceCriteria": [
+        "A checked-in script finds zero literal user-facing strings in ui/, widget/ and notification builders, and runs in android-ci.yml",
+        "LocusCategory has no English display string",
+        "Dates follow the device locale and 12/24-hour setting",
+        "lintDebug reports no UnusedResources or HardcodedText",
+        "en-XA pseudolocale is enabled for debug"
+      ],
+      "priority": 339,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/domain/model/LocusCategory.kt, android/app/src/main/java/app/lociate/android/service/GeofenceBroadcastReceiver.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/HouseholdMembersScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/paywall/PaywallScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SecurityAuditLogViewModel.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/res/values/strings.xml"
+    },
+    {
+      "id": "US-340",
+      "title": "TalkBack cannot name the record button; settings switches are unlabeled, and brand colours fail WCAG contrast",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: high, lane: and5).",
+      "acceptanceCriteria": [
+        "A Compose semantics test finds exactly one clickable node described 'Record voice note', switching to 'Stop recording' while recording",
+        "Every settings toggle is a single node with title, role Switch and state",
+        "A unit test computes contrast for all text colour pairs in both schemes and asserts at least 4.5:1",
+        "Category names are readable for all 10 categories in light and dark",
+        "The transcript scrolls at 200% font scale",
+        "HapticManager is called on record start, stop and save"
+      ],
+      "priority": 340,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/domain/model/LocusCategory.kt, android/app/src/main/java/app/lociate/android/ui/component/HeroRecordButton.kt, android/app/src/main/java/app/lociate/android/ui/screen/record/RecordingScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/settings/SettingsScreen.kt, android/app/src/main/java/app/lociate/android/ui/theme/Theme.kt, android/app/src/main/java/app/lociate/android/util/HapticManager.kt"
+    },
+    {
+      "id": "US-341",
+      "title": "System-bar insets are applied twice, the keyboard covers form fields, and dark mode starts on a white window",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and5).",
+      "acceptanceCriteria": [
+        "The nav host consumes insets once, and a screenshot or Robolectric bounds test shows the TopAppBar starts at y = 0 with a single status-bar inset",
+        "All text-field screens use imePadding and scroll",
+        "values-night or a DayNight theme supplies a dark window background, and a splash theme is set",
+        "Every non-tab screen has a back affordance",
+        "Brand gradients render the same colours regardless of wallpaper"
+      ],
+      "priority": 341,
+      "passes": false,
+      "notes": "Files: android/app/src/main/java/app/lociate/android/ui/navigation/LociateNavHost.kt, android/app/src/main/java/app/lociate/android/ui/screen/auth/SignInScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/CreateHouseholdScreen.kt, android/app/src/main/java/app/lociate/android/ui/screen/household/JoinHouseholdScreen.kt, android/app/src/main/java/app/lociate/android/ui/theme/Theme.kt, android/app/src/main/res/values/themes.xml"
+    },
+    {
+      "id": "US-342",
+      "title": "No Android test covers a screen, ViewModel or navigation route, which is how dead buttons passed as done",
+      "description": "As an Android user, I need this fixed. Found in the 2026-12 full-platform audit (severity: medium, lane: and5).",
+      "acceptanceCriteria": [
+        "Every ViewModel under ui/ has a unit test class",
+        "A navigation test opens every Screen route from the UI, not by calling navigate directly",
+        "A test fails if any clickable in Settings, SignIn or Detail has no effect",
+        "CI runs :app:compileDebugAndroidTestKotlin and a blocking ktlintCheck",
+        "RecordToListSmokeTest exercises RecordingViewModel.saveLocus"
+      ],
+      "priority": 342,
+      "passes": false,
+      "notes": "Files: .github/workflows/android-ci.yml, android/app/src/androidTest/java/app/lociate/android/AppLaunchSmokeTest.kt, android/app/src/androidTest/java/app/lociate/android/RecordToListSmokeTest.kt, android/app/src/test/java/app/lociate/android"
     }
   ]
 }
