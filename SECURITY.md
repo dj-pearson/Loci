@@ -22,8 +22,8 @@ server. Older app versions are not patched.
 ## Repository settings the pipeline depends on
 
 The repository is public and has a self-hosted Mac. `ios-ci.yml` is the only workflow
-that uses the Mac and it has no pull request trigger; `.github/scripts/check-workflows.py`
-fails CI if that changes. A pull request can edit the workflow files it runs, though, so
+that uses the Mac, and only for pushes to `master`; branches and pull requests run on
+GitHub's hosted Macs. `.github/scripts/check-workflows.py` fails CI if that changes. A pull request can edit the workflow files it runs, though, so
 a check in the repository is only a guard against our own mistakes. These settings are
 the boundary, and only the owner can set them:
 

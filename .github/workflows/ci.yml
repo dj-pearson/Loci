@@ -1,8 +1,8 @@
 name: CI
 
 # Runs on pull requests, including those from forks, so every job here must use a
-# GitHub-hosted runner. The iOS build needs the self-hosted Mac and lives in
-# ios-ci.yml. .github/scripts/check-workflows.py enforces the split.
+# GitHub-hosted runner. The iOS checks live in ios-ci.yml, which uses the self-hosted
+# Mac for master only. .github/scripts/check-workflows.py enforces the split.
 on:
   push:
     branches:

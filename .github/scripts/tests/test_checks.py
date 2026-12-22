@@ -54,9 +54,18 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_rejects_anything_but_a_hosted_label_on_pull_requests(self):
         for label in ("self-hosted", "pearson-mac", "[self-hosted, macOS]", "{group: macs}",
-                      "${{ vars.RUNNER_MACOS || 'macos-15' }}", "${{ matrix.os }}"):
+                      "${{ vars.RUNNER_MACOS || 'macos-15' }}", "${{ matrix.os }}",
+                      "${{ github.ref != 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}",
+                      "${{ github.head_ref == 'master' && vars.RUNNER_MACOS || 'macos-26' }}",
+                      "${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'pearson-mac' }}"):
             with self.subTest(label):
                 self.assertIn("runs-on", self.problems(GOOD.replace("ubuntu-latest", label)))
+
+    def test_allows_the_mac_for_master_only(self):
+        text = GOOD.replace(
+            "ubuntu-latest",
+            "${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}")
+        self.assertEqual(self.problems(text), "")
 
     def test_allows_the_self_hosted_mac_on_push(self):
         text = GOOD.replace("pull_request:", "push:").replace(

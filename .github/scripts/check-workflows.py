@@ -22,6 +22,11 @@ REPO = Path(__file__).resolve().parents[2]
 PR_EVENTS = {"pull_request", "pull_request_target", "issue_comment", "pull_request_review",
              "pull_request_review_comment"}
 HOSTED_LABEL = re.compile(r"^(ubuntu|macos|windows)-(latest|\d[\w.-]*)$")
+# The one expression allowed beside a literal label. A pull request's github.ref is
+# refs/pull/N/merge, so this resolves to the hosted image for every pull request.
+MASTER_ONLY_MAC = re.compile(
+    r"^\$\{\{ github\.ref == 'refs/heads/master' && vars\.RUNNER_MACOS "
+    r"\|\| 'macos-\d+' \}\}$")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"@[0-9a-f]{40}\s+#\s*v\d")
 # An iOS build number must come from the Fastfile. github.run_number counts per
@@ -60,10 +65,12 @@ def check(path: Path) -> list[str]:
             labels = job.get("runs-on", [])
             labels = [labels] if isinstance(labels, str) else labels
             if not isinstance(labels, list) or not all(
-                isinstance(label, str) and HOSTED_LABEL.match(label) for label in labels
+                isinstance(label, str)
+                and (HOSTED_LABEL.match(label) or MASTER_ONLY_MAC.match(label))
+                for label in labels
             ):
                 report(f"job '{name}' can run on a pull request, so runs-on must be a literal "
-                       f"GitHub-hosted label, not {labels!r}")
+                       f"GitHub-hosted label or the master-only Mac expression, not {labels!r}")
         for step in job.get("steps", []):
             label = step.get("name") or step.get("uses") or "unnamed step"
             script = step.get("run", "")

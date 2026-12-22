@@ -427,7 +427,8 @@ and the workflows disagree.
 - [ ] 🔶 `SENTRY_DSN`
 
 **Repository variable**
-- [ ] `RUNNER_MACOS` set to the label of the self-hosted Mac, or no iOS check runs
+- [ ] `RUNNER_MACOS` set to the label of the self-hosted Mac, or the iOS checks skip on
+      `master` (branches and pull requests use GitHub's hosted Macs)
 
 Server secrets are not GitHub secrets. They live in Coolify, listed in
 `LAUNCH_RUNBOOK.md` §8.3.
@@ -453,10 +454,7 @@ Branches → add a rule for `master`:
   - [ ] `Secret Scan`
   - [ ] `Lint & Static Analysis`, `Build & Test`, `Minified Release Bundle`,
         `Instrumented Smoke Tests` (Android)
-  - [ ] `SwiftLint`, `Build (iOS Simulator)`, `Unit Tests` (iOS). These run on pushes to
-        `claude/*` and `feature/*`, so they report on a pull request from such a branch.
-        A fork's pull request, or one from any other branch, waits for them until a
-        maintainer pushes it to a `feature/` branch.
+  - [ ] `SwiftLint`, `Build (iOS Simulator)`, `Unit Tests` (iOS)
 - [ ] Require branches to be up to date before merging
 - [ ] Do not allow bypassing the above settings
 - [ ] Every other setting under "Repository settings" in [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on),

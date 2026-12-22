@@ -1,34 +1,36 @@
 name: iOS CI
 
-# These jobs run on the self-hosted Mac named by the repo variable RUNNER_MACOS. The
-# repository is public, so this file must never gain a pull_request trigger: that
-# would run a stranger's code on the machine. A push needs write access. Same-repo
-# branches still report these checks on their pull request, because the checks attach
-# to the commit. For a fork, a maintainer reads the diff and pushes it to a feature/
-# branch. See SECURITY.md for the repository settings this depends on.
+# Branches and pull requests run on GitHub's hosted Macs, which are free for a public
+# repository and use the same image as the release builds. Only master runs on the
+# self-hosted Mac named by the repo variable RUNNER_MACOS. A pull request's ref is
+# refs/pull/N/merge, so the runs-on expression below never sends one to that machine;
+# check-workflows.py accepts this exact expression and no other. See SECURITY.md for the
+# repository settings this depends on.
 on:
   push:
     branches:
       - master
       - 'claude/*'
       - 'feature/*'
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-ci-${{ github.ref }}
+  group: ios-ci-${{ github.event_name }}-${{ github.ref }}
   # Release workflows wait for the master run of the exact commit, so let it finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   swiftlint:
     name: SwiftLint
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-15' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
+    runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
+    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
+    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,10 +45,9 @@ jobs:
 
   build:
     name: Build (iOS Simulator)
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-15' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
+    runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
+    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
+    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
     needs: swiftlint
     steps:
       - name: Checkout
@@ -111,10 +112,9 @@ jobs:
 
   test:
     name: Unit Tests
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-15' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
+    runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
+    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
+    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
     needs: build
     steps:
       - name: Checkout

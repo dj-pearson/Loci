@@ -28,7 +28,7 @@ setup; `LAUNCH_CHECKLIST.md` is the tick list for the first launch.
 claude/* or feature/* branch
       |  push: CI, Android CI, iOS CI
       v
-pull request into master  (CI, Android CI, CodeQL)
+pull request into master  (CI, Android CI, iOS CI, CodeQL)
       |  merge
       v
 master -- iOS CI and CI pass --> TestFlight build (automatic)
@@ -223,7 +223,8 @@ list. CI compares it with the workflow files, so update it in the same commit.
 <!-- ci-secrets:end -->
 
 One repository **variable** goes with them: `RUNNER_MACOS`, the label of the self-hosted
-Mac. While it is unset the iOS checks skip, and with them every automatic TestFlight build.
+Mac that checks `master`. While it is unset the iOS checks skip on `master`, and with them
+every automatic TestFlight build. Branches and pull requests use GitHub's hosted Macs.
 
 CI builds that cannot read a secret (a fork's pull request) use inert placeholders.
 Server-side secrets belong in Coolify; see `LAUNCH_RUNBOOK.md` §8.3.
@@ -236,7 +237,7 @@ Server-side secrets belong in Coolify; see `LAUNCH_RUNBOOK.md` §8.3.
 |---|---|---|---|
 | `ci.yml` | pushes to master, `claude/*`, `feature/*`; pull requests | GitHub Linux | Workflow and doc checks, project generation, edge tests, RLS suite, site build, secret scan |
 | `android-ci.yml` | the same (pushes only when Android files change) | GitHub Linux | ktlint, lint, unit tests, minified signed bundle, emulator tests |
-| `ios-ci.yml` | pushes to master, `claude/*`, `feature/*`; by hand | the self-hosted Mac | SwiftLint, simulator build, unit tests |
+| `ios-ci.yml` | pushes to master, `claude/*`, `feature/*`; pull requests; by hand | the self-hosted Mac for master, GitHub macOS otherwise | SwiftLint, simulator build, unit tests |
 | `codeql.yml` | master, pull requests, weekly | GitHub Linux | CodeQL for TypeScript, Kotlin and the workflows |
 | `testflight.yml` | iOS CI succeeding on master; `v1.2.3-beta4` tags; by hand | GitHub macOS | TestFlight upload |
 | `release.yml` | by hand | GitHub macOS | App Store submission and GitHub release |
