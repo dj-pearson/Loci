@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.ksp)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ktlint)
 }
 
 // Gradle auto-loads `gradle.properties`, but NOT `local.properties` — that file is
@@ -46,6 +47,20 @@ if (googleServicesJson.exists()) {
     )
 }
 
+// US-263: upload-key signing. The values come from the same places as every other
+// secret (local.properties, -P, environment). `file()` resolves KEYSTORE_FILE
+// against android/app/, which is where android-release.yml decodes the keystore.
+val uploadKeystore = file(secret("KEYSTORE_FILE", "upload-keystore.jks"))
+val uploadKeystorePassword = secret("KEYSTORE_PASSWORD")
+val uploadKeyAlias = secret("KEY_ALIAS")
+val uploadKeyPassword = secret("KEY_PASSWORD")
+val missingSigningInputs = buildList {
+    if (!uploadKeystore.exists()) add("KEYSTORE_FILE (looked for $uploadKeystore)")
+    if (uploadKeystorePassword.isBlank()) add("KEYSTORE_PASSWORD")
+    if (uploadKeyAlias.isBlank()) add("KEY_ALIAS")
+    if (uploadKeyPassword.isBlank()) add("KEY_PASSWORD")
+}
+
 android {
     namespace = "app.lociate.android"
     compileSdk = 35
@@ -54,8 +69,9 @@ android {
         applicationId = "app.lociate.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // US-265: android-release.yml passes these with -P instead of editing this file.
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 1
+        versionName = project.findProperty("appVersionName") as String? ?: "1.0.0"
 
         testInstrumentationRunner = "app.lociate.android.HiltTestRunner"
 
@@ -69,6 +85,13 @@ android {
         // manifest merger fails and no variant can be assembled — the buildConfigField
         // above is only readable at runtime, it does not feed the manifest.
         manifestPlaceholders["MAPS_API_KEY"] = secret("MAPS_API_KEY")
+        // RevenueCat's public Google key (goog_...). Its secret has its own name because
+        // REVENUECAT_API_KEY is the Apple key. Empty leaves purchases unconfigured.
+        buildConfigField(
+            "String",
+            "REVENUECAT_API_KEY",
+            "\"${secret("REVENUECAT_ANDROID_API_KEY")}\""
+        )
         // Certificate pinning (SPKI SHA-256 hashes, base64). Empty values disable pinning.
         buildConfigField("String", "CERT_PIN_HASH", "\"${secret("CERT_PIN_HASH")}\"")
         buildConfigField("String", "CERT_BACKUP_PIN_HASH", "\"${secret("CERT_BACKUP_PIN_HASH")}\"")
@@ -88,8 +111,22 @@ android {
         }
     }
 
+    signingConfigs {
+        if (missingSigningInputs.isEmpty()) {
+            create("release") {
+                storeFile = uploadKeystore
+                storePassword = uploadKeystorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Null when the keystore is absent; verifyReleaseSigning below then stops
+            // any task that would produce an unsigned artifact.
+            signingConfig = signingConfigs.findByName("release")
             // The Maps key guard is NOT here — it is attached to the release tasks
             // further down this file. A `release { }` block is evaluated on every
             // Gradle invocation, so throwing from it broke `lintDebug` and
@@ -188,6 +225,50 @@ tasks.matching {
                     "non-shippable build."
             )
         }
+    }
+}
+
+// US-263: Play rejects an unsigned bundle only after the whole build and upload have
+// run, so refuse to make one. This hangs off the tasks that shrink and package a
+// release, not off configuration, so lintDebug, assembleDebug and lintRelease never
+// need a keystore. -PallowUnsignedRelease is for a local R8 check.
+val unsignedReleaseAllowed = project.hasProperty("allowUnsignedRelease")
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    group = "verification"
+    description = "Fails when a release would be packaged without the upload key."
+    val missing = missingSigningInputs
+    val allowed = unsignedReleaseAllowed
+    doLast {
+        if (missing.isNotEmpty() && !allowed) {
+            throw GradleException(
+                "Release signing is not configured. Missing: ${missing.joinToString()}. " +
+                    "Set them in the environment or android/local.properties, or pass " +
+                    "-PallowUnsignedRelease for a build that will not be shipped."
+            )
+        }
+    }
+}
+tasks.matching {
+    it.name in setOf(
+        "minifyReleaseWithR8",
+        "packageRelease",
+        "signReleaseBundle",
+        "assembleRelease",
+        "bundleRelease"
+    )
+}.configureEach {
+    dependsOn(verifyReleaseSigning)
+}
+
+// US-269: existing findings are frozen in the baseline so the check can block new ones
+// without reformatting the tree. After a deliberate cleanup, regenerate it with
+// `./gradlew ktlintGenerateBaseline`.
+ktlint {
+    version.set("1.5.0")
+    android.set(true)
+    baseline.set(file("config/ktlint/baseline.xml"))
+    filter {
+        exclude { it.file.invariantSeparatorsPath.contains("/build/") }
     }
 }
 
