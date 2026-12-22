@@ -66,7 +66,12 @@ class SettingsViewModel @Inject constructor(
             val displayName: String,
             /** False while the profile has never been read, so there is nothing to change. */
             val hasProfile: Boolean,
-            val isDigestEnabled: Boolean
+            val isDigestEnabled: Boolean,
+            /**
+             * The server writes the summary, so there is one only for notes that sync: with a
+             * paid plan, or in a household.
+             */
+            val hasDigest: Boolean
         ) : AccountState
     }
 
@@ -74,8 +79,9 @@ class SettingsViewModel @Inject constructor(
         combine(
             authRepository.authState,
             profileRepository.profile,
-            entitlements.tier
-        ) { auth, profile, tier ->
+            entitlements.tier,
+            householdRepository.household
+        ) { auth, profile, tier, household ->
             when (auth) {
                 AuthState.Loading -> AccountState.Loading
                 AuthState.Unauthenticated -> AccountState.SignedOut
@@ -87,7 +93,8 @@ class SettingsViewModel @Inject constructor(
                         tier = tier,
                         displayName = own?.displayName.orEmpty(),
                         hasProfile = own != null,
-                        isDigestEnabled = own?.digestEnabled ?: true
+                        isDigestEnabled = own?.digestEnabled ?: true,
+                        hasDigest = tier.hasCloudSync || household != null
                     )
                 }
             }

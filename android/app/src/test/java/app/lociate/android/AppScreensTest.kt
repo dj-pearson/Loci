@@ -13,6 +13,10 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -229,14 +233,14 @@ class AppScreensTest {
         )
     }
 
-    private fun signIn() = runBlocking {
+    private fun signIn(tier: SubscriptionTier = SubscriptionTier.FAMILY) = runBlocking {
         // LociateApplication does this, and a Hilt test runs without it.
         scope.launch { entitlements.get().follow(authRepository.get().authState) }
-        fakeStore.tiers[USER] = SubscriptionTier.FAMILY
+        fakeStore.tiers[USER] = tier
         withTimeout(WAIT_MS) {
             authRepository.get().signIn(EMAIL, PASSWORD)
             profileRepository.get().profile.first { it != null }
-            entitlements.get().tier.first { it == SubscriptionTier.FAMILY }
+            entitlements.get().tier.first { it == tier }
         }
     }
 
@@ -463,6 +467,19 @@ class AppScreensTest {
         // Not a second one inside the row, which TalkBack would stop at with nothing to say.
         assertThat(compose.onAllNodes(isToggleable(), useUnmergedTree = true).fetchSemanticsNodes())
             .hasSize(2)
+    }
+
+    @Test
+    fun withoutSyncTheWeeklySummaryIsOffAndSaysWhy() {
+        signIn(SubscriptionTier.FREE)
+        walkTo(Screen.Settings)
+        val summary = hasText(text(R.string.digest_title)) and isToggleable()
+        await("the reason", summary and hasText(text(R.string.digest_needs_sync)))
+        compose.onNode(summary).assertIsOff().assertIsNotEnabled()
+
+        joinHousehold()
+        await("the usual text", summary and hasText(text(R.string.digest_subtitle)))
+        compose.onNode(summary).assertIsOn().assertIsEnabled()
     }
 
     @Test

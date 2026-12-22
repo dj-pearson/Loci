@@ -363,6 +363,7 @@
     <string name="channel_recording_description">Shown while a note is being recorded</string>
     <string name="digest_title">Weekly summary</string>
     <string name="digest_subtitle">Sunday mornings, what you noted that week</string>
+    <string name="digest_needs_sync">Covers notes that sync, which is part of Premium and Family</string>
 
     <!-- Backup, account and data (US-330) -->
     <string name="sync_title">Backup and sync</string>

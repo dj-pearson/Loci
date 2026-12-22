@@ -269,8 +269,15 @@ fun SettingsScreen(
                     SettingsToggle(
                         icon = Icons.Default.DateRange,
                         title = stringResource(R.string.digest_title),
-                        subtitle = stringResource(R.string.digest_subtitle),
-                        checked = signedIn.isDigestEnabled,
+                        subtitle = stringResource(
+                            if (signedIn.hasDigest) {
+                                R.string.digest_subtitle
+                            } else {
+                                R.string.digest_needs_sync
+                            }
+                        ),
+                        checked = signedIn.isDigestEnabled && signedIn.hasDigest,
+                        enabled = signedIn.hasDigest,
                         onCheckedChange = viewModel::setDigestEnabled
                     )
                 }

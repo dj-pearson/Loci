@@ -121,6 +121,24 @@ class SettingsViewModelTest {
         assertThat(viewModel.profileError.value).isNull()
     }
 
+    /** The server counts the notes it has, and without sync it has none. */
+    @Test
+    fun theSummaryIsOfferedOnlyWhenNotesSync() = runBlocking<Unit> {
+        server.tier.value = SubscriptionTier.FREE
+        assertThat(signIn().hasDigest).isFalse()
+
+        server.householdRemote.snapshot = household(ownerId = OTHER)
+        server.households.refresh(ME)
+        account { it is AccountState.SignedIn && it.hasDigest }
+
+        server.householdRemote.snapshot = null
+        server.households.refresh(ME)
+        account { it is AccountState.SignedIn && !it.hasDigest }
+
+        server.tier.value = SubscriptionTier.PREMIUM
+        account { it is AccountState.SignedIn && it.hasDigest }
+    }
+
     @Test
     fun theLockTurnsOnOnlyAfterAuthenticating() {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
