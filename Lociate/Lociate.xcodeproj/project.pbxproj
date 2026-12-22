@@ -137,6 +137,7 @@
 		C89CCB2531ECB6DEBF403C86 /* WaveformPeaks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1AF018DAE5F409AC562D105 /* WaveformPeaks.swift */; };
 		EBE874DE722063E27B63FA12 /* AppConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D742E9D249FC2402D88B007 /* AppConstants.swift */; };
 		26BC1CD2F6D8A93CCCE8540C /* AppleNonce.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0C0D7CE7D70C48FC55958C2 /* AppleNonce.swift */; };
+		D95C66E8A4D70AA8A8B6EFBA /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9C000D419ED9BC47674487 /* DemoMode.swift */; };
 		4032A11767C2AD3DFDC7C620 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87127B51114940C29F1A2835 /* DesignSystem.swift */; };
 		BBE6577C4175BD0E5DB8FCC3 /* HapticManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C6C99098BE6242658629BD4 /* HapticManager.swift */; };
 		EBD5AC23662BDE0E9E393379 /* HaversineDistance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74AA0DB14A76838F448081EA /* HaversineDistance.swift */; };
@@ -145,7 +146,6 @@
 		89D8D367EBFF8D13A92B09C2 /* LocationFix.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D6B86BF64E1E4633492DF44 /* LocationFix.swift */; };
 		F8360F2520F178EFF9BEDCED /* ModelContainerConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5627DEB75746B6F3BC6CEC70 /* ModelContainerConfiguration.swift */; };
 		0289F7FFCB34C1DD692EFDD2 /* PasswordValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534C43623A9D4416421A99EB /* PasswordValidator.swift */; };
-		80EAC4100DFB0D0C2CC7196D /* PreviewData.swift in Sources */ = {isa = PBXBuildFile; fileRef = C79726A9DDBE8B81C2FC2DCC /* PreviewData.swift */; };
 		72C10A8CCE14CD70537B1D21 /* RetryHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D05CF18BB67034B78503D49 /* RetryHelper.swift */; };
 		B29C450B85F58C2282F7D824 /* ServerTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365931ED52BE5611E6EA1724 /* ServerTimestamp.swift */; };
 		ABBBF0FC90C9AE3F62396045 /* StoreFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DC104091B9C085F0158F8DE /* StoreFiles.swift */; };
@@ -317,6 +317,7 @@
 		C1AF018DAE5F409AC562D105 /* WaveformPeaks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformPeaks.swift; sourceTree = "<group>"; };
 		5D742E9D249FC2402D88B007 /* AppConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConstants.swift; sourceTree = "<group>"; };
 		E0C0D7CE7D70C48FC55958C2 /* AppleNonce.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleNonce.swift; sourceTree = "<group>"; };
+		EF9C000D419ED9BC47674487 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
 		87127B51114940C29F1A2835 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		3C6C99098BE6242658629BD4 /* HapticManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticManager.swift; sourceTree = "<group>"; };
 		74AA0DB14A76838F448081EA /* HaversineDistance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaversineDistance.swift; sourceTree = "<group>"; };
@@ -325,7 +326,6 @@
 		1D6B86BF64E1E4633492DF44 /* LocationFix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationFix.swift; sourceTree = "<group>"; };
 		5627DEB75746B6F3BC6CEC70 /* ModelContainerConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelContainerConfiguration.swift; sourceTree = "<group>"; };
 		534C43623A9D4416421A99EB /* PasswordValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordValidator.swift; sourceTree = "<group>"; };
-		C79726A9DDBE8B81C2FC2DCC /* PreviewData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewData.swift; sourceTree = "<group>"; };
 		2D05CF18BB67034B78503D49 /* RetryHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetryHelper.swift; sourceTree = "<group>"; };
 		365931ED52BE5611E6EA1724 /* ServerTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerTimestamp.swift; sourceTree = "<group>"; };
 		6DC104091B9C085F0158F8DE /* StoreFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreFiles.swift; sourceTree = "<group>"; };
@@ -553,6 +553,7 @@
 			children = (
 				5D742E9D249FC2402D88B007 /* AppConstants.swift */,
 				E0C0D7CE7D70C48FC55958C2 /* AppleNonce.swift */,
+				EF9C000D419ED9BC47674487 /* DemoMode.swift */,
 				87127B51114940C29F1A2835 /* DesignSystem.swift */,
 				3C6C99098BE6242658629BD4 /* HapticManager.swift */,
 				74AA0DB14A76838F448081EA /* HaversineDistance.swift */,
@@ -561,7 +562,6 @@
 				1D6B86BF64E1E4633492DF44 /* LocationFix.swift */,
 				5627DEB75746B6F3BC6CEC70 /* ModelContainerConfiguration.swift */,
 				534C43623A9D4416421A99EB /* PasswordValidator.swift */,
-				C79726A9DDBE8B81C2FC2DCC /* PreviewData.swift */,
 				2D05CF18BB67034B78503D49 /* RetryHelper.swift */,
 				365931ED52BE5611E6EA1724 /* ServerTimestamp.swift */,
 				6DC104091B9C085F0158F8DE /* StoreFiles.swift */,
@@ -1084,6 +1084,7 @@
 				C89CCB2531ECB6DEBF403C86 /* WaveformPeaks.swift in Sources */,
 				EBE874DE722063E27B63FA12 /* AppConstants.swift in Sources */,
 				26BC1CD2F6D8A93CCCE8540C /* AppleNonce.swift in Sources */,
+				D95C66E8A4D70AA8A8B6EFBA /* DemoMode.swift in Sources */,
 				4032A11767C2AD3DFDC7C620 /* DesignSystem.swift in Sources */,
 				BBE6577C4175BD0E5DB8FCC3 /* HapticManager.swift in Sources */,
 				EBD5AC23662BDE0E9E393379 /* HaversineDistance.swift in Sources */,
@@ -1092,7 +1093,6 @@
 				89D8D367EBFF8D13A92B09C2 /* LocationFix.swift in Sources */,
 				F8360F2520F178EFF9BEDCED /* ModelContainerConfiguration.swift in Sources */,
 				0289F7FFCB34C1DD692EFDD2 /* PasswordValidator.swift in Sources */,
-				80EAC4100DFB0D0C2CC7196D /* PreviewData.swift in Sources */,
 				72C10A8CCE14CD70537B1D21 /* RetryHelper.swift in Sources */,
 				B29C450B85F58C2282F7D824 /* ServerTimestamp.swift in Sources */,
 				ABBBF0FC90C9AE3F62396045 /* StoreFiles.swift in Sources */,

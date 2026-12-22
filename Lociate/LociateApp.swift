@@ -44,6 +44,11 @@ struct LociateApp: App {
 
     private static func openStore() -> StoreState {
         do {
+            #if DEBUG
+            if DemoMode.isActive {
+                return .ready(try DemoMode.makeContainer())
+            }
+            #endif
             let container = try ModelContainerConfiguration.production()
             // Not left to a view: iOS launches the app without one to deliver an alert.
             AppServices.shared.attach(container)
@@ -87,7 +92,7 @@ struct LociateApp: App {
     }
 
     private func mainView(container: ModelContainer) -> some View {
-        ContentView()
+        rootView
             .environment(navigationRouter)
             .environment(notificationService)
             .environment(locationService)
@@ -107,6 +112,19 @@ struct LociateApp: App {
                 }
             }
             .modelContainer(container)
+    }
+
+    @ViewBuilder
+    private var rootView: some View {
+        #if DEBUG
+        if let screen = DemoMode.screen {
+            DemoRootView(screen: screen)
+        } else {
+            ContentView()
+        }
+        #else
+        ContentView()
+        #endif
     }
 
     private func scenePhaseDidChange(to newPhase: ScenePhase) {

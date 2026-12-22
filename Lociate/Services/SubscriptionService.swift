@@ -113,6 +113,9 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
 
     /// Asks the store what is for sale. Empty when nothing is.
     func fetchPlans() async throws -> [Plan] {
+        #if DEBUG
+        if DemoMode.isActive { return DemoMode.plans }
+        #endif
         await waitUntilStarted()
         let packages = try await Purchases.shared.offerings().current?.availablePackages ?? []
         let withTrial = packages.filter { $0.storeProduct.introductoryDiscount?.paymentMode == .freeTrial }
