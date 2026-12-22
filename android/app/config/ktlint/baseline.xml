@@ -9,20 +9,6 @@
     <file name="src/main/java/app/lociate/android/service/SecurityAuditLogger.kt">
         <error line="3" column="1" source="standard:import-ordering" />
     </file>
-    <file name="src/main/java/app/lociate/android/ui/component/HeroRecordButton.kt">
-        <error line="24" column="1" source="standard:no-unused-imports" />
-        <error line="33" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/component/SkeletonView.kt">
-        <error line="18" column="1" source="standard:no-unused-imports" />
-        <error line="20" column="1" source="standard:no-unused-imports" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/screen/settings/SecurityAuditLogViewModel.kt">
-        <error line="3" column="1" source="standard:import-ordering" />
-    </file>
-    <file name="src/main/java/app/lociate/android/ui/theme/DesignTokens.kt">
-        <error line="91" column="19" source="standard:property-naming" />
-    </file>
     <file name="src/main/java/app/lociate/android/util/HaversineDistance.kt">
         <error line="21" column="1" source="standard:indent" />
         <error line="22" column="1" source="standard:indent" />
