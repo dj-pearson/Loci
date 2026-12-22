@@ -24,7 +24,7 @@ const { title, subtitle, body, time = 'now', actions = false, class: className }
       </div>
       <p class="text-sm text-ink-2">
         {subtitle.map((part, i) => (
-          <Fragment>{i > 0 && <span class="mr-[0.3em]">{'\u00b7'}</span>}{part}</Fragment>
+          <Fragment>{i > 0 && <span class="mr-[0.6em]">{'\u00b7'}</span>}{part}</Fragment>
         ))}
       </p>
       <p class="mt-1">{body}</p>

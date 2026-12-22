@@ -106,9 +106,9 @@ const rows: [string, Cell, Cell, Cell][] = [
     ]}
   />
 
-  <section class="relative overflow-hidden bg-water lg:h-[45rem]">
+  <section class="relative overflow-hidden bg-water xl:h-[45rem]">
     <svg
-      class="map absolute left-1/2 top-0 hidden w-[max(2400px,100vw)] max-w-none -translate-x-1/2 lg:block"
+      class="map absolute left-1/2 top-0 hidden w-[max(2400px,100vw)] max-w-none -translate-x-1/2 xl:block"
       viewBox="0 0 2400 760"
       aria-hidden="true"
     >
@@ -123,7 +123,7 @@ const rows: [string, Cell, Cell, Cell][] = [
       </g>
     </svg>
 
-    <div class="wrap relative pb-6 pt-12 sm:pt-16 lg:pt-24">
+    <div class="wrap relative pb-6 pt-12 sm:pt-16 xl:pt-24">
       <div class="max-w-[34rem]">
         <h1>Notes that wait where you left them.</h1>
         <p class="mb-8 mt-6 max-w-[31rem] text-lg">
@@ -134,16 +134,19 @@ const rows: [string, Cell, Cell, Cell][] = [
       </div>
     </div>
 
-    <svg
-      class="map w-full lg:hidden"
-      viewBox="1310 215 390 330"
-      aria-hidden="true"
-    >
-      <use href="#town" width="2400" height="1500" />
-      <use href="#hero-scene" />
-    </svg>
+    <!-- Same scale as above, centred on the pin (x 1505). -->
+    <div class="relative h-[21rem] overflow-hidden xl:hidden">
+      <svg
+        class="map absolute left-[calc(50%-1505px)] top-[-215px] w-[2400px] max-w-none"
+        viewBox="0 0 2400 760"
+        aria-hidden="true"
+      >
+        <use href="#town" width="2400" height="1500" />
+        <use href="#hero-scene" />
+      </svg>
+    </div>
 
-    <div class="wrap relative -mt-16 pb-10 sm:max-w-md lg:absolute lg:left-1/2 lg:top-[34rem] lg:mt-0 lg:ml-[7.5rem] lg:w-[25rem] lg:p-0">
+    <div class="wrap relative -mt-16 pb-10 sm:max-w-md xl:absolute xl:left-1/2 xl:top-[34rem] xl:mt-0 xl:ml-[7.5rem] xl:w-[25rem] xl:p-0">
       <Notification
         class="walk-alert"
         title={place}
@@ -253,7 +256,7 @@ const rows: [string, Cell, Cell, Cell][] = [
 
   <section class="night relative overflow-hidden bg-[#0b1428] text-white">
     <svg
-      class="map map-night absolute left-1/2 top-0 hidden w-[max(2400px,100vw)] max-w-none -translate-x-1/2 lg:block"
+      class="map map-night absolute left-1/2 top-0 hidden w-[max(2400px,100vw)] max-w-none -translate-x-1/2 xl:block"
       viewBox="0 700 2400 700"
       aria-hidden="true"
     >
@@ -262,11 +265,16 @@ const rows: [string, Cell, Cell, Cell][] = [
         {pinned.map(({ icon, x, y }) => <Pin x={x} y={y} icon={icon} scale={1.15} />)}
       </g>
     </svg>
-    <svg class="map map-night w-full lg:hidden" viewBox="1220 730 640 520" aria-hidden="true">
-      <use href="#town" width="2400" height="1500" />
-      <use href="#night-pins" />
-    </svg>
-    <div class="wrap relative py-14 lg:min-h-[43.75rem] lg:py-20">
+    {[
+      ['sm:hidden', '1220 730 640 520'],
+      ['hidden sm:block xl:hidden', '1080 740 960 520'],
+    ].map(([visibility, viewBox]) => (
+      <svg class:list={['map map-night w-full', visibility]} viewBox={viewBox} aria-hidden="true">
+        <use href="#town" width="2400" height="1500" />
+        <use href="#night-pins" />
+      </svg>
+    ))}
+    <div class="wrap relative py-14 xl:min-h-[43.75rem] xl:py-20">
       <div class="max-w-[28rem]">
         <h2>Some things only matter in one place.</h2>
         <ul class="mt-9 space-y-5">

@@ -133,7 +133,8 @@
     align-items: center;
   }
 
-  /* Map. The colours are variables so one drawing serves day and night. */
+  /* Map. The colours are variables so one drawing serves day and night, and
+     because variables, unlike descendant selectors, reach <use> copies. */
   .town-defs {
     position: absolute;
   }
@@ -146,6 +147,7 @@
     --map-park: #d5e4e6;
     --map-label: #44546f;
     --map-route: #2563eb;
+    --map-pin-edge: #ffffff;
     display: block;
     background: var(--map-water);
   }
@@ -158,6 +160,7 @@
     --map-park: #17304a;
     --map-label: #a9b8d3;
     --map-route: #7aa2ff;
+    --map-pin-edge: #0f1b33;
   }
   .t-water {
     fill: var(--map-water);
@@ -215,23 +218,16 @@
     stroke-width: 4;
   }
   .pin-body {
-    fill: var(--color-blue);
-    stroke: var(--color-white);
+    fill: var(--map-route);
+    stroke: var(--map-pin-edge);
     stroke-width: 2.5;
   }
   .pin-icon {
-    color: var(--color-white);
+    color: var(--map-pin-edge);
   }
   .pin-shadow {
     fill: var(--color-ink);
     fill-opacity: 0.28;
-  }
-  .map-night .pin-body {
-    fill: var(--color-blue-night);
-    stroke: var(--color-ink);
-  }
-  .map-night .pin-icon {
-    color: var(--color-ink);
   }
 
   .alert {
