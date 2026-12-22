@@ -104,8 +104,8 @@ final class AudioService: NSObject, AudioRecording, AVAudioRecorderDelegate {
                     self.captureWasInterrupted()
                 }
             },
-            // An M4A file can only be played once the recorder has closed it, so without
-            // this the recording would be lost when the user swipes the app away.
+            // A file that was never closed can still be played, but ends a moment early.
+            // This saves the last words when the user swipes the app away.
             center.addObserver(
                 forName: UIApplication.willTerminateNotification, object: nil, queue: .main
             ) { [weak self] _ in
@@ -170,7 +170,7 @@ final class AudioService: NSObject, AudioRecording, AVAudioRecorderDelegate {
 
         let uuid = UUID().uuidString
         let timestamp = Int(Date().timeIntervalSince1970)
-        let fileName = "locus_\(uuid)_\(timestamp).\(AppConstants.Audio.fileExtension)"
+        let fileName = "locus_\(uuid)_\(timestamp).\(AppConstants.Audio.captureExtension)"
 
         return documentsDirectory.appendingPathComponent(fileName)
     }

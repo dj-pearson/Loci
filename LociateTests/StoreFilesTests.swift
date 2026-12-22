@@ -29,7 +29,7 @@ final class StoreFilesTests: XCTestCase {
     }
 
     private func clean(_ known: () throws -> Set<String>) throws -> Int {
-        try StoreFiles.deleteOrphanedRecordings(in: directory, fileExtension: "m4a", knownFileNames: known)
+        try StoreFiles.deleteOrphanedRecordings(in: directory, fileExtensions: ["m4a", "caf"], knownFileNames: known)
     }
 
     func testFailedReadDeletesNothing() throws {
@@ -41,10 +41,11 @@ final class StoreFilesTests: XCTestCase {
     func testOnlyOldUnknownRecordingsAreDeleted() throws {
         try makeFile("known.m4a", age: 1_000_000)
         try makeFile("orphan.m4a", age: 1_000_000)
+        try makeFile("cut-off.caf", age: 1_000_000)
         try makeFile("just-recorded.m4a", age: 60)
         try makeFile("notes.txt", age: 1_000_000)
 
-        XCTAssertEqual(try clean { ["known.m4a"] }, 1)
+        XCTAssertEqual(try clean { ["known.m4a"] }, 2)
         XCTAssertEqual(try fileNames(), ["known.m4a", "just-recorded.m4a", "notes.txt"])
     }
 

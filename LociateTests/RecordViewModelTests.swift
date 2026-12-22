@@ -8,6 +8,8 @@ import XCTest
 /// Writes real files, so tests can check what is left on disk.
 @MainActor
 private final class StubRecorder: AudioRecording {
+    /// Set to write what the real recorder writes.
+    var makeCapture: ((URL) throws -> Void)?
     /// Enough of an M4A header to count as plain audio.
     static let audio = Data([0, 0, 0, 0x20]) + Data("ftypM4A ".utf8)
 
@@ -26,8 +28,12 @@ private final class StubRecorder: AudioRecording {
 
     func startRecording() throws -> URL {
         startedOnMainThread = Thread.isMainThread
-        let url = directory.appendingPathComponent("\(recordings.count).m4a")
-        try Self.audio.write(to: url)
+        let url = directory.appendingPathComponent("\(recordings.count).\(makeCapture == nil ? "m4a" : "caf")")
+        if let makeCapture {
+            try makeCapture(url)
+        } else {
+            try Self.audio.write(to: url)
+        }
         isRecording = true
         recordings.append(url)
         return url
@@ -98,6 +104,7 @@ final class RecordViewModelTests: XCTestCase {
             isReplacement: Bool = false,
             pinnedCoordinate: CLLocationCoordinate2D? = nil,
             maxDuration: TimeInterval = 300,
+            subscriptions: SubscriptionService? = nil,
             encrypt: @escaping @Sendable (URL) throws -> Void = { try Data("encrypted".utf8).write(to: $0) }
         ) throws {
             let container = try container ?? TestSupport.makeContainer()
@@ -108,7 +115,7 @@ final class RecordViewModelTests: XCTestCase {
             drafts = RecordingDraftStore(defaults: try TestSupport.makeDefaults())
             viewModel = RecordViewModel(
                 modelContext: container.mainContext,
-                subscriptionService: SubscriptionService(),
+                subscriptionService: subscriptions ?? SubscriptionService(),
                 locationService: location,
                 audioService: recorder,
                 transcriptionService: transcriber,
@@ -124,12 +131,16 @@ final class RecordViewModelTests: XCTestCase {
             ((try? FileManager.default.contentsOfDirectory(atPath: recorder.directory.path)) ?? []).sorted()
         }
 
-        func save(_ result: RecordViewModel.RecordingResult, at coordinate: CLLocationCoordinate2D) async {
+        func save(
+            _ result: RecordViewModel.RecordingResult,
+            at coordinate: CLLocationCoordinate2D,
+            as category: LocusCategory = .home
+        ) async {
             await viewModel.saveLocus(
                 audioURL: result.url,
                 transcription: result.transcription,
                 coordinate: coordinate,
-                category: .home
+                category: category
             )
         }
     }
@@ -220,6 +231,25 @@ final class RecordViewModelTests: XCTestCase {
         XCTAssertTrue(fixture.location.isPrecise)
         fixture.viewModel.close()
         XCTAssertFalse(fixture.location.isPrecise)
+    }
+
+    /// The review sheet has suggested Food by then, and the user picked General instead.
+    @MainActor
+    func testChoosingGeneralIsKeptOnAPaidPlan() async throws {
+        let defaults = try TestSupport.makeDefaults()
+        defaults.set(SubscriptionTier.premium.rawValue, forKey: "loci_last_known_tier")
+        let fixture = try Fixture(subscriptions: SubscriptionService(defaults: defaults))
+        fixture.transcriber.isAvailable = true
+        fixture.transcriber.live = LiveTranscript(text: "Dinner at the restaurant", isComplete: true)
+        await fixture.viewModel.startRecording()
+        await fixture.viewModel.stopRecording()
+        let result = try XCTUnwrap(fixture.viewModel.finishedRecording)
+        XCTAssertEqual(fixture.viewModel.suggestedCategory(for: result.transcription), .food)
+
+        await fixture.save(result, at: CLLocationCoordinate2D(latitude: 1, longitude: 2), as: .general)
+
+        let saved = try XCTUnwrap(try fixture.container.mainContext.fetch(FetchDescriptor<Locus>()).first)
+        XCTAssertEqual(saved.category, .general)
     }
 
     // MARK: - US-283: nothing left behind
@@ -343,6 +373,78 @@ final class RecordViewModelTests: XCTestCase {
             fixture.viewModel.discardRecording()
         }
         XCTAssertEqual(fixture.filesLeft, [])
+    }
+
+    // MARK: - US-285: what is left after a crash
+
+    /// Half a second of a tone, in the recorder's own format. The file is copied while it
+    /// is still open, which is all that is left when the app is killed.
+    private static func writeCutOffCapture(to url: URL) throws {
+        let whole = url.deletingLastPathComponent().appendingPathComponent("open-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: whole) }
+        let file = try AVAudioFile(forWriting: whole, settings: AppConstants.Audio.recorderSettings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 22_050))
+        buffer.frameLength = 22_050
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        for index in 0..<22_050 { samples[index] = sin(Float(index) * 0.06) * 0.5 }
+        try file.write(from: buffer)
+        try FileManager.default.copyItem(at: whole, to: url)
+        withExtendedLifetime(file) {}
+    }
+
+    @MainActor
+    func testARecordingCutOffByACrashIsRecovered() async throws {
+        let first = try Fixture()
+        first.recorder.makeCapture = Self.writeCutOffCapture
+        await first.viewModel.startRecording()
+        // Killed here. The real check decides whether what is left can be played.
+
+        let findings = RecordingRecovery.inspect(
+            first.drafts, in: first.recorder.directory, playability: AudioPlayerService.playability(of:)
+        )
+        XCTAssertEqual(findings.lostCount, 0)
+        let draft = try XCTUnwrap(findings.recoverable.first)
+        XCTAssertEqual(draft.fileName, "0.caf")
+
+        let second = try Fixture(encrypt: { _ in })
+        await second.viewModel.recover(draft, in: first.recorder.directory)
+        let result = try XCTUnwrap(second.viewModel.finishedRecording)
+        XCTAssertEqual(result.url.lastPathComponent, "0.m4a")
+        XCTAssertEqual(first.filesLeft, ["0.m4a"])
+        XCTAssertFalse(AudioEncryptionService.isFileEncrypted(at: result.url))
+        XCTAssertEqual(try AVAudioPlayer(contentsOf: result.url).duration, 0.5, accuracy: 0.1)
+    }
+
+    /// What is recorded is large. What a note keeps, and what is uploaded, is M4A.
+    @MainActor
+    func testAFinishedRecordingIsCompressed() async throws {
+        let fixture = try Fixture(encrypt: { _ in })
+        fixture.recorder.makeCapture = Self.writeCutOffCapture
+        await fixture.viewModel.startRecording()
+        let result = await fixture.viewModel.stopRecording()
+
+        XCTAssertEqual(fixture.filesLeft, ["0.m4a"])
+        XCTAssertEqual(fixture.drafts.all.map(\.fileName), ["0.m4a"])
+        let file = try AVAudioFile(forReading: XCTUnwrap(result?.url))
+        XCTAssertEqual(file.fileFormat.settings[AVFormatIDKey] as? UInt32, kAudioFormatMPEG4AAC)
+
+        fixture.viewModel.discardRecording()
+        XCTAssertEqual(fixture.filesLeft, [])
+    }
+
+    @MainActor
+    func testACaptureThatCannotBeReadIsKeptForTheNextLaunch() async throws {
+        let fixture = try Fixture()
+        fixture.recorder.makeCapture = { try Data("caff, but not really".utf8).write(to: $0) }
+        await fixture.viewModel.startRecording()
+        let result = await fixture.viewModel.stopRecording()
+
+        XCTAssertNil(result)
+        XCTAssertNotNil(fixture.viewModel.errorMessage)
+        XCTAssertFalse(fixture.viewModel.hasUnsavedWork)
+        fixture.viewModel.close()
+        XCTAssertEqual(fixture.filesLeft, ["0.caf"])
+        XCTAssertEqual(fixture.drafts.all.count, 1)
     }
 
     // MARK: - US-285: recovery at the next launch

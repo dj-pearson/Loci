@@ -71,7 +71,7 @@ struct LocalDataWiper {
         // Earlier versions kept recordings in a folder of their own.
         for directory in [documentsDirectory, documentsDirectory.appendingPathComponent("audio", isDirectory: true)] {
             let files = (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-            for file in files where file.pathExtension == AppConstants.Audio.fileExtension {
+            for file in files where AppConstants.Audio.allExtensions.contains(file.pathExtension) {
                 try? fileManager.removeItem(at: file)
             }
         }

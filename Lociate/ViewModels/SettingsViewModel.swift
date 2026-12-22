@@ -55,7 +55,7 @@ final class SettingsViewModel {
 
         var totalSize: Int64 = 0
         for case let fileURL as URL in enumerator {
-            guard fileURL.pathExtension == AppConstants.Audio.fileExtension else { continue }
+            guard AppConstants.Audio.allExtensions.contains(fileURL.pathExtension) else { continue }
             if let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize {
                 totalSize += Int64(size)
             }
@@ -105,7 +105,7 @@ final class SettingsViewModel {
     func clearCache(modelContext: ModelContext) throws -> Int {
         try StoreFiles.deleteOrphanedRecordings(
             in: URL.documentsDirectory,
-            fileExtension: AppConstants.Audio.fileExtension
+            fileExtensions: AppConstants.Audio.allExtensions
         ) {
             let loci = try modelContext.fetch(FetchDescriptor<Locus>())
             // A recording waiting to be recovered belongs to no note yet.

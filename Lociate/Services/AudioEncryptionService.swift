@@ -189,18 +189,19 @@ enum AudioEncryptionService {
         }
     }
 
-    /// Whether a file holds something other than plain M4A audio. False for a file that is
+    /// Whether a file holds something other than plain audio. False for a file that is
     /// missing or too short to tell.
     static func isFileEncrypted(at url: URL) -> Bool {
-        hasM4ASignature(at: url) == false
+        isPlainAudio(at: url) == false
     }
 
-    /// M4A files have "ftyp" at bytes 4 to 7. Nil when the file cannot be read that far.
-    private static func hasM4ASignature(at url: URL) -> Bool? {
+    /// M4A files have "ftyp" at bytes 4 to 7, and CAF files start with "caff". Nil when the
+    /// file cannot be read that far.
+    private static func isPlainAudio(at url: URL) -> Bool? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let header = try? handle.read(upToCount: 8), header.count == 8 else { return nil }
-        return header.dropFirst(4).elementsEqual("ftyp".utf8)
+        return header.dropFirst(4).elementsEqual("ftyp".utf8) || header.starts(with: "caff".utf8)
     }
 
     // MARK: - Migration
@@ -229,7 +230,7 @@ enum AudioEncryptionService {
 
         var encryptedCount = 0
         for file in files where file.pathExtension == AppConstants.Audio.fileExtension {
-            guard hasM4ASignature(at: file) == true, !isUnsaved(file.lastPathComponent) else { continue }
+            guard isPlainAudio(at: file) == true, !isUnsaved(file.lastPathComponent) else { continue }
             do {
                 try encryptFile(at: file)
                 encryptedCount += 1

@@ -31,8 +31,24 @@ enum AppConstants {
         static let numberOfChannels: Int = 1
         static let bitRate = 64000
         static let fileExtension = "m4a"
+        /// While recording. See `RecordingCompressor`.
+        static let captureExtension = "caf"
+        /// Every kind of recording the app may have on disk.
+        static let allExtensions: Set = [fileExtension, captureExtension]
 
+        /// Uncompressed, about 5 MB a minute, for as long as the recording runs.
         static var recorderSettings: [String: Any] {
+            [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: sampleRate,
+                AVNumberOfChannelsKey: numberOfChannels,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+            ]
+        }
+
+        static var compressedSettings: [String: Any] {
             [
                 AVFormatIDKey: formatID,
                 AVSampleRateKey: sampleRate,

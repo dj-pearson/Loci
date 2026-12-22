@@ -276,7 +276,7 @@ final class RecordViewModel: Identifiable {
         coordinate: CLLocationCoordinate2D?
     ) async -> RecordingResult? {
         // The recording was discarded while it was being transcribed.
-        guard recordingURL == url else { return nil }
+        guard recordingURL == url, let url = await compress(url) else { return nil }
 
         if !AudioEncryptionService.isFileEncrypted(at: url) {
             let encrypt = encryptRecording
@@ -302,6 +302,48 @@ final class RecordViewModel: Identifiable {
         isFinishing = false
         finishedRecording = result
         return result
+    }
+
+    /// Replaces what the recorder wrote with the M4A a note keeps.
+    ///
+    /// - Returns: Nil if the recording was discarded meanwhile or could not be converted.
+    private func compress(_ url: URL) async -> URL? {
+        guard url.pathExtension == AppConstants.Audio.captureExtension else { return url }
+        let result = await Task.detached(priority: .userInitiated) {
+            Result { try RecordingCompressor.compress(url) }
+        }.value
+        guard recordingURL == url else {
+            if case .success(let file) = result {
+                audioService.deleteRecording(at: file)
+            }
+            return nil
+        }
+
+        switch result {
+        case .success(let file):
+            // The draft first, so that a crash here still finds one of the two.
+            if var draft {
+                draft.fileName = file.lastPathComponent
+                self.draft = draft
+                drafts.save(draft)
+                drafts.remove(fileName: url.lastPathComponent)
+            }
+            recordingURL = file
+            audioService.deleteRecording(at: url)
+            return file
+        case .failure(RecordingCompressor.CompressionError.empty):
+            discardRecording()
+            errorMessage = String(localized: "Nothing was recorded. Please try again.")
+            return nil
+        case .failure(let error):
+            CrashReportingService.capture(error, context: ["operation": "compress_recording"])
+            // The draft stays, and so does the file: the next launch offers it again.
+            recordingURL = nil
+            draft = nil
+            isFinishing = false
+            errorMessage = String(localized: "Your recording could not be prepared. Free up some space on your iPhone, then reopen Lociate.")
+            return nil
+        }
     }
 
     /// Deletes the recording, whether it is being made, being processed or waiting to be saved.
@@ -420,12 +462,15 @@ final class RecordViewModel: Identifiable {
 
     // MARK: - Save Flow
 
-    /// Saves a recorded locus to SwiftData, reverse geocodes its location, auto-categorizes
-    /// the transcription, refreshes geofences, and fires a success haptic.
+    /// Saves a recorded locus to SwiftData, reverse geocodes its location, refreshes
+    /// geofences, and fires a success haptic.
     ///
-    /// US-177: Geocoding and keyword categorization now run off the main actor with a
-    /// 2-second timeout on geocoding; if the network is slow, the locus is saved
-    /// immediately with a nil locationName and the name is patched in a follow-up task.
+    /// US-177: Geocoding runs off the main actor with a 2-second timeout; if the network is
+    /// slow, the locus is saved immediately with a nil locationName and the name is patched
+    /// in a follow-up task.
+    ///
+    /// - Parameter category: Saved as it is. The review sheet has already suggested one, so
+    ///   `.general` here is the user's choice.
     func saveLocus(
         audioURL: URL,
         transcription: String,
@@ -444,17 +489,6 @@ final class RecordViewModel: Identifiable {
         let lookup = Task { try? await geocoder.reverseGeocode(coordinate) }
         let locationName = await Self.value(of: lookup, within: .seconds(2))
 
-        // US-177: Keyword categorization runs off the main actor.
-        let finalCategory: LocusCategory
-        if category == .general {
-            let tier = subscriptionService.currentTier
-            finalCategory = await Task.detached(priority: .userInitiated) {
-                AICategoryService.categorize(transcription: transcription, tier: tier)
-            }.value
-        } else {
-            finalCategory = category
-        }
-
         // Create and insert Locus into SwiftData
         let locus = Locus(
             latitude: coordinate.latitude,
@@ -462,7 +496,7 @@ final class RecordViewModel: Identifiable {
             locationName: locationName,
             audioFileURL: audioURL.lastPathComponent,
             transcription: InputSanitizer.sanitizeTranscription(transcription),
-            category: finalCategory,
+            category: category,
             createdAt: recordedAt
         )
 
@@ -490,7 +524,7 @@ final class RecordViewModel: Identifiable {
         generator.notificationOccurred(.success)
 
         AnalyticsService.shared.trackRecordingCompleted()
-        AnalyticsService.shared.trackLocusCreated(category: finalCategory.rawValue)
+        AnalyticsService.shared.trackLocusCreated(category: category.rawValue)
 
         didSaveLocus = true
     }

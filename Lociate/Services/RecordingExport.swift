@@ -24,7 +24,7 @@ enum RecordingExport {
         try? fileManager.createDirectory(at: target, withIntermediateDirectories: true)
 
         var result = Result()
-        for source in contents where source.pathExtension == AppConstants.Audio.fileExtension {
+        for source in contents where AppConstants.Audio.allExtensions.contains(source.pathExtension) {
             let copy = target.appendingPathComponent(source.lastPathComponent)
             do {
                 var data = try Data(contentsOf: source)

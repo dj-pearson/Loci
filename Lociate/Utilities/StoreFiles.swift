@@ -60,7 +60,7 @@ enum StoreFiles {
     /// - Returns: How many files were deleted.
     static func deleteOrphanedRecordings(
         in directory: URL,
-        fileExtension: String,
+        fileExtensions: Set<String>,
         minimumAge: TimeInterval = 24 * 60 * 60,
         now: Date = Date(),
         knownFileNames: () throws -> Set<String>
@@ -72,7 +72,7 @@ enum StoreFiles {
         )
 
         var deletedCount = 0
-        for file in contents where file.pathExtension == fileExtension {
+        for file in contents where fileExtensions.contains(file.pathExtension) {
             guard !known.contains(file.lastPathComponent) else { continue }
             // An unreadable date counts as "too new": keeping a stray file is harmless.
             guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
