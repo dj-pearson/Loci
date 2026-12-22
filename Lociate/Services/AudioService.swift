@@ -131,7 +131,7 @@ final class AudioService: NSObject, AudioRecording, AVAudioRecorderDelegate {
         recorderDidEnd(recorder)
     }
 
-    private nonisolated func recorderDidEnd(_ recorder: AVAudioRecorder) {
+    nonisolated private func recorderDidEnd(_ recorder: AVAudioRecorder) {
         let ended = ObjectIdentifier(recorder)
         Task { @MainActor in
             guard self.audioRecorder.map(ObjectIdentifier.init) == ended else { return }

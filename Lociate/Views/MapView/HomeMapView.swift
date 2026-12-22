@@ -161,7 +161,7 @@ struct HomeMapView: View {
                 } onDismiss: {
                     selectedLocus = nil
                 }
-                .locusContextMenu(
+                .modifier(LocusContextMenu(
                     locus: locus,
                     hasHousehold: hasHousehold,
                     onViewDetails: {
@@ -184,7 +184,7 @@ struct HomeMapView: View {
                         showDeleteConfirmation = true
                         selectedLocus = nil
                     }
-                )
+                ))
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .padding(.bottom, 80)
                 .padding(.horizontal, 16)

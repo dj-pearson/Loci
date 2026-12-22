@@ -60,25 +60,3 @@ struct LocusContextMenu: ViewModifier {
         }
     }
 }
-
-extension View {
-    func locusContextMenu(
-        locus: Locus,
-        hasHousehold: Bool,
-        onViewDetails: @escaping () -> Void,
-        onEdit: @escaping () -> Void,
-        onToggleSharing: @escaping () -> Void,
-        onArchive: @escaping () -> Void,
-        onDelete: @escaping () -> Void
-    ) -> some View {
-        modifier(LocusContextMenu(
-            locus: locus,
-            hasHousehold: hasHousehold,
-            onViewDetails: onViewDetails,
-            onEdit: onEdit,
-            onToggleSharing: onToggleSharing,
-            onArchive: onArchive,
-            onDelete: onDelete
-        ))
-    }
-}

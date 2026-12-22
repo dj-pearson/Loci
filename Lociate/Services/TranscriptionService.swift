@@ -50,8 +50,8 @@ final class TranscriptionService: LiveTranscribing {
     /// over and forget what came before, which shows as the text getting much shorter.
     @ObservationIgnored private var longestLength = 0
     /// How long to wait for the last words, and for a whole file.
-    private nonisolated static let finalResultTimeout: Duration = .seconds(2)
-    private nonisolated static let fileTimeout: Duration = .seconds(60)
+    nonisolated private static let finalResultTimeout: Duration = .seconds(2)
+    nonisolated private static let fileTimeout: Duration = .seconds(60)
 
     private var supportsOnDeviceRecognition: Bool {
         speechRecognizer?.supportsOnDeviceRecognition ?? false
@@ -104,7 +104,7 @@ final class TranscriptionService: LiveTranscribing {
         return status == .authorized
     }
 
-    private nonisolated static func requestAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+    nonisolated private static func requestAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
         await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in
                 continuation.resume(returning: status)
@@ -217,7 +217,7 @@ final class TranscriptionService: LiveTranscribing {
         }
     }
 
-    private nonisolated static func startTask(
+    nonisolated private static func startTask(
         with recognizer: SFSpeechRecognizer,
         request: SFSpeechRecognitionRequest,
         onUpdate: @escaping @Sendable (RecognitionUpdate) -> Void
@@ -240,7 +240,7 @@ final class TranscriptionService: LiveTranscribing {
     }
 
     /// The tap runs on the audio thread, so it holds the request itself and nothing else.
-    private nonisolated static func installTap(
+    nonisolated private static func installTap(
         on inputNode: AVAudioInputNode,
         feeding request: SFSpeechAudioBufferRecognitionRequest
     ) {
@@ -317,7 +317,7 @@ final class TranscriptionService: LiveTranscribing {
         return try await Self.recognizeFile(with: recognizer, request: request)
     }
 
-    private nonisolated static func recognizeFile(
+    nonisolated private static func recognizeFile(
         with recognizer: SFSpeechRecognizer,
         request: SFSpeechURLRecognitionRequest
     ) async throws -> String {

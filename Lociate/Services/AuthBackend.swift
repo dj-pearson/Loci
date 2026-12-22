@@ -115,7 +115,7 @@ final class SupabaseAuthBackend: AuthBackend {
         try await supabase.rpc("delete_user_account").execute()
     }
 
-    private nonisolated static func identity(of user: User) -> AuthIdentity {
+    nonisolated private static func identity(of user: User) -> AuthIdentity {
         // Same order the server uses when it creates the profile row.
         let name = ["display_name", "full_name", "name"]
             .compactMap { user.userMetadata[$0]?.stringValue }

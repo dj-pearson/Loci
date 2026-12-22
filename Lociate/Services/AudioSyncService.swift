@@ -114,14 +114,14 @@ final class AudioSyncService {
 
     // Nonisolated and async, so the disk and crypto work leaves the main thread.
 
-    private nonisolated static func readPlainAudio(at url: URL) async throws -> Data {
+    nonisolated private static func readPlainAudio(at url: URL) async throws -> Data {
         let data = try Data(contentsOf: url)
         return AudioEncryptionService.isFileEncrypted(at: url)
             ? try AudioEncryptionService.decrypt(data: data)
             : data
     }
 
-    private nonisolated static func writeEncryptedAudio(_ data: Data, to url: URL) async throws {
+    nonisolated private static func writeEncryptedAudio(_ data: Data, to url: URL) async throws {
         try AudioEncryptionService.encrypt(data: data).write(to: url, options: .atomic)
     }
 }

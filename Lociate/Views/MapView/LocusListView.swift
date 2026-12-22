@@ -238,7 +238,7 @@ struct LocusListView: View {
                                 .tint(.green)
                             }
                         }
-                        .locusContextMenu(
+                        .modifier(LocusContextMenu(
                             locus: locus,
                             hasHousehold: hasHousehold,
                             onViewDetails: {
@@ -257,7 +257,7 @@ struct LocusListView: View {
                                 locusToDelete = locus
                                 showDeleteConfirmation = true
                             }
-                        )
+                        ))
                     }
                 } header: {
                     if !section.title.isEmpty {
