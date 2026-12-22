@@ -1,1 +1,1 @@
-Record a voice note. Lociate pins it to that spot and reminds you when back.
+Pin a voice note to a place. Your phone reminds you when you come back.

@@ -59,6 +59,9 @@ platform :ios do
     # metadata/. Checked before the archive, which takes half an hour.
     demo_password = ENV["APP_REVIEW_DEMO_PASSWORD"].to_s
     UI.user_error!("Set APP_REVIEW_DEMO_PASSWORD to the review account's password") if demo_password.empty?
+    # The lane runs in fastlane/. App Store Connect refuses a submission without it.
+    phone = File.read("metadata/review_information/phone_number.txt").strip
+    UI.user_error!("Fill in metadata/review_information/phone_number.txt") if phone.empty?
 
     connect_to_app_store
     archive(version: version)
@@ -77,7 +80,7 @@ platform :ios do
         add_id_info_uses_idfa: false
       },
       precheck_include_in_app_purchases: false,
-      # The other review fields come from metadata/en-US/review_information.
+      # The other review fields come from metadata/review_information.
       app_review_information: { demo_password: demo_password }
     }
     submission[:release_notes] = { "en-US" => whats_new } unless first_release
