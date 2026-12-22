@@ -447,10 +447,16 @@ final class SyncTests: XCTestCase {
         let replaced = Phone.recording + Data([9])
         phone.server.audio[path] = replaced
         phone.server.add(id: locus.id, text: "new", audioPath: path)
-        await phone.manager.performFullSync()
+        let isFinished = await phone.manager.performFullSync()
+        XCTAssertTrue(isFinished)
 
         XCTAssertEqual(phone.server.audioDownloads, [path])
-        let file = phone.documents.appendingPathComponent(try XCTUnwrap(try phone.locus(locus.id)).audioFileURL)
+        XCTAssertEqual(phone.server.audioUploads, [path])
+        let saved = try XCTUnwrap(try phone.locus(locus.id))
+        XCTAssertEqual(saved.transcription, "new")
+        let file = phone.documents.appendingPathComponent(saved.audioFileURL)
+        let files = try FileManager.default.contentsOfDirectory(atPath: phone.documents.path)
+        XCTAssertEqual(files, [saved.audioFileURL])
         XCTAssertEqual(try AudioEncryptionService.decrypt(data: Data(contentsOf: file)), replaced)
     }
 
