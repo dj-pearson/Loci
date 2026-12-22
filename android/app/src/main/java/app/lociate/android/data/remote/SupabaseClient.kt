@@ -1,16 +1,18 @@
 package app.lociate.android.data.remote
 
 import app.lociate.android.BuildConfig
+import app.lociate.android.util.AppConstants
 import app.lociate.android.util.CertificatePinning
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.FlowType
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
-import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
+import okhttp3.OkHttpClient
 
 /**
  * Supabase client singleton configured for the Lociate backend.
@@ -20,7 +22,10 @@ import javax.inject.Singleton
  * reads its pins from BuildConfig; empty values turn pinning off for local development.
  */
 @Singleton
-class SupabaseClientProvider @Inject constructor() {
+class SupabaseClientProvider @Inject constructor(
+    private val secureSessionManager: SecureSessionManager,
+    private val secureCodeVerifierCache: SecureCodeVerifierCache
+) {
 
     val client: SupabaseClient by lazy {
         createSupabaseClient(
@@ -33,7 +38,14 @@ class SupabaseClientProvider @Inject constructor() {
                     .build()
             }
             install(Auth) {
-                // Session auto-refresh is handled by the SDK
+                // Session auto-refresh is handled by the SDK.
+                sessionManager = secureSessionManager
+                codeVerifierCache = secureCodeVerifierCache
+                // PKCE: another app can claim the lociate:// scheme, but a code it
+                // intercepts is useless without the verifier stored on this device.
+                flowType = FlowType.PKCE
+                scheme = AppConstants.AUTH_CALLBACK_SCHEME
+                host = AppConstants.AUTH_CALLBACK_HOST
             }
             install(Postgrest)
             install(Storage)

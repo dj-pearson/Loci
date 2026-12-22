@@ -27,6 +27,11 @@ object AppConstants {
     const val MAX_LOGIN_ATTEMPTS_BEFORE_LOCKOUT = 10
     const val LOGIN_LOCKOUT_DURATION_MINUTES = 60
 
+    /** Where GoTrue sends the browser after an e-mail link. Must be in its redirect allow list. */
+    const val AUTH_CALLBACK_SCHEME = "lociate"
+    const val AUTH_CALLBACK_HOST = "auth-callback"
+    const val AUTH_CALLBACK_URL = "$AUTH_CALLBACK_SCHEME://$AUTH_CALLBACK_HOST"
+
     // Network
     const val CONNECT_TIMEOUT_SECONDS = 30L
     const val READ_TIMEOUT_SECONDS = 60L

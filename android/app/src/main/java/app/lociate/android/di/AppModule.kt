@@ -1,12 +1,11 @@
 package app.lociate.android.di
 
 import android.content.Context
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.GeofencingClient
-import com.google.android.gms.location.LocationServices
+import app.lociate.android.data.remote.SecureCodeVerifierCache
+import app.lociate.android.data.remote.SecureSessionManager
 import app.lociate.android.service.AudioCacheManager
-import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.AudioPlayerService
+import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.BillingService
 import app.lociate.android.service.LocationService
 import app.lociate.android.service.SpeechRecognitionService
@@ -14,6 +13,9 @@ import app.lociate.android.util.HapticManager
 import app.lociate.android.util.LoginAttemptTracker
 import app.lociate.android.util.NetworkMonitor
 import app.lociate.android.util.SecurePreferences
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.GeofencingClient
+import com.google.android.gms.location.LocationServices
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -71,6 +73,18 @@ object AppModule {
     fun provideSecurePreferences(
         @ApplicationContext context: Context
     ): SecurePreferences = SecurePreferences(context)
+
+    @Provides
+    @Singleton
+    fun provideSecureSessionManager(
+        securePreferences: SecurePreferences
+    ): SecureSessionManager = SecureSessionManager(securePreferences)
+
+    @Provides
+    @Singleton
+    fun provideSecureCodeVerifierCache(
+        securePreferences: SecurePreferences
+    ): SecureCodeVerifierCache = SecureCodeVerifierCache(securePreferences)
 
     @Provides
     @Singleton
