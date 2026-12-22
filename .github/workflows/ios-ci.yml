@@ -26,6 +26,28 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
+  interface-and-logic:
+    name: Interface checks and logic tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # US-303, US-306: controls have names and 44 points, and every view is used.
+      - name: Check the views
+        run: python3 scripts/check-views.py
+
+      # US-304: text and icons stand out from what is behind them, in light and dark.
+      - name: Check the contrast of the colors
+        run: python3 scripts/check-contrast.py
+
+      # US-308: the runner image comes with Swift.
+      - name: Test the logic that needs only Foundation
+        run: scripts/test-swift-linux.sh
+
   swiftlint:
     name: SwiftLint
     runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
