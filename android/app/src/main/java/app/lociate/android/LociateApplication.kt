@@ -3,25 +3,48 @@ package app.lociate.android
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import app.lociate.android.data.remote.api.AuthRepository
+import app.lociate.android.di.ApplicationScope
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.service.PushRegistrationService
 import app.lociate.android.service.SyncWorker
 import app.lociate.android.util.CrashReporting
+import app.lociate.android.util.SecurePreferences
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 @HiltAndroidApp
-class LociateApplication : Application() {
+class LociateApplication : Application(), Configuration.Provider {
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
 
     @Inject
     lateinit var pushRegistrationService: PushRegistrationService
 
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject
+    lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var securePreferences: SecurePreferences
+
+    @Inject
+    @ApplicationScope
+    lateinit var applicationScope: CoroutineScope
+
+    /**
+     * US-311: WorkManager reads this on first use. Without the Hilt factory it looks for
+     * a (Context, WorkerParameters) constructor, which neither worker has, and every sync
+     * and geofence job failed. The manifest removes the default initializer, which would
+     * otherwise run before this is available.
+     */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     override fun onCreate() {
         super.onCreate()
@@ -32,8 +55,12 @@ class LociateApplication : Application() {
 
         // US-199: first, so a crash anywhere in the rest of startup is reported.
         CrashReporting.initialize(this)
+        reportSecureStorageFailure()
 
         createNotificationChannels()
+
+        // US-312: off the main thread because it reads the encrypted session.
+        applicationScope.launch { authRepository.restoreAndObserveSession() }
 
         // US-197: request the FCM token and flush anything queued from a previous
         // session that could not reach the server. Off the main thread — this does
@@ -55,6 +82,15 @@ class LociateApplication : Application() {
         // US-194: the sync worker was never scheduled either, so even a working
         // upload would only have run on an explicit pull-to-refresh.
         SyncWorker.schedulePeriodicSync(this)
+    }
+
+    /** US-313: the store opens during injection, too early to report anything itself. */
+    private fun reportSecureStorageFailure() {
+        val failure = securePreferences.openFailure ?: return
+        CrashReporting.captureException(
+            failure,
+            mapOf("secure_storage" to securePreferences.storageState.name)
+        )
     }
 
     private fun createNotificationChannels() {

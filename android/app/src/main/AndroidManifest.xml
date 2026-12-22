@@ -50,6 +50,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Lociate"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -68,6 +69,14 @@
                 <data android:scheme="loci" android:host="locus" />
             </intent-filter>
 
+            <!-- US-312: where GoTrue returns after a confirmation or reset e-mail. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lociate" android:host="auth-callback" />
+            </intent-filter>
+
             <!-- https App Links. autoVerify requires
                  https://lociate.app/.well-known/assetlinks.json to list this
                  package and its Play App Signing SHA-256 fingerprint. Paths mirror
@@ -82,6 +91,20 @@
                 <data android:scheme="https" android:host="www.lociate.app" android:pathPrefix="/open" />
             </intent-filter>
         </activity>
+
+        <!-- US-311: LociateApplication supplies the WorkManager configuration, so the
+             default initializer must not run first. Only that entry is removed; the
+             provider also starts the Supabase SDK and the process lifecycle. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <!-- Geofence Broadcast Receiver -->
         <receiver
