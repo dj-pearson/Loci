@@ -1,4 +1,4 @@
-name: Release — App Store
+name: Release - App Store
 
 on:
   workflow_dispatch:
@@ -12,49 +12,63 @@ on:
         required: false
         type: string
         default: "Bug fixes and performance improvements."
+      first_release:
+        description: "First ever App Store version (no phased release, no What's New)"
+        required: false
+        type: boolean
+        default: false
 
-concurrency:
-  group: release-appstore
-  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   release:
     name: Build & Submit to App Store
-    runs-on: macos-15
-    timeout-minutes: 60
+    # Shared with testflight.yml; see the note there.
+    concurrency:
+      group: ios-distribution
+      cancel-in-progress: false
+    runs-on: macos-26
+    timeout-minutes: 120
+    # Add a required reviewer to this environment in the repository settings.
+    environment: production
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/Lociate/fastlane/Gemfile
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+      FASTLANE_OPT_OUT_USAGE: '1'
+      BUNDLE_FROZEN: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # No hardcoded Xcode path. supabase-swift pulls in swift-issue-reporting, which
-      # uses `internal import` — that requires Swift 6. Xcode 15.4 is Swift 5.10 and
-      # failed with ~90 "Access level on imports require
-      # '-enable-experimental-feature AccessLevelOnImport'" errors. The macos-15 image
-      # default is Xcode 16.x; this asserts it instead of trusting it silently, so a
-      # future image change produces one clear message rather than a wall of them.
-      - name: Verify the Swift toolchain
+      - name: Validate the request
+        env:
+          VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
         run: |
-          xcodebuild -version
-          swift --version
-          major=$(swift --version 2>&1 | sed -n 's/.*Swift version \([0-9]*\).*/\1/p' | head -1)
-          if [ "${major:-0}" -lt 6 ]; then
-            echo "::error::Swift ${major:-unknown} is too old — swift-issue-reporting requires Swift 6."
-            echo "Xcodes present on this runner:"
-            ls -d /Applications/Xcode*.app || true
+          .github/scripts/validate-version.sh "$VERSION"
+          if [ "$REF" != refs/heads/master ]; then
+            echo "::error::App Store releases are cut from master, not $REF."
             exit 1
           fi
 
-      - name: Cache SPM Dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-            ~/Library/Caches/org.swift.swiftpm
-          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: |
-            spm-${{ runner.os }}-
+      - name: Require green CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+        run: .github/scripts/require-green-ci.sh "$COMMIT" ci.yml ios-ci.yml
 
-      - name: Generate BuildSecrets
+      # App Store Connect accepts only uploads built with the iOS 26 SDK or later.
+      - name: Select an Xcode with the iOS 26 SDK
+        run: .github/scripts/select-xcode.sh 26
+
+      - name: Verify the Swift toolchain
+        run: .github/scripts/check-swift-version.sh
+
+      - name: Generate BuildSecrets.swift
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -62,78 +76,75 @@ jobs:
           TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
           CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
           CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
-          # A shipped build must have certificate pinning on. generate-secrets.sh
-          # treats CERT_PIN_HASH as optional so a fork PR can still build, so the
-          # requirement is asserted here, where it actually matters.
-          if [ -z "${CERT_PIN_HASH:-}" ]; then
-            echo "::error::CERT_PIN_HASH is not set. A release build must not ship with certificate pinning disabled."
+          # generate-secrets.sh allows an empty pin so CI can build. A build that
+          # leaves this repository must have pinning on.
+          if [ -z "$CERT_PIN_HASH" ]; then
+            echo "::error::CERT_PIN_HASH is not set. A shipped build must have certificate pinning on."
             exit 1
           fi
-          chmod +x scripts/generate-secrets.sh
-          # --ios, not bare: in auto mode a missing iOS secret is only a skipped
-          # platform, which would leave BuildSecrets.swift ungenerated and fail much
-          # later with a confusing compile error.
-          ./scripts/generate-secrets.sh --ios
+          if [ -z "$SENTRY_DSN" ]; then
+            echo "::warning::SENTRY_DSN is not set. This build will not report crashes."
+          fi
+          bash scripts/generate-secrets.sh --ios
 
-      - name: Install Fastlane
-        run: |
-          gem install fastlane --no-document
-          fastlane --version
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.4'
 
-      - name: Setup Match Certificates
+      # Nothing in this job is restored from a cache: a cache is writable by other
+      # workflows, and this job signs.
+      - name: Install fastlane
+        run: bundle install
+
+      - name: Archive and submit for review
         env:
           MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
           FASTLANE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          cd Lociate
-          fastlane match appstore --readonly
-
-      - name: Set Version & Build Number
-        run: |
-          cd Lociate
-          agvtool new-marketing-version ${{ inputs.version }}
-          agvtool new-version -all ${{ github.run_number }}
-
-      - name: Build & Submit to App Store
-        env:
           APP_STORE_CONNECT_API_KEY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_KEY: ${{ secrets.ASC_API_KEY }}
-          FASTLANE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          cd Lociate
-          fastlane app_store_release version:"${{ inputs.version }}" whats_new:"${{ inputs.whats_new }}"
+          MARKETING_VERSION: ${{ inputs.version }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+          FIRST_RELEASE: ${{ inputs.first_release }}
+        working-directory: Lociate
+        run: bundle exec fastlane app_store_release
 
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "v${{ inputs.version }}" \
-            --title "v${{ inputs.version }}" \
-            --notes "${{ inputs.whats_new }}" \
-            --target "${{ github.sha }}"
+      - name: Keep the debug symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-dsyms
+          path: Lociate/build/*.dSYM.zip
+          if-no-files-found: warn
+          retention-days: 90
 
-      - name: Notify on Success
-        if: success()
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: |
-          if [ -n "$SLACK_WEBHOOK_URL" ]; then
-            curl -s -X POST "$SLACK_WEBHOOK_URL" \
-              -H 'Content-Type: application/json' \
-              -d "{\"text\":\"Lociate v${{ inputs.version }} submitted to App Store review.\"}"
-          fi
-
-      - name: Notify on Failure
-        if: failure()
+      - name: Notify Slack
+        if: always()
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VERSION: ${{ inputs.version }}
+        run: .github/scripts/notify-slack.sh "Lociate iOS $VERSION App Store submission $JOB_STATUS. $RUN_URL"
+
+  github-release:
+    name: Create GitHub Release
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+          COMMIT: ${{ github.sha }}
         run: |
-          if [ -n "$SLACK_WEBHOOK_URL" ]; then
-            curl -s -X POST "$SLACK_WEBHOOK_URL" \
-              -H 'Content-Type: application/json' \
-              -d "{\"text\":\"Lociate v${{ inputs.version }} App Store release FAILED. Check: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}"
-          fi
+          printf '%s\n' "$WHATS_NEW" > notes.md
+          gh release create "v$VERSION" --title "v$VERSION" --notes-file notes.md --target "$COMMIT"

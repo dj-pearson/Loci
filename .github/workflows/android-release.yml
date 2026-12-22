@@ -1,4 +1,4 @@
-name: Android Release — Google Play
+name: Release - Google Play
 
 on:
   workflow_dispatch:
@@ -17,6 +17,14 @@ on:
         description: "Version name (e.g., 1.0.0)"
         required: true
         type: string
+      user_fraction:
+        description: "Production only: share of users, e.g. 0.1. Use 1 for everyone, which the first production release requires."
+        required: false
+        default: "0.1"
+        type: string
+
+permissions:
+  contents: read
 
 concurrency:
   group: android-release
@@ -26,41 +34,94 @@ jobs:
   release:
     name: Build & Upload to Google Play
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    # Add a required reviewer to `production` in the repository settings. The testing
+    # tracks use their own environment so they do not wait for one.
+    environment: ${{ inputs.track == 'production' && 'production' || 'play-testing' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the request
+        id: rollout
+        env:
+          VERSION: ${{ inputs.version_name }}
+          TRACK: ${{ inputs.track }}
+          FRACTION: ${{ inputs.user_fraction }}
+          REF: ${{ github.ref }}
+        run: |
+          .github/scripts/validate-version.sh "$VERSION"
+          if [ "$TRACK" = production ] && [ "$REF" != refs/heads/master ]; then
+            echo "::error::Production releases are cut from master, not $REF."
+            exit 1
+          fi
+          # Play rejects a fraction on a completed release, so it is sent only for a
+          # staged one.
+          if [ "$TRACK" != production ] || [[ "$FRACTION" =~ ^1(\.0+)?$ ]]; then
+            echo "status=completed" >> "$GITHUB_OUTPUT"
+          elif [[ "$FRACTION" =~ ^0?\.[0-9]*[1-9][0-9]*$ ]]; then
+            { echo "status=inProgress"; echo "fraction=$FRACTION"; } >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::user_fraction must be above 0 and at most 1, for example 0.1."
+            exit 1
+          fi
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Decode Keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
-
-      - name: Set Version
-        working-directory: android
-        run: |
-          sed -i "s/versionName = \".*\"/versionName = \"${{ inputs.version_name }}\"/" app/build.gradle.kts
-          sed -i "s/versionCode = [0-9]*/versionCode = ${{ github.run_number }}/" app/build.gradle.kts
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: true
 
       - name: Generate local.properties from secrets
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          REVENUECAT_ANDROID_API_KEY: ${{ secrets.REVENUECAT_ANDROID_API_KEY }}
           CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
           CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
-          REQUEST_SIGNING_KEY: ${{ secrets.REQUEST_SIGNING_KEY }}
-        run: bash scripts/generate-secrets.sh --android
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          for name in CERT_PIN_HASH REVENUECAT_ANDROID_API_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set. A Play build must not ship without it."
+              exit 1
+            fi
+          done
+          if [ -z "$SENTRY_DSN" ]; then
+            echo "::warning::SENTRY_DSN is not set. This build will not report crashes."
+          fi
+          bash scripts/generate-secrets.sh --android
+
+      # Before google-services.json exists: the Google Services plugin fails the debug
+      # variant unless that file also registers app.lociate.android.debug.
+      - name: Run Unit Tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest
+
+      - name: Decode the upload keystore and Firebase config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          for name in KEYSTORE_BASE64 GOOGLE_SERVICES_JSON; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret behind $name is not set."
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+          jq -e 'any(.client[]; .client_info.android_client_info.package_name == "app.lociate.android")' \
+            android/app/google-services.json > /dev/null ||
+            { echo "::error::google-services.json does not register app.lociate.android."; exit 1; }
 
       - name: Build Release Bundle
         working-directory: android
@@ -68,20 +129,37 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew bundleRelease
+          VERSION: ${{ inputs.version_name }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          ./gradlew bundleRelease -PappVersionName="$VERSION" -PappVersionCode="$BUILD"
+          grep -rq 'FCM_ENABLED = true' app/build/generated/source/buildConfig/release ||
+            { echo "::error::The bundle was built without Firebase, so push would be off."; exit 1; }
+
+      - name: Verify the bundle signature
+        run: .github/scripts/verify-android-bundle.sh android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Keep the bundle and R8 mapping
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-aab
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload to Google Play
-        uses: r0adkll/upload-google-play@v1
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: app.lociate.android
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
           track: ${{ inputs.track }}
-          status: completed
+          status: ${{ steps.rollout.outputs.status }}
+          userFraction: ${{ steps.rollout.outputs.fraction }}
 
-      - name: Upload Release Bundle Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-aab
-          path: android/app/build/outputs/bundle/release/app-release.aab
-          retention-days: 30
+      - name: Remove decoded credentials
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/app/google-services.json android/local.properties
