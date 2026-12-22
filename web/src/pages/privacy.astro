@@ -36,7 +36,7 @@ const processors: [string, string, string][] = [
   [
     'Sentry',
     'Crash and error reports from the apps and our server',
-    'Phone model, system and app version, and where the code failed. No notes, audio or location',
+    'Phone model, system and app version, and where the code failed. On iPhone, the scrambled (hashed) account id if you are signed in. No notes, audio or location',
   ],
   [
     'TelemetryDeck, on iPhone',
@@ -94,8 +94,8 @@ const processors: [string, string, string][] = [
   </p>
   <p>
     <strong>Location</strong> is used for three things: pinning a note when you save
-    it, showing you on the map, and alerting you when you come within about
-    {LIMITS.radiusMeters} meters of a note. The phone's own location system watches
+    it, showing you on the map, and alerting you when you come within
+    about {LIMITS.radiusMeters} meters of a note. The phone's own location system watches
     for that, including while the app is closed if you allow it. We don't record your
     movements, and we don't receive your location unless you save a note and sync it.
   </p>
@@ -111,7 +111,7 @@ const processors: [string, string, string][] = [
     <li>Your email address, or the identifier Apple gives us if you use Sign in with Apple.</li>
     <li>Your display name, which other people in your household can see.</li>
     <li>Your plan, a push token for your phone, your time zone, and whether you want the weekly summary.</li>
-    <li>A record of failed password sign-ins, described under "How long we keep it".</li>
+    <li>A record of sign-ins and account changes with your email address and IP address, and of failed password sign-ins, described under "How long we keep it".</li>
   </ul>
   <h3>If sync or sharing is on</h3>
   <ul>
@@ -166,8 +166,13 @@ const processors: [string, string, string][] = [
     your name or email. Android has no usage analytics.
   </p>
   <p>
+    You can turn this off under Settings, Privacy, Share Usage Statistics.
+  </p>
+  <p>
     Crash reports from both apps go to Sentry. Screenshots are off, and we remove
-    personal details before a report is sent.
+    emails and coordinates before a report is sent. On iPhone, a report also carries
+    the same scrambled account id if you're signed in, so it is linked to your account.
+    The Android app sends no id.
   </p>
 
   <h2>How long we keep it</h2>
@@ -176,6 +181,7 @@ const processors: [string, string, string][] = [
     <li><strong>Synced notes:</strong> until you delete them. A deleted note loses its text and place name on our server straight away. The remaining record is erased 30 days later, which gives your other devices time to hear about it.</li>
     <li><strong>Your account:</strong> until you delete it.</li>
     <li><strong>Failed password sign-ins:</strong> we store the account and the time for up to 30 days, to stop people guessing passwords. A successful sign-in clears them.</li>
+    <li><strong>Sign-in records:</strong> each sign-in and account change, with your email address and IP address, for up to 30 days, so that we can investigate misuse. They're deleted together with your account.</li>
     <li><strong>Backups:</strong> we keep encrypted backups of the server for up to 30 days, stored with a separate hosting company. Deleted data disappears from them as they expire.</li>
     <li><strong>Server logs:</strong> our server and hosting providers log requests, which can include your IP address, for security and troubleshooting.</li>
   </ul>
@@ -184,6 +190,7 @@ const processors: [string, string, string][] = [
   <ul>
     <li><strong>See and correct:</strong> every note is in the app, where you can edit or delete it.</li>
     <li><strong>Export:</strong> Settings has an option to export your notes and recordings.</li>
+    <li><strong>Usage statistics:</strong> on iPhone, turn off Share Usage Statistics under Settings, Privacy.</li>
     <li><strong>Permissions:</strong> turn off location, microphone, speech recognition or notifications in your phone's settings at any time. The rest of the app keeps working.</li>
     <li><strong>Stay offline:</strong> use the app without an account and nothing is synced.</li>
     <li><strong>Delete your account:</strong> choose Delete Account in Settings. You'll be asked to sign in again, then your account, notes and recordings are removed from our server and that phone.</li>

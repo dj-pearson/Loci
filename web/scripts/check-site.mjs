@@ -65,6 +65,9 @@ for (const page of pages) {
   if (/<form[\s>]/.test(html)) fail('has a form, and the repo has no endpoint for one');
 
   const text = html.replace(/<(script|svg|head)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ');
+  // A line break between a word and an {expression} loses its space in the build.
+  const joined = text.match(/\p{Ll}+\d+/u);
+  if (joined) fail(`has no space in "${joined[0]}"`);
   if ((text.match(/\u2014/g) ?? []).length > 1) fail('uses more than one em dash');
   if ((html.match(/<h1[\s>]/g) ?? []).length !== 1) fail('should have exactly one h1');
 

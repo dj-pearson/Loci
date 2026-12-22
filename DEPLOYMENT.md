@@ -182,9 +182,8 @@ done
 ```
 
 Use the second value for `CERT_PIN_HASH`. Let's Encrypt can switch intermediates at any
-renewal, and then only the backup pin, a root, keeps the apps connected. So set both. On iOS the backup defaults to ISRG Root X1
-(`C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`); set `CERT_BACKUP_PIN_HASH` to that value
-explicitly so that Android gets it too. An empty `CERT_PIN_HASH` turns pinning off, and
+renewal, and then only the backup pin, a root, keeps the apps connected. So set both. The backup defaults to ISRG Root X1
+(`C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`) on both platforms. An empty `CERT_PIN_HASH` turns pinning off, and
 the release workflows refuse to build without it.
 
 ---
@@ -273,10 +272,20 @@ raise it in Play Console. The first production release has to go to everyone, so
 ## 8. Marketing site
 
 `web/` deploys through the Cloudflare Pages Git integration. `web/wrangler.toml` holds the
-project settings and lists the build variables. `APPLE_TEAM_ID` and
-`ANDROID_SHA256_CERT_FP` (the Play App Signing fingerprint) have to be set for production
-**and** preview, or the build stops: without them universal links and App Links break
-without any error on the phone.
+project settings and the build variables, under `[vars]`. Pages takes them from that file and
+from nowhere else: with the file in place, the variables in the dashboard can't be edited. All
+of them are public values.
+
+| Variable | Needed | Value |
+|---|---|---|
+| `APPLE_TEAM_ID` | yes | 10 characters, Membership details |
+| `ANDROID_SHA256_CERT_FP` | yes | The **Play App Signing** SHA-256 fingerprint |
+| `PUBLIC_APP_STORE_ID` | once the iPhone app is live | The digits in the App Store address |
+| `PUBLIC_PLAY_STORE_URL` | once the Android app is live | The full Play address |
+
+The build stops while either of the first two is empty: without them universal links and App
+Links break without any error on the phone. Until one of the last two is set, the site says
+that Lociate isn't in either store.
 
 Both apps claim links on `lociate.app` and `www.lociate.app`, so attach both domains to the
 Pages project and don't redirect one to the other. After the first deploy, check the two
@@ -320,6 +329,9 @@ release at 100% cannot be halted this way, which is why production starts staged
 1. In Coolify, open the resource > Deployments and redeploy the last good commit.
 2. `curl -s https://edge.lociate.app/api/health` must return 200.
 
+A commit from before December 2026 also brings back older images of GoTrue, Storage,
+PostgREST and Kong with known security holes. Take the image tags of the newest commit with it.
+
 Code rolls back; the database does not. Migrations only go forward, so an old build must
 be able to run on the new schema. If a migration itself did the damage, write the next
 numbered migration to correct it. Restore a backup only for lost or corrupted data, since
@@ -344,6 +356,7 @@ the next push brings the problem back.
 | Backup key (`BACKUP_AGE_RECIPIENT`) | if the private key is exposed | `age-keygen` for a new pair, set the public key, redeploy. Keep the old private key for 28 days; the older backups need it |
 | Upload keystore | only if exposed or lost | Play Console > App integrity > Request upload key reset |
 | `REVENUECAT_WEBHOOK_SECRET` (Coolify) | if exposed | Set the same value in Coolify and in the RevenueCat webhook, back to back. RevenueCat retries what failed in between |
+| `REVENUECAT_SECRET_API_KEY` (Coolify) | if exposed, or when someone leaves | Make a new V1 secret key in RevenueCat, set it, redeploy, then revoke the old one |
 | `JWT_SECRET` (Coolify) | if exposed | Issue new `ANON_KEY` and `SERVICE_ROLE_KEY` with it. This signs everyone out **and** breaks every installed app until it updates, because the anon key is built in |
 
 **Pins.** An installed app knows only the two pins it was built with. Ship a release whose

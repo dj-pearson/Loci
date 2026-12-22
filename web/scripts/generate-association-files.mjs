@@ -5,8 +5,8 @@
  * The committed AASA file contained the literal string `TEAM_ID`, which makes
  * every iOS universal link fail silently, and there was no assetlinks.json at
  * all, so Android App Links could not be verified. Both are generated from
- * environment variables at build time so the real values live in the Cloudflare
- * Pages project settings rather than in the repo.
+ * environment variables at build time. For Cloudflare Pages those are the [vars]
+ * in web/wrangler.toml.
  *
  *   APPLE_TEAM_ID          10-char Apple Developer Team ID (e.g. A1B2C3D4E5)
  *   ANDROID_SHA256_CERT_FP Play App Signing SHA-256 fingerprint, colon-separated
@@ -43,7 +43,7 @@ function required(name, placeholder, format, expected) {
   if (isProduction) {
     console.error(
       `[association] ${name} is not set. Universal links / App Links cannot be ` +
-        `verified without it. Set it in the Cloudflare Pages project settings.`
+        `verified without it. Set it under [vars] in web/wrangler.toml.`
     );
     process.exit(1);
   }

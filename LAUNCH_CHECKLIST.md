@@ -46,7 +46,9 @@ This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, th
 - [ ] **⚠️** Fastlane match private repo created and `bundle exec fastlane create_certificates` run once on a Mac, so that profiles exist for both App IDs (`DEPLOYMENT.md` §2.3)
 - [ ] **⚠️** App Store Connect API key created → GitHub secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY` (the last one is the `.p8` file **base64-encoded**)
 - [ ] App record created in App Store Connect with Bundle ID `app.lociate.ios`
+- [ ] **⚠️** Paid Apps Agreement active in App Store Connect, with bank account and tax forms. Without it no build gets any product and the paywall is empty (LAUNCH_RUNBOOK.md §4.0)
 - [ ] Six products created with the IDs the app asks for: `premium_monthly`, `premium_yearly`, `family_monthly`, `family_yearly`, `lifetime_individual`, `lifetime_family` (LAUNCH_RUNBOOK.md §4)
+- [ ] **⚠️** Version `1.0.0` created, and all six products selected on it under In-App Purchases and Subscriptions, **before** the release workflow runs. It submits for review at once (LAUNCH_RUNBOOK.md §11)
 - [ ] 🔶 TestFlight internal testing group configured
 - [ ] App privacy questionnaire answered (see LAUNCH_RUNBOOK.md Appendix C)
 
@@ -110,12 +112,24 @@ in RevenueCat; the webhook then updates the server.
 - [ ] Play Data safety form answered for the Android app. Apple and Google both compare
       declarations against observed behaviour. The App Store answers are in
       LAUNCH_RUNBOOK.md Appendix C and must match `Lociate/PrivacyInfo.xcprivacy`:
-      - Location (precise): collected, linked, **not** shared, app functionality
-      - Audio: collected, linked, not shared, app functionality
-      - Email + name: collected, linked, not shared, account management
-      - Purchase history: collected, linked, not shared, app functionality
-      - App activity: **not** collected; the Android app has no analytics
-      - Crash logs: collected if `SENTRY_DSN` is set, diagnostics
+
+      | Play data type | Collected | Optional for the user | Purpose |
+      |---|---|---|---|
+      | Location: precise and approximate | yes | yes, only notes that sync | App functionality |
+      | Audio: voice or sound recordings | yes | yes, only notes that sync | App functionality |
+      | App activity: other user-generated content (transcripts, categories, place names) | yes | yes, only notes that sync | App functionality |
+      | Personal info: email address | yes | yes, no account needed | Account management, app functionality |
+      | Personal info: name | yes | yes | Account management, app functionality |
+      | Personal info: user IDs | yes | yes | Account management, app functionality |
+      | Financial info: purchase history | yes | yes | App functionality |
+      | Device or other IDs (the Firebase push token) | yes | yes | App functionality |
+      | App info and performance: crash logs, diagnostics | yes, if `SENTRY_DSN` is set | no | Analytics |
+      | App activity: app interactions; contacts, photos, messages, web history | **no** | | |
+
+      "Shared" is **no** throughout: Contabo, RevenueCat, Google, Sentry and the mail
+      provider work for us, and Play doesn't count service providers. "Processed
+      ephemerally" is no. Play counts data as collected when it leaves the phone, so the
+      answers stay "yes" although a phone without an account sends none of its notes
 - [ ] Data deletion URL provided (Play requires one): `https://lociate.app/support/#delete-account`
 - [ ] "Data is encrypted in transit" — yes; "users can request deletion" — yes
       (Settings → Delete Account, backed by `/functions/v1/api/account/delete`)
@@ -511,9 +525,10 @@ The AASA file previously contained the literal placeholder `TEAM_ID`, and no
 on Android. Both files are now generated at build time by
 `web/scripts/generate-association-files.mjs`.
 
-- [ ] **⚠️** `APPLE_TEAM_ID` set in the Cloudflare Pages project (build fails
+- [ ] **⚠️** `APPLE_TEAM_ID` filled in under `[vars]` in `web/wrangler.toml`. While the
+      file is there Pages takes no variables from the dashboard (the build fails
       without it in production, by design)
-- [ ] **⚠️** `ANDROID_SHA256_CERT_FP` set to the **Play App Signing** SHA-256
+- [ ] **⚠️** `ANDROID_SHA256_CERT_FP` in the same place, set to the **Play App Signing** SHA-256
       fingerprint — not the local upload keystore, since Play re-signs the bundle
       (Play Console → Setup → App signing)
 - [ ] Verify both files are served as `application/json` with no redirect:
@@ -534,6 +549,13 @@ on Android. Both files are now generated at build time by
       `adb shell am start -a android.intent.action.VIEW -d "lociate://locus/<uuid>"`
 - [ ] Associated Domains capability enabled on the App ID (§2) — without it iOS
       never fetches the AASA file
+
+## 9c. After the stores approve
+
+- [ ] `PUBLIC_APP_STORE_ID` and `PUBLIC_PLAY_STORE_URL` filled in under `[vars]` in
+      `web/wrangler.toml` and pushed. Until then every page says that Lociate isn't in
+      either store. Then check the store buttons, the banner in Safari on an iPhone and an
+      `/open/` page (LAUNCH_RUNBOOK.md §11)
 
 ## 10. Go/no-go gate
 
