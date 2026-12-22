@@ -31,7 +31,8 @@
 # Android optional environment variables (emitted empty if unset):
 #   CERT_PIN_HASH            — Primary certificate pin (SPKI SHA-256, base64)
 #   CERT_BACKUP_PIN_HASH     — Backup certificate pin
-#   REQUEST_SIGNING_KEY      — HMAC-SHA256 secret for request signing (Android only)
+#   REVENUECAT_ANDROID_API_KEY  RevenueCat public Google key; empty leaves purchases
+#                              unconfigured, and android-release.yml requires it
 #   SENTRY_DSN               — Crash reporting DSN (shared with iOS)
 
 set -euo pipefail
@@ -193,7 +194,7 @@ generate_android() {
         echo "MAPS_API_KEY=${MAPS_API_KEY}"
         echo "CERT_PIN_HASH=${CERT_PIN_HASH:-}"
         echo "CERT_BACKUP_PIN_HASH=${CERT_BACKUP_PIN_HASH:-}"
-        echo "REQUEST_SIGNING_KEY=${REQUEST_SIGNING_KEY:-}"
+        echo "REVENUECAT_ANDROID_API_KEY=${REVENUECAT_ANDROID_API_KEY:-}"
         echo "SENTRY_DSN=${SENTRY_DSN:-}"
     } > "$ANDROID_OUTPUT"
     echo "Android local.properties generated at $ANDROID_OUTPUT"
@@ -201,11 +202,10 @@ generate_android() {
 
 fail_missing() {
     local platform=$1
-    shift
+    local names=$2
     echo "ERROR: The following required environment variables for $platform are empty or unset:" >&2
-    for var in "$@"; do
-        echo "  - $var" >&2
-    done
+    # check_vars returns the names separated by spaces.
+    echo "$names" | tr ' ' '\n' | sed 's/^/  - /' >&2
     echo "" >&2
     echo "Set them in your environment or in CI secrets before running this script." >&2
     echo "For local development, copy the matching .example file instead." >&2
@@ -218,13 +218,13 @@ fail_missing() {
 did_generate=false
 
 if [ "$MODE" = "ios" ] || [ "$MODE" = "all" ]; then
-    missing=$(check_vars "${ios_required[@]}") || fail_missing "iOS" $missing
+    missing=$(check_vars "${ios_required[@]}") || fail_missing "iOS" "$missing"
     generate_ios
     did_generate=true
 fi
 
 if [ "$MODE" = "android" ] || [ "$MODE" = "all" ]; then
-    missing=$(check_vars "${android_required[@]}") || fail_missing "Android" $missing
+    missing=$(check_vars "${android_required[@]}") || fail_missing "Android" "$missing"
     generate_android
     did_generate=true
 fi
