@@ -5,6 +5,7 @@ import app.lociate.android.data.local.converter.toEntity
 import app.lociate.android.data.local.dao.LocusDao
 import app.lociate.android.domain.model.Locus
 import app.lociate.android.domain.model.LocusCategory
+import app.lociate.android.domain.model.SyncStatus
 import app.lociate.android.domain.repository.LocusRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -44,8 +45,14 @@ class LocusRepositoryImpl @Inject constructor(
         locusDao.insert(locus.toEntity())
     }
 
+    /** Only screens call this, so it is always a change the server has not seen. */
     override suspend fun update(locus: Locus) {
-        locusDao.update(locus.toEntity())
+        val status = if (locus.syncStatus == SyncStatus.SYNCED) {
+            SyncStatus.MODIFIED
+        } else {
+            locus.syncStatus
+        }
+        locusDao.update(locus.copy(syncStatus = status, needsSync = true).toEntity())
     }
 
     override suspend fun archive(id: String) {
