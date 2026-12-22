@@ -61,6 +61,8 @@ INFO_PLIST_KEYS = [
     "NSMicrophoneUsageDescription",
     "NSSpeechRecognitionUsageDescription",
 ]
+# Its entries are looked up by purpose key, not by the name of the dictionary.
+PURPOSE_DICTIONARY = "NSLocationTemporaryUsageDescriptionDictionary"
 
 
 def swift_sources() -> list[str]:
@@ -125,8 +127,9 @@ def build_info_catalog() -> dict:
     plist = plistlib.load(open(plist_path, "rb"))
 
     strings: dict[str, dict] = {}
-    for key in INFO_PLIST_KEYS:
-        value = plist.get(key)
+    purposes = plist.get(PURPOSE_DICTIONARY, {})
+    for key in [*INFO_PLIST_KEYS, *purposes]:
+        value = purposes.get(key) or plist.get(key)
         if key == "CFBundleDisplayName":
             value = "Lociate"
         if not value:

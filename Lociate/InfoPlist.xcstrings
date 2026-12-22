@@ -55,6 +55,17 @@
           }
         }
       }
+    },
+    "PinNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lociate needs your precise location to pin this note to the right spot."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
