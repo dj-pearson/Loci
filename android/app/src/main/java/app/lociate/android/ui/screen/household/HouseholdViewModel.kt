@@ -8,18 +8,15 @@ import app.lociate.android.domain.model.HouseholdMember
 import app.lociate.android.domain.model.MemberRole
 import app.lociate.android.domain.model.SubscriptionTier
 import dagger.hilt.android.lifecycle.HiltViewModel
-// `auth` is an extension property on SupabaseClient. The import was missing, but the
-// compiler could not say so: `SupabaseClientProvider.client` did not resolve, so
-// every member access on it already had an error type.
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
-import javax.inject.Inject
 
 data class HouseholdUiState(
     val household: Household? = null,
@@ -214,7 +211,9 @@ private data class HouseholdDto(
         name = name,
         ownerId = UUID.fromString(ownerId),
         inviteCode = inviteCode,
-        inviteExpiresAt = java.time.Instant.parse(inviteExpiresAt ?: java.time.Instant.now().plusSeconds(86400 * 7).toString()),
+        inviteExpiresAt = java.time.Instant.parse(
+            inviteExpiresAt ?: java.time.Instant.now().plusSeconds(86400 * 7).toString()
+        ),
         createdAt = java.time.Instant.parse(createdAt ?: java.time.Instant.now().toString())
     )
 }

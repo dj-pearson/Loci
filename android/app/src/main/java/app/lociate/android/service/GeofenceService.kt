@@ -6,19 +6,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import app.lociate.android.domain.model.Locus
+import app.lociate.android.util.AppConstants
+import app.lociate.android.util.AppPermissions
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingClient
 import com.google.android.gms.location.GeofencingRequest
-import app.lociate.android.domain.model.Locus
-import app.lociate.android.util.AppConstants
-import timber.log.Timber
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 @Singleton
 class GeofenceService @Inject constructor(
-    private val context: Context,
-    private val geofencingClient: GeofencingClient
+    @ApplicationContext private val context: Context,
+    private val geofencingClient: GeofencingClient,
+    private val appPermissions: AppPermissions
 ) {
     private val geofencePendingIntent: PendingIntent by lazy {
         val intent = Intent(context, GeofenceBroadcastReceiver::class.java).apply {
@@ -45,7 +48,12 @@ class GeofenceService @Inject constructor(
                 context, Manifest.permission.ACCESS_FINE_LOCATION
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            Timber.w("Missing location permission for geofences")
+            Timber.w("Missing precise location permission for geofences")
+            return
+        }
+        // Play Services rejects geofences without this from Android 10 on.
+        if (!appPermissions.hasBackgroundLocation) {
+            Timber.w("Missing background location permission for geofences")
             return
         }
 

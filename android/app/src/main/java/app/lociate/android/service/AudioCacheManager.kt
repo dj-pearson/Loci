@@ -1,10 +1,11 @@
 package app.lociate.android.service
 
 import android.content.Context
-import timber.log.Timber
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * LRU cache manager for audio files.
@@ -12,7 +13,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class AudioCacheManager @Inject constructor(
-    private val context: Context
+    @ApplicationContext private val context: Context
 ) {
     companion object {
         private const val CACHE_DIR_NAME = "audio_cache"
@@ -73,7 +74,7 @@ class AudioCacheManager @Inject constructor(
             val fileSize = file.length()
             file.delete()
             currentSize -= fileSize
-            Timber.d("Evicted cached audio: ${file.name} (${fileSize} bytes)")
+            Timber.d("Evicted cached audio: ${file.name} ($fileSize bytes)")
         }
     }
 }
