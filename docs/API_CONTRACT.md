@@ -299,13 +299,13 @@ Readiness and process liveness.
 | `apply_revenuecat_transfer(p_event_id text, p_from uuid[], p_to uuid[], p_event_timestamp_ms bigint)` | Same shape. Moves the highest tier held by `p_from` to `p_to` and sets `p_from` to `free` |
 | `weekly_digest_batch(p_now timestamptz, p_after uuid, p_limit int, p_ignore_schedule boolean)` | Rows `user_id, apns_token, fcm_token, weekly_count, total_count, top_location` in `user_id` order. Only users with a token, `digest_enabled`, a note in the last 30 days, and a local time of Sunday 10:00-10:59 (UTC when `timezone` is unset or unknown). Run hourly; page by passing the last `user_id` as `p_after` |
 | `claim_share_notification(p_locus_id uuid, p_user_id uuid)` | jsonb `{status, author_name, recipients: [{user_id, apns_token, fcm_token}]}`; `status` is `claimed`, `already_sent`, `not_shared`, `not_author` or `not_found`. Claims once per note and household |
-| `expired_deleted_loci(p_retention_days int, p_limit int)` | Rows `id, user_id, audio_path` of tombstones past retention |
+| `expired_deleted_loci(p_retention_days int, p_limit int)` | Rows `id, user_id, audio_paths` (text[], the objects that exist) of tombstones past retention |
 | `purge_deleted_loci(p_ids uuid[], p_retention_days int)` | Number of rows deleted. Skips any id that is not a tombstone past retention |
 | `cleanup_login_attempts(p_retention_days int)` | Number of rows deleted |
 | `health_check_ping()` | `true` |
 
 Scheduled jobs: digest hourly at minute 0; `cleanup_login_attempts(30)` daily; deleted-note
-purge daily: read `expired_deleted_loci(30, 500)`, remove `audio_path` from storage, pass
+purge daily: read `expired_deleted_loci(30, 500)`, remove `audio_paths` from storage, pass
 the ids whose removal succeeded to `purge_deleted_loci`, log the count, and repeat until
 a batch comes back short or nothing could be removed.
 
