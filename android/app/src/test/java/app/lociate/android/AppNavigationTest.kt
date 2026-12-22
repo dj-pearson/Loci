@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
+import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.data.local.converter.toEntity
 import app.lociate.android.data.local.dao.LocusDao
@@ -158,6 +159,9 @@ class AppNavigationTest {
 
     private fun text(res: Int) = context.getString(res)
 
+    private fun syncJobs() = WorkManager.getInstance(context)
+        .getWorkInfosForUniqueWork("loci_sync_once").get().map { it.id }.toSet()
+
     private fun awaitText(text: String) = compose.waitUntil(10_000) {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -266,9 +270,14 @@ class AppNavigationTest {
         compose.onNodeWithText(text(R.string.nav_settings)).performClick()
         compose.onNodeWithText(text(R.string.archived_title)).performScrollTo().performClick()
         awaitText(note.transcription)
+        // The launch queued a sync, and a waiting one would take this change along.
+        WorkManager.getInstance(context).cancelUniqueWork("loci_sync_once").result.get()
+        val before = syncJobs()
         compose.onNodeWithContentDescription(text(R.string.restore_note)).performClick()
         awaitText(text(R.string.archived_empty))
         assertThat(runBlocking { locusDao.getById(id) }!!.isArchived).isFalse()
+        // The sync is queued last, after the screen has already changed.
+        compose.waitUntil(5_000) { (syncJobs() - before).isNotEmpty() }
     }
 
     @Test
