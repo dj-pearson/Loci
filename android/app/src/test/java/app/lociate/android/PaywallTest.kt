@@ -2,6 +2,7 @@ package app.lociate.android
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** US-329: nothing is priced or sold without the store, and the terms are next to the button. */
 @RunWith(AndroidJUnit4::class)
@@ -97,6 +99,18 @@ class PaywallTest {
         )) {
             compose.onNodeWithText(text(link)).assertExists()
         }
+    }
+
+    /** With real text sizes: a chip narrower than a fingertip is centred in its touch area. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTermsStartAtTheSameEdgeAsThePlans() {
+        store.offers = offers
+        show()
+        fun left(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.left
+        val chip = left(compose.onNodeWithText(text(R.string.paywall_term_monthly)))
+        val intro = text(R.string.paywall_intro, SubscriptionTier.FREE.maxLoci)
+        assertThat(chip).isEqualTo(left(compose.onNodeWithText(intro)))
     }
 
     @Test

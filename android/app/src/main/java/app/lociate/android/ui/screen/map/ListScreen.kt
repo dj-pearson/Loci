@@ -42,7 +42,6 @@ import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +75,7 @@ import app.lociate.android.ui.component.CategoryFilterChips
 import app.lociate.android.ui.component.DeleteNotesDialog
 import app.lociate.android.ui.component.EmptyStateView
 import app.lociate.android.ui.component.ErrorBanner
+import app.lociate.android.ui.component.LociateTopBar
 import app.lociate.android.ui.component.NoteRow
 import app.lociate.android.ui.component.OfflineBanner
 import app.lociate.android.ui.component.SkeletonLocusList
@@ -258,7 +258,6 @@ private fun CenteredMessage(content: @Composable () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ListBar(
     sort: NoteSort,
@@ -270,13 +269,9 @@ private fun ListBar(
 ) {
     var isSortOpen by remember { mutableStateOf(false) }
     var isMenuOpen by remember { mutableStateOf(false) }
-    TopAppBar(
-        title = {
-            Text(
-                text = stringResource(R.string.notes_title),
-                style = MaterialTheme.typography.headlineMedium
-            )
-        },
+    LociateTopBar(
+        title = stringResource(R.string.notes_title),
+        style = MaterialTheme.typography.headlineMedium,
         actions = {
             IconButton(onClick = onSearchClick) {
                 Icon(
@@ -343,7 +338,6 @@ private val NoteSort.label: Int
         NoteSort.OLDEST -> R.string.sort_oldest
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectionBar(
     count: Int,
@@ -351,8 +345,8 @@ private fun SelectionBar(
     onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
-    TopAppBar(
-        title = { Text(pluralStringResource(R.plurals.notes_selected, count, count)) },
+    LociateTopBar(
+        title = pluralStringResource(R.plurals.notes_selected, count, count),
         navigationIcon = {
             IconButton(onClick = onClose) {
                 Icon(

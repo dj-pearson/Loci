@@ -44,7 +44,6 @@ import app.lociate.android.domain.model.PlanOffer
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.ui.component.ChoiceChip
 import app.lociate.android.ui.component.ScrollingScreen
-import app.lociate.android.ui.component.alignTextButton
 import app.lociate.android.ui.component.findActivity
 import app.lociate.android.ui.component.openLink
 import app.lociate.android.util.AppConstants
@@ -126,7 +125,6 @@ private fun TermChips(
     onSelect: (PaywallTerm) -> Unit
 ) {
     FlowRow(
-        modifier = Modifier.alignTextButton(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         terms.forEach { term ->

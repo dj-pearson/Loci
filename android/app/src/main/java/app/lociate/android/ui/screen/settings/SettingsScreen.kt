@@ -31,13 +31,11 @@ import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,6 +59,7 @@ import app.lociate.android.data.remote.api.ApiFailure
 import app.lociate.android.data.remote.api.SyncProgress
 import app.lociate.android.domain.model.SubscriptionTier
 import app.lociate.android.service.SyncProblem
+import app.lociate.android.ui.component.LociateTopBar
 import app.lociate.android.ui.component.SettingsItem
 import app.lociate.android.ui.component.SettingsSection
 import app.lociate.android.ui.component.SettingsToggle
@@ -74,7 +73,6 @@ import app.lociate.android.util.AppConstants
 import app.lociate.android.util.InputSanitizer
 import app.lociate.android.util.formatTimeOfDay
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onSignInClick: () -> Unit,
@@ -161,13 +159,9 @@ fun SettingsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium
-                )
-            }
+        LociateTopBar(
+            title = stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.headlineMedium
         )
         Column(
             modifier = Modifier
