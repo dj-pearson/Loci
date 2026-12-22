@@ -182,9 +182,12 @@ jobs:
 
       - name: Install psql and age
         # The client must match the server's major version, as it does in production. A
-        # newer pg_restore sends settings that an older server rejects.
+        # newer pg_restore sends settings that an older server rejects. Ubuntu carries one
+        # major version only, so this one comes from the PostgreSQL project's repository.
         run: |
           sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-client-16 age
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
 
