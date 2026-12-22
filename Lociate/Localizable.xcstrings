@@ -13,9 +13,6 @@
     "7-day free trial": {
       "extractionState": "manual"
     },
-    "A parking tip? A restaurant rec? Something you want to remember next time?": {
-      "extractionState": "manual"
-    },
     "AI Categorization": {
       "extractionState": "manual"
     },
@@ -40,13 +37,31 @@
     "Add Note": {
       "extractionState": "manual"
     },
+    "Alerts arrive when you return to a place, even with the app closed.": {
+      "extractionState": "manual"
+    },
+    "Alerts only arrive while Lociate is open. Set location to Always to get them any time.": {
+      "extractionState": "manual"
+    },
     "All": {
+      "extractionState": "manual"
+    },
+    "Allow Always": {
       "extractionState": "manual"
     },
     "Already have an account?": {
       "extractionState": "manual"
     },
+    "Always": {
+      "extractionState": "manual"
+    },
     "An error occurred.": {
+      "extractionState": "manual"
+    },
+    "An unnamed place": {
+      "extractionState": "manual"
+    },
+    "Another app or a call interrupted the recording. Everything up to then is kept.": {
       "extractionState": "manual"
     },
     "App preferences and account": {
@@ -71,12 +86,6 @@
       "extractionState": "manual"
     },
     "Audio engine error: \\(message)": {
-      "extractionState": "manual"
-    },
-    "Audio level indicator": {
-      "extractionState": "manual"
-    },
-    "Audio waveform": {
       "extractionState": "manual"
     },
     "Authenticate to access your notes": {
@@ -223,9 +232,6 @@
     "Deselect All": {
       "extractionState": "manual"
     },
-    "Determining location": {
-      "extractionState": "manual"
-    },
     "Device Security Warning": {
       "extractionState": "manual"
     },
@@ -236,6 +242,9 @@
       "extractionState": "manual"
     },
     "Discard": {
+      "extractionState": "manual"
+    },
+    "Dismiss": {
       "extractionState": "manual"
     },
     "Dismiss error": {
@@ -409,6 +418,9 @@
     "Find voice notes by keyword, category, or location name.": {
       "extractionState": "manual"
     },
+    "Finishing your recording...": {
+      "extractionState": "manual"
+    },
     "Food": {
       "extractionState": "manual"
     },
@@ -472,13 +484,13 @@
     "Hybrid": {
       "extractionState": "manual"
     },
-    "I'll do this later": {
-      "extractionState": "manual"
-    },
     "If this email is available, you will receive a confirmation.": {
       "extractionState": "manual"
     },
     "If this email is registered, a password reset link has been sent.": {
+      "extractionState": "manual"
+    },
+    "If you pass a note during quiet hours, the alert arrives when they end.": {
       "extractionState": "manual"
     },
     "Incorrect password. Please try again.": {
@@ -509,6 +521,9 @@
       "extractionState": "manual"
     },
     "Last Sync": {
+      "extractionState": "manual"
+    },
+    "Later": {
       "extractionState": "manual"
     },
     "Launch promo pricing — limited time!": {
@@ -553,22 +568,34 @@
     "Locating...": {
       "extractionState": "manual"
     },
+    "Location": {
+      "extractionState": "manual"
+    },
+    "Location Access": {
+      "extractionState": "manual"
+    },
+    "Location Is On": {
+      "extractionState": "manual"
+    },
     "Location access has been denied. Please enable it in Settings to use Lociate.": {
       "extractionState": "manual"
     },
     "Location access is required to pin voice notes. Enable it in Settings.": {
       "extractionState": "manual"
     },
-    "Location access is required to pin voice notes. Please enable it in Settings.": {
-      "extractionState": "manual"
-    },
     "Location access is restricted on this device.": {
       "extractionState": "manual"
     },
-    "Location: \\($0)": {
+    "Location is off, so Lociate can't tell when you return to a note.": {
       "extractionState": "manual"
     },
-    "Location: \\(locationName ?? String(localized: ": {
+    "Location is off. You can place the pin after recording.": {
+      "extractionState": "manual"
+    },
+    "Location is restricted on this iPhone, so alerts can't arrive.": {
+      "extractionState": "manual"
+    },
+    "Location: \\(placeLabel)": {
       "extractionState": "manual"
     },
     "Loci": {
@@ -580,7 +607,19 @@
     "Loci limit": {
       "extractionState": "manual"
     },
+    "Lociate can't see your location. Your recording is safe. Place the pin to save it.": {
+      "extractionState": "manual"
+    },
+    "Lociate closed before your recording from \\(time) was saved.": {
+      "extractionState": "manual"
+    },
+    "Lociate closed suddenly while you were recording, and that recording can't be played.": {
+      "extractionState": "manual"
+    },
     "Lociate could not start over. Please restart your phone and try again.": {
+      "extractionState": "manual"
+    },
+    "Lociate doesn't keep a record of where you go.": {
       "extractionState": "manual"
     },
     "Lociate is Locked": {
@@ -589,7 +628,7 @@
     "Lociate is voice-first — tap to record, and your note is pinned to where you are. Microphone access is the core of the experience.": {
       "extractionState": "manual"
     },
-    "Lociate needs Always Allow location to notify you when you return to a saved location.": {
+    "Lociate pins each note to a place and alerts you when you come back to it.": {
       "extractionState": "manual"
     },
     "Lociate sends a notification when you return to a place where you left a voice note — so your memories find you.": {
@@ -599,12 +638,6 @@
       "extractionState": "manual"
     },
     "Locus Not Found": {
-      "extractionState": "manual"
-    },
-    "Look around. What's worth remembering about this spot?": {
-      "extractionState": "manual"
-    },
-    "Low battery impact — less than 2% daily usage": {
       "extractionState": "manual"
     },
     "Made by Pearson Media LLC": {
@@ -646,6 +679,12 @@
     "Monthly": {
       "extractionState": "manual"
     },
+    "Move Pin": {
+      "extractionState": "manual"
+    },
+    "Move the map until the pin is where this note belongs.": {
+      "extractionState": "manual"
+    },
     "Multiple failed attempts. Please wait \\(formattedTime(remaining)).": {
       "extractionState": "manual"
     },
@@ -685,6 +724,9 @@
     "No internet connection. Your loci are saved locally.": {
       "extractionState": "manual"
     },
+    "No microphone input": {
+      "extractionState": "manual"
+    },
     "No nearby loci": {
       "extractionState": "manual"
     },
@@ -706,6 +748,12 @@
     "Notes Find You": {
       "extractionState": "manual"
     },
+    "Notes keep their place. Apple looks up its name, and synced notes go to our server.": {
+      "extractionState": "manual"
+    },
+    "Notes you passed during quiet hours": {
+      "extractionState": "manual"
+    },
     "Notifications": {
       "extractionState": "manual"
     },
@@ -715,10 +763,16 @@
     "OK": {
       "extractionState": "manual"
     },
+    "Off": {
+      "extractionState": "manual"
+    },
     "Offline — notes saved locally": {
       "extractionState": "manual"
     },
     "Oldest": {
+      "extractionState": "manual"
+    },
+    "One More Step": {
       "extractionState": "manual"
     },
     "Only the household owner can perform this action.": {
@@ -787,6 +841,9 @@
     "Pinned at": {
       "extractionState": "manual"
     },
+    "Place the Pin": {
+      "extractionState": "manual"
+    },
     "Play Preview": {
       "extractionState": "manual"
     },
@@ -833,9 +890,6 @@
       "extractionState": "manual"
     },
     "Privacy Policy": {
-      "extractionState": "manual"
-    },
-    "Private and on-device — your location never leaves your phone": {
       "extractionState": "manual"
     },
     "Profile": {
@@ -907,6 +961,9 @@
     "Recording Error": {
       "extractionState": "manual"
     },
+    "Recording Lost": {
+      "extractionState": "manual"
+    },
     "Recording duration: \\(formattedDuration)": {
       "extractionState": "manual"
     },
@@ -917,6 +974,12 @@
       "extractionState": "manual"
     },
     "Recording stopped": {
+      "extractionState": "manual"
+    },
+    "Recording stopped at the 5 minute limit.": {
+      "extractionState": "manual"
+    },
+    "Recording. Transcription isn't available for your language on this iPhone, but the audio is kept.": {
       "extractionState": "manual"
     },
     "Recordings": {
@@ -958,6 +1021,9 @@
     "Retry": {
       "extractionState": "manual"
     },
+    "Review": {
+      "extractionState": "manual"
+    },
     "Satellite": {
       "extractionState": "manual"
     },
@@ -971,6 +1037,9 @@
       "extractionState": "manual"
     },
     "Save \\(export.files.count) recordings": {
+      "extractionState": "manual"
+    },
+    "Saving...": {
       "extractionState": "manual"
     },
     "Search": {
@@ -1046,9 +1115,6 @@
       "extractionState": "manual"
     },
     "Shopping": {
-      "extractionState": "manual"
-    },
-    "Shows volume level during recording": {
       "extractionState": "manual"
     },
     "Sign In": {
@@ -1162,6 +1228,15 @@
     "This permanently deletes your account, voice notes, and audio. This cannot be undone.": {
       "extractionState": "manual"
     },
+    "This recording can't be played right now. Try again in a moment.": {
+      "extractionState": "manual"
+    },
+    "This recording can't be played. The file may be damaged.": {
+      "extractionState": "manual"
+    },
+    "This recording isn't on this iPhone.": {
+      "extractionState": "manual"
+    },
     "This will permanently delete \\(selectedLocusIDs.count) voice notes and their audio.": {
       "extractionState": "manual"
     },
@@ -1222,10 +1297,10 @@
     "Try broadening your search or using different keywords.": {
       "extractionState": "manual"
     },
-    "Unable to determine your location. Please try again.": {
+    "Turn On Location": {
       "extractionState": "manual"
     },
-    "Unable to determine your location. The voice note was saved but may not have an accurate position.": {
+    "Unable to determine your location. Please try again.": {
       "extractionState": "manual"
     },
     "Unable to verify. Please sign in again.": {
@@ -1255,6 +1330,9 @@
     "Unlock with \\(biometricService.biometricType.displayName)": {
       "extractionState": "manual"
     },
+    "Unsaved Recording": {
+      "extractionState": "manual"
+    },
     "Unshare": {
       "extractionState": "manual"
     },
@@ -1280,6 +1358,9 @@
       "extractionState": "manual"
     },
     "Use This Recording": {
+      "extractionState": "manual"
+    },
+    "Use This Spot": {
       "extractionState": "manual"
     },
     "User": {
@@ -1309,6 +1390,9 @@
     "Voice note archived": {
       "extractionState": "manual"
     },
+    "Voice note, tap to listen": {
+      "extractionState": "manual"
+    },
     "Voice notes map": {
       "extractionState": "manual"
     },
@@ -1327,10 +1411,19 @@
     "When you return to a saved location, Lociate notifies you automatically. Never forget what you wanted to remember.": {
       "extractionState": "manual"
     },
-    "Widget": {
+    "Where does this note belong?": {
       "extractionState": "manual"
     },
-    "Works in the background — even when the app is closed": {
+    "Where you placed the pin": {
+      "extractionState": "manual"
+    },
+    "Where you recorded it": {
+      "extractionState": "manual"
+    },
+    "While Using": {
+      "extractionState": "manual"
+    },
+    "Widget": {
       "extractionState": "manual"
     },
     "Yearly": {
@@ -1351,9 +1444,6 @@
     "You will no longer see shared notes from this family.": {
       "extractionState": "manual"
     },
-    "You'll be notified when you return here.": {
-      "extractionState": "manual"
-    },
     "You're In!": {
       "extractionState": "manual"
     },
@@ -1363,10 +1453,13 @@
     "Your Spatial Memory": {
       "extractionState": "manual"
     },
-    "Your first locus!": {
+    "Your current location": {
       "extractionState": "manual"
     },
     "Your local data will be kept, but cloud sync will stop.": {
+      "extractionState": "manual"
+    },
+    "Your location wasn't accurate enough to pin this note. Your recording is safe. Place the pin to save it.": {
       "extractionState": "manual"
     },
     "Your notes and recordings are still on this device. Restarting your phone or updating Lociate may fix this.": {
@@ -1390,7 +1483,13 @@
     "Your voice notes will appear here once you start recording.": {
       "extractionState": "manual"
     },
+    "Zoom in to place the pin.": {
+      "extractionState": "manual"
+    },
     "\\(account.displayName), \\(account.tier.displayName) tier": {
+      "extractionState": "manual"
+    },
+    "\\(author) left a note here:": {
       "extractionState": "manual"
     },
     "\\(bulkArchivedLoci.count) voice notes archived": {
@@ -1406,9 +1505,6 @@
       "extractionState": "manual"
     },
     "\\(count) audio file(s) deleted.": {
-      "extractionState": "manual"
-    },
-    "\\(creatorName) left a note here:": {
       "extractionState": "manual"
     },
     "\\(days)-day free trial": {
@@ -1430,9 +1526,6 @@
       "extractionState": "manual"
     },
     "\\(locus.latitude, specifier: ": {
-      "extractionState": "manual"
-    },
-    "\\(percentage) percent": {
       "extractionState": "manual"
     },
     "\\(results.count) results": {
@@ -1495,6 +1588,9 @@
           }
         }
       }
+    },
+    "iOS watches the places nearest you and wakes Lociate when you reach one.": {
+      "extractionState": "manual"
     },
     "now": {
       "extractionState": "manual"

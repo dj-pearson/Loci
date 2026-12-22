@@ -188,13 +188,18 @@ struct EditLocusSheet: View {
                     ReRecordView(
                         recordViewModel: vm,
                         onSave: { audioURL, transcription in
-                            showReRecordSheet = false
                             guard viewModel.replaceAudio(
                                 newFileURL: audioURL,
                                 newTranscription: transcription
-                            ) else { return }
+                            ) else {
+                                // The re-record screen on top reports it.
+                                viewModel.clearError()
+                                return false
+                            }
+                            showReRecordSheet = false
                             editedTranscription = transcription
                             dismiss()
+                            return true
                         },
                         onCancel: {
                             showReRecordSheet = false

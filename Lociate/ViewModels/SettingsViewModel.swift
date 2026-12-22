@@ -13,15 +13,19 @@ final class SettingsViewModel {
     // it, and a second copy here is how Settings came to show "Sign In" to signed-in users.
 
     var notificationsEnabled: Bool {
-        didSet { defaults.set(notificationsEnabled, forKey: Keys.notificationsEnabled) }
+        didSet { alertSettings.isEnabled = notificationsEnabled }
+    }
+
+    var quietHoursEnabled: Bool {
+        didSet { alertSettings.quietHoursEnabled = quietHoursEnabled }
     }
 
     var quietHoursStart: Date {
-        didSet { defaults.set(quietHoursStart, forKey: Keys.quietHoursStart) }
+        didSet { alertSettings.quietHoursStart = quietHoursStart }
     }
 
     var quietHoursEnd: Date {
-        didSet { defaults.set(quietHoursEnd, forKey: Keys.quietHoursEnd) }
+        didSet { alertSettings.quietHoursEnd = quietHoursEnd }
     }
 
     var lastSyncTimestamp: Date? {
@@ -29,33 +33,21 @@ final class SettingsViewModel {
     }
 
     private enum Keys {
-        static let notificationsEnabled = "loci_notifications_enabled"
-        static let quietHoursStart = "loci_quiet_hours_start"
-        static let quietHoursEnd = "loci_quiet_hours_end"
         static let lastSyncTimestamp = "loci_last_sync_timestamp"
     }
 
     private let defaults: UserDefaults
+    private let alertSettings: AlertSettings
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        notificationsEnabled = defaults.bool(forKey: Keys.notificationsEnabled)
-        quietHoursStart = defaults.object(forKey: Keys.quietHoursStart) as? Date ?? Self.todayAt(hour: 22)
-        quietHoursEnd = defaults.object(forKey: Keys.quietHoursEnd) as? Date ?? Self.todayAt(hour: 7)
+        let alertSettings = AlertSettings(defaults: defaults)
+        self.alertSettings = alertSettings
+        notificationsEnabled = alertSettings.isEnabled
+        quietHoursEnabled = alertSettings.quietHoursEnabled
+        quietHoursStart = alertSettings.quietHoursStart
+        quietHoursEnd = alertSettings.quietHoursEnd
         lastSyncTimestamp = defaults.object(forKey: Keys.lastSyncTimestamp) as? Date
-    }
-
-    /// Today's date at `hour`:00 local time.
-    ///
-    /// Only the time-of-day is ever read from these values — the date part is
-    /// discarded by the quiet-hours comparison — so falling back to midnight on the
-    /// (unreachable) nil is harmless and avoids a force unwrap.
-    private static func todayAt(hour: Int) -> Date {
-        let calendar = Calendar.current
-        var components = calendar.dateComponents([.year, .month, .day], from: Date())
-        components.hour = hour
-        components.minute = 0
-        return calendar.date(from: components) ?? calendar.startOfDay(for: Date())
     }
 
     // MARK: - Storage
@@ -125,7 +117,9 @@ final class SettingsViewModel {
             fileExtension: AppConstants.Audio.fileExtension
         ) {
             let loci = try modelContext.fetch(FetchDescriptor<Locus>())
-            return Set(loci.map { ($0.audioFileURL as NSString).lastPathComponent })
+            // A recording waiting to be recovered belongs to no note yet.
+            let drafts = RecordingDraftStore(defaults: defaults).all.map(\.fileName)
+            return Set(loci.map { ($0.audioFileURL as NSString).lastPathComponent }).union(drafts)
         }
     }
 

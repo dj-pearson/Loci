@@ -25,6 +25,11 @@
 	<false/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Lociate needs your location to pin voice notes to places and notify you when you return.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>PinNote</key>
+		<string>Lociate needs your precise location to pin this note to the right spot.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Lociate needs your location to pin voice notes to places you visit.</string>
 	<key>NSMicrophoneUsageDescription</key>

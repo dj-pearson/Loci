@@ -25,6 +25,7 @@ final class AudioEncryptionServiceTests: XCTestCase {
 
     override func tearDownWithError() throws {
         AudioEncryptionService.keyOverrideForTesting = nil
+        AudioEncryptionService.keyStoreForTesting = nil
 
         if let tempDirectory, FileManager.default.fileExists(atPath: tempDirectory.path) {
             try FileManager.default.removeItem(at: tempDirectory)
@@ -172,5 +173,97 @@ final class AudioEncryptionServiceTests: XCTestCase {
             FileManager.default.fileExists(atPath: temp.path),
             "decrypted plaintext must not survive cleanup"
         )
+    }
+
+    // MARK: - US-284: creating the key
+
+    /// Each of 50 threads used to be able to make its own key. The last one saved won,
+    /// and everything encrypted with the others was lost.
+    func testConcurrentFirstEncryptionsShareOneKey() throws {
+        let keychain = LockedKeychain()
+        AudioEncryptionService.keyOverrideForTesting = nil
+        AudioEncryptionService.keyStoreForTesting = KeychainItemStore(backend: keychain)
+
+        let plaintext = fakeM4A
+        let lock = NSLock()
+        var ciphertexts: [Data] = []
+        DispatchQueue.concurrentPerform(iterations: 50) { _ in
+            guard let sealed = try? AudioEncryptionService.encrypt(data: plaintext) else { return }
+            lock.lock()
+            ciphertexts.append(sealed)
+            lock.unlock()
+        }
+
+        XCTAssertEqual(ciphertexts.count, 50)
+        XCTAssertEqual(keychain.itemCount, 1)
+        for ciphertext in ciphertexts {
+            XCTAssertEqual(try AudioEncryptionService.decrypt(data: ciphertext), plaintext)
+        }
+    }
+
+    // MARK: - US-284: failures keep the recording
+
+    func testFailedWriteLeavesTheOriginal() throws {
+        let url = try writeFile(named: "full-disk.m4a", contents: fakeM4A)
+        XCTAssertThrowsError(try AudioEncryptionService.encryptFile(at: url) { _, _ in throw TestFailure() })
+        XCTAssertEqual(try Data(contentsOf: url), fakeM4A)
+    }
+
+    func testMissingKeyLeavesTheOriginal() throws {
+        let keychain = FakeKeychain()
+        keychain.addStatus = KeychainStatus.interactionNotAllowed
+        AudioEncryptionService.keyOverrideForTesting = nil
+        AudioEncryptionService.keyStoreForTesting = KeychainItemStore(backend: keychain)
+
+        let url = try writeFile(named: "no-key.m4a", contents: fakeM4A)
+        XCTAssertThrowsError(try AudioEncryptionService.encryptFile(at: url))
+        XCTAssertEqual(try Data(contentsOf: url), fakeM4A)
+    }
+
+    func testSweepEncryptsOnlySavedPlainRecordings() throws {
+        let plain = try writeFile(named: "plain.m4a", contents: fakeM4A)
+        let unsaved = try writeFile(named: "unsaved.m4a", contents: fakeM4A)
+        let other = try writeFile(named: "notes.txt", contents: fakeM4A)
+        let encrypted = try writeFile(named: "encrypted.m4a", contents: fakeM4A)
+        try AudioEncryptionService.encryptFile(at: encrypted)
+        let before = try Data(contentsOf: encrypted)
+
+        let count = AudioEncryptionService.migrateUnencryptedFiles(in: tempDirectory) { $0 == "unsaved.m4a" }
+
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(try AudioEncryptionService.decrypt(data: Data(contentsOf: plain)), fakeM4A)
+        XCTAssertEqual(try Data(contentsOf: unsaved), fakeM4A)
+        XCTAssertEqual(try Data(contentsOf: other), fakeM4A)
+        XCTAssertEqual(try Data(contentsOf: encrypted), before, "encrypting twice would make it unreadable")
+    }
+}
+
+/// `FakeKeychain` made safe for many threads, as the real one is.
+private final class LockedKeychain: KeychainBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    private let keychain = FakeKeychain()
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    var itemCount: Int { locked { keychain.items.count } }
+
+    func add(_ id: KeychainItemID, data: Data, accessibility: KeychainAccessibility) -> Int32 {
+        locked { keychain.add(id, data: data, accessibility: accessibility) }
+    }
+
+    func update(_ id: KeychainItemID, data: Data?, accessibility: KeychainAccessibility) -> Int32 {
+        locked { keychain.update(id, data: data, accessibility: accessibility) }
+    }
+
+    func read(_ id: KeychainItemID) -> (status: Int32, data: Data?) {
+        locked { keychain.read(id) }
+    }
+
+    func delete(_ id: KeychainItemID) -> Int32 {
+        locked { keychain.delete(id) }
     }
 }

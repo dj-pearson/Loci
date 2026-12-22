@@ -6,16 +6,23 @@ import UIKit
 
 @MainActor
 @Observable
-final class RecordViewModel {
+final class RecordViewModel: Identifiable {
     // MARK: - State
 
     private(set) var isRecording = false
     private(set) var isPreparing = false
+    /// True from the end of capture until the recording is transcribed and encrypted.
+    private(set) var isFinishing = false
     private(set) var isSaving = false
     private(set) var recordingDuration: TimeInterval = 0
     private(set) var errorMessage: String?
     private(set) var didSaveLocus = false
-    private(set) var didReachMaxDuration = false
+    /// The recording waiting for the user to save or discard it.
+    private(set) var finishedRecording: RecordingResult?
+    /// Why the last capture ended, when it was not the user's doing.
+    private(set) var stopReason: StopReason = .user
+    /// True when `errorMessage` is about a permission only the Settings app can change.
+    private(set) var errorNeedsSettings = false
 
     var transcription: String {
         transcriptionService.transcription
@@ -25,8 +32,31 @@ final class RecordViewModel {
         audioService.currentAmplitude
     }
 
-    var currentLocation: CLLocation? {
-        locationService.currentLocation
+    /// False when speech cannot be recognized on this phone. Recording still works.
+    var isTranscriptionAvailable: Bool {
+        transcriptionService.isAvailable
+    }
+
+    /// Where a note recorded now would go, as far as is known. For display only.
+    var expectedCoordinate: CLLocationCoordinate2D? {
+        pinnedCoordinate ?? locationService.currentLocation?.coordinate
+    }
+
+    var isLocationAuthorized: Bool {
+        locationService.isAuthorized
+    }
+
+    /// Whether closing the screen now would lose something.
+    var hasUnsavedWork: Bool {
+        isRecording || isPreparing || isFinishing || isSaving || finishedRecording != nil
+    }
+
+    enum StopReason {
+        case user
+        /// The recording reached the longest length allowed.
+        case limit
+        /// A phone call, or another app taking the microphone.
+        case interrupted
     }
 
     /// Set when a premium feature is blocked; drives the upgrade prompt.
@@ -46,11 +76,21 @@ final class RecordViewModel {
     /// note limit does not apply to.
     private let isReplacement: Bool
 
+    /// The place the user chose on the map, if they did.
+    let pinnedCoordinate: CLLocationCoordinate2D?
+
+    private let drafts: RecordingDraftStore
+    private let maxDuration: TimeInterval
+    private let encryptRecording: @Sendable (URL) throws -> Void
+
     // MARK: - Private State
 
+    /// The recording on disk that no note owns yet. Whoever clears this has either given
+    /// the file to a note or deleted it.
     @ObservationIgnored private var recordingURL: URL?
+    @ObservationIgnored private var draft: RecordingDraft?
     @ObservationIgnored private var durationTimer: Timer?
-    @ObservationIgnored private var audioEngine: AVAudioEngine?
+    @ObservationIgnored private var isClosed = false
 
     // MARK: - Initialization
 
@@ -62,7 +102,11 @@ final class RecordViewModel {
         locationService: any LocationProviding,
         audioService: (any AudioRecording)? = nil,
         transcriptionService: (any LiveTranscribing)? = nil,
-        isReplacement: Bool = false
+        isReplacement: Bool = false,
+        pinnedCoordinate: CLLocationCoordinate2D? = nil,
+        drafts: RecordingDraftStore = RecordingDraftStore(),
+        maxDuration: TimeInterval = AppConstants.maxRecordingDurationSeconds,
+        encryptRecording: @escaping @Sendable (URL) throws -> Void = { try AudioEncryptionService.encryptFile(at: $0) }
     ) {
         self.modelContext = modelContext
         self.repository = LocusRepository(modelContext: modelContext)
@@ -72,16 +116,49 @@ final class RecordViewModel {
         self.transcriptionService = transcriptionService ?? TranscriptionService()
         self.geocodingService = ReverseGeocodingService()
         self.isReplacement = isReplacement
+        self.pinnedCoordinate = pinnedCoordinate
+        self.drafts = drafts
+        self.maxDuration = maxDuration
+        self.encryptRecording = encryptRecording
+        self.audioService.onInterruption = { [weak self] in
+            Task { await self?.stopRecording(reason: .interrupted) }
+        }
     }
 
     deinit {
         durationTimer?.invalidate()
     }
 
+    // MARK: - Screen Lifetime
+
+    /// A re-recording keeps the note's place, and a pin chosen on the map needs no GPS.
+    private var needsFix: Bool {
+        !isReplacement && pinnedCoordinate == nil
+    }
+
+    /// Call when the recording screen appears. GPS runs from here until `close()`, so a
+    /// good fix is usually ready by the time the user has finished speaking.
+    func open() {
+        isClosed = false
+        if needsFix {
+            locationService.startPreciseUpdates()
+        }
+    }
+
+    /// Call when the recording screen goes away, however that happened. Nothing may keep
+    /// recording without a screen, and no file may stay behind without a note.
+    func close() {
+        isClosed = true
+        locationService.stopPreciseUpdates()
+        if !isSaving {
+            discardRecording()
+        }
+    }
+
     // MARK: - Recording Flow
 
     func startRecording() async {
-        guard !isRecording, !isPreparing else { return }
+        guard !isRecording, !isPreparing, !isFinishing, recordingURL == nil else { return }
 
         // Check free tier loci limit
         if !isReplacement,
@@ -91,30 +168,34 @@ final class RecordViewModel {
         }
 
         isPreparing = true
-        errorMessage = nil
+        clearError()
+        stopReason = .user
 
         // Validate microphone permission
         let micGranted = await audioService.requestMicrophonePermission()
         guard micGranted else {
             isPreparing = false
             errorMessage = String(localized: "Microphone access is required to record voice notes. Please enable it in Settings.")
+            errorNeedsSettings = true
             return
         }
 
-        // Validate location permission
-        guard locationService.isAuthorized else {
-            isPreparing = false
-            errorMessage = String(localized: "Location access is required to pin voice notes. Please enable it in Settings.")
-            return
-        }
+        // Location is not required: without it the user places the pin afterwards.
 
         // Request transcription permission (non-blocking — recording works without it)
         await transcriptionService.requestTranscriptionPermission()
+
+        // The screen may have been closed while a permission prompt was up.
+        guard !isClosed else {
+            isPreparing = false
+            return
+        }
 
         // Start audio recording
         do {
             let url = try audioService.startRecording()
             recordingURL = url
+            saveDraft(for: url)
         } catch {
             isPreparing = false
             errorMessage = String(localized: "Failed to start recording. Please try again.")
@@ -124,12 +205,9 @@ final class RecordViewModel {
         // Start live transcription if available
         if transcriptionService.isAvailable {
             do {
-                let engine = AVAudioEngine()
-                audioEngine = engine
-                try transcriptionService.startLiveTranscription(audioEngine: engine)
+                try transcriptionService.startLiveTranscription(audioEngine: AVAudioEngine())
             } catch {
-                // Transcription failure is non-fatal — recording continues
-                audioEngine = nil
+                // Not fatal: the file is transcribed when the recording ends.
             }
         }
 
@@ -146,74 +224,183 @@ final class RecordViewModel {
     struct RecordingResult {
         let url: URL
         let transcription: String
-        let coordinate: CLLocationCoordinate2D
+        /// Nil when there was no fix good enough to pin a note to.
+        let coordinate: CLLocationCoordinate2D?
+        let recordedAt: Date
     }
 
-    /// Stops recording and returns the audio URL, transcription text, and captured coordinate.
-    /// Returns `nil` if recording was not active or location is unavailable.
-    func stopRecording() async -> RecordingResult? {
-        guard isRecording else { return nil }
-
-        UIAccessibility.post(notification: .announcement, argument: String(localized: "Recording stopped"))
-
-        // Stop services
-        audioService.stopRecording()
-        transcriptionService.stopLiveTranscription()
-        stopDurationTimer()
-
-        if let engine = audioEngine {
-            engine.stop()
-            audioEngine = nil
-        }
+    /// Stops recording, then transcribes and encrypts the file. The result also appears in
+    /// `finishedRecording`. Nil if nothing was being recorded or it was discarded meanwhile.
+    ///
+    /// The order matters. The recognizer can only read the file while it is plain audio,
+    /// and nothing may be encrypted before it is certain the user has not discarded it.
+    @discardableResult
+    func stopRecording(reason: StopReason = .user) async -> RecordingResult? {
+        guard isRecording, let url = recordingURL else { return nil }
 
         isRecording = false
+        isFinishing = true
+        stopReason = reason
+        stopDurationTimer()
+        audioService.stopRecording()
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Recording stopped"))
 
-        guard let url = recordingURL else { return nil }
+        // Look for a fix while transcribing, so the user waits for the slower of the two.
+        let fix = Task { await findCoordinate() }
+        let transcript = await finishTranscription(of: url)
+        audioService.endSession()
+        let coordinate = await fix.value
 
-        // Capture final transcription — if live transcription was empty, try file-based
-        var finalTranscription = transcription
-        if finalTranscription.isEmpty, transcriptionService.isAvailable {
-            finalTranscription = (try? await transcriptionService.transcribeFile(url: url)) ?? ""
-        }
-
-        // Capture coordinate
-        guard let coordinate = currentLocation?.coordinate else {
-            errorMessage = String(localized: "Unable to determine your location. The voice note was saved but may not have an accurate position.")
-            return RecordingResult(
-                url: url,
-                transcription: finalTranscription,
-                coordinate: CLLocationCoordinate2D(latitude: 0, longitude: 0)
-            )
-        }
-
-        return RecordingResult(url: url, transcription: finalTranscription, coordinate: coordinate)
+        return await finish(url, transcription: transcript, coordinate: coordinate)
     }
 
-    /// Cancels an in-progress recording and deletes the audio file.
-    func cancelRecording() {
-        guard isRecording else { return }
+    /// Picks up a recording that an earlier launch left behind.
+    func recover(_ draft: RecordingDraft, in directory: URL = .documentsDirectory) async {
+        guard recordingURL == nil else { return }
+        let url = directory.appendingPathComponent(draft.fileName)
+        recordingURL = url
+        self.draft = draft
+        isFinishing = true
 
-        audioService.stopRecording()
-        transcriptionService.stopLiveTranscription()
-        stopDurationTimer()
-
-        if let engine = audioEngine {
-            engine.stop()
-            audioEngine = nil
+        let transcript = transcriptionService.isAvailable ? await transcribeStoredFile(url) : ""
+        // Not the current location: the user may be somewhere else by now.
+        let coordinate = draft.latitude.flatMap { latitude in
+            draft.longitude.map { CLLocationCoordinate2D(latitude: latitude, longitude: $0) }
         }
+        _ = await finish(url, transcription: transcript, coordinate: coordinate)
+    }
+
+    private func finish(
+        _ url: URL,
+        transcription: String,
+        coordinate: CLLocationCoordinate2D?
+    ) async -> RecordingResult? {
+        // The recording was discarded while it was being transcribed.
+        guard recordingURL == url else { return nil }
+
+        if !AudioEncryptionService.isFileEncrypted(at: url) {
+            let encrypt = encryptRecording
+            do {
+                try await Task.detached(priority: .userInitiated) { try encrypt(url) }.value
+            } catch {
+                // The recording is intact, only not encrypted. The next launch tries again.
+                CrashReportingService.capture(error, context: ["operation": "encrypt_recording"])
+            }
+        }
+        guard recordingURL == url else {
+            // Discarded during encryption, which has just written the file back.
+            audioService.deleteRecording(at: url)
+            return nil
+        }
+
+        let result = RecordingResult(
+            url: url,
+            transcription: transcription,
+            coordinate: coordinate,
+            recordedAt: draft?.startedAt ?? Date()
+        )
+        isFinishing = false
+        finishedRecording = result
+        return result
+    }
+
+    /// Deletes the recording, whether it is being made, being processed or waiting to be saved.
+    func discardRecording() {
+        if isRecording {
+            audioService.stopRecording()
+        }
+        if isRecording || isFinishing {
+            transcriptionService.cancelLiveTranscription()
+            audioService.endSession()
+        }
+        stopDurationTimer()
 
         if let url = recordingURL {
             audioService.deleteRecording(at: url)
         }
+        releaseRecording()
 
         isRecording = false
+        isFinishing = false
+        finishedRecording = nil
         recordingDuration = 0
+        stopReason = .user
+        clearError()
+    }
+
+    /// Call when a note has taken over the file.
+    func releaseRecording() {
+        if let url = recordingURL {
+            drafts.remove(fileName: url.lastPathComponent)
+        }
         recordingURL = nil
-        errorMessage = nil
+        draft = nil
+    }
+
+    /// Reports that the note could not take over the recording. It is kept for another try.
+    func reportSaveFailure() {
+        errorMessage = String(localized: "Failed to save voice note. Please try again.")
+    }
+
+    // MARK: - Finishing Steps
+
+    private func findCoordinate() async -> CLLocationCoordinate2D? {
+        if let pinnedCoordinate { return pinnedCoordinate }
+        guard needsFix else { return nil }
+        return await locationService.waitForPinnableFix(upTo: .seconds(5))?.coordinate
+    }
+
+    private func finishTranscription(of url: URL) async -> String {
+        guard transcriptionService.isAvailable else { return "" }
+        let live = await transcriptionService.finishLiveTranscription()
+        if live.isComplete, !live.text.isEmpty { return live.text }
+
+        // The live text is missing or cut short. Take the file's, unless that got less.
+        let fromFile = await transcribeStoredFile(url)
+        return fromFile.count >= live.text.count ? fromFile : live.text
+    }
+
+    /// An empty result means no transcription, which the user can add by hand.
+    private func transcribeStoredFile(_ url: URL) async -> String {
+        guard recordingURL == url else { return "" }
+        do {
+            guard AudioEncryptionService.isFileEncrypted(at: url) else {
+                return try await transcriptionService.transcribeFile(url: url)
+            }
+            let copy = try AudioEncryptionService.decryptFileForPlayback(at: url)
+            defer { AudioEncryptionService.releaseTempFile(at: copy) }
+            return try await transcriptionService.transcribeFile(url: copy)
+        } catch {
+            return ""
+        }
+    }
+
+    // MARK: - Draft
+
+    private func saveDraft(for url: URL) {
+        let draft = RecordingDraft(
+            fileName: url.lastPathComponent,
+            startedAt: Date(),
+            latitude: pinnedCoordinate?.latitude,
+            longitude: pinnedCoordinate?.longitude
+        )
+        self.draft = draft
+        drafts.save(draft)
+        addLocationToDraft()
+    }
+
+    private func addLocationToDraft() {
+        guard needsFix, var draft, draft.latitude == nil,
+              let coordinate = locationService.pinnableFix?.coordinate else { return }
+        draft.latitude = coordinate.latitude
+        draft.longitude = coordinate.longitude
+        self.draft = draft
+        drafts.save(draft)
     }
 
     func clearError() {
         errorMessage = nil
+        errorNeedsSettings = false
     }
 
     func clearBlockedFeature() {
@@ -237,7 +424,10 @@ final class RecordViewModel {
         householdId: UUID? = nil,
         createdByName: String? = nil
     ) async {
+        guard !isSaving else { return }
         isSaving = true
+        defer { isSaving = false }
+        let recordedAt = finishedRecording?.recordedAt ?? Date()
 
         // US-177: Bounded reverse geocode, so a slow network never blocks the save by
         // more than 2s. The lookup itself keeps running and fills the name in later.
@@ -265,16 +455,17 @@ final class RecordViewModel {
             category: finalCategory,
             isShared: isShared,
             createdByName: isShared ? createdByName.map { InputSanitizer.sanitizeDisplayName($0) } : nil,
-            householdId: isShared ? householdId : nil
+            householdId: isShared ? householdId : nil,
+            createdAt: recordedAt
         )
 
         do {
             try repository.create(locus)
         } catch {
-            isSaving = false
-            errorMessage = String(localized: "Failed to save voice note. Please try again.")
+            reportSaveFailure()
             return
         }
+        releaseRecording()
 
         // US-177: The note is saved without a place name; add it when the lookup ends.
         if locationName == nil {
@@ -294,7 +485,6 @@ final class RecordViewModel {
         AnalyticsService.shared.trackRecordingCompleted()
         AnalyticsService.shared.trackLocusCreated(category: finalCategory.rawValue)
 
-        isSaving = false
         didSaveLocus = true
     }
 
@@ -333,10 +523,10 @@ final class RecordViewModel {
     private func durationTimerFired() {
         guard isRecording else { return }
         recordingDuration += 1
+        addLocationToDraft()
 
-        // Auto-stop at max duration
-        if recordingDuration >= AppConstants.maxRecordingDurationSeconds {
-            didReachMaxDuration = true
+        if recordingDuration >= maxDuration {
+            Task { await stopRecording(reason: .limit) }
         }
     }
 

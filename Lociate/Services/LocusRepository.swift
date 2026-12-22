@@ -186,8 +186,7 @@ struct LocusRepository {
             CrashReportingService.capture(error, context: ["operation": "save_locus"])
             throw error
         }
-        // Despite its name, this is what geofence rotation listens to for any change.
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
+        NotificationCenter.default.post(name: .lociDidChange, object: nil)
         WidgetCenter.shared.reloadAllTimelines()
     }
 }

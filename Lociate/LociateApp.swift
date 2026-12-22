@@ -16,8 +16,9 @@ struct LociateApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     @State private var navigationRouter = NavigationRouter()
-    @State private var notificationService = NotificationService()
-    @State private var locationService = LocationService()
+    // Owned by AppServices, because alerts need them on launches that show no screen.
+    @State private var notificationService = AppServices.shared.notificationService
+    @State private var locationService = AppServices.shared.locationService
     @State private var biometricService = BiometricLockService()
     @State private var networkMonitor = NetworkMonitor()
     // US-176: AuthService is required by SignInView / ReAuthView. Previously it
@@ -43,7 +44,10 @@ struct LociateApp: App {
 
     private static func openStore() -> StoreState {
         do {
-            return .ready(try ModelContainerConfiguration.production())
+            let container = try ModelContainerConfiguration.production()
+            // Not left to a view: iOS launches the app without one to deliver an alert.
+            AppServices.shared.attach(container)
+            return .ready(container)
         } catch {
             CrashReportingService.capture(error, context: ["operation": "open_store"])
             return .failed
@@ -143,7 +147,6 @@ struct LociateApp: App {
                     .registerIfAuthorized(isAuthorized: notificationService.isAuthorized)
                 await PushRegistrationService.shared.syncPendingToken()
             }
-            notificationService.deliverQueuedNotifications()
         case .background:
             biometricService.recordBackgroundTransition()
             // US-178: Purge any plaintext decrypted audio left in /tmp.
@@ -220,6 +223,12 @@ struct ContentView: View {
             AnalyticsService.shared.configure()
             AnalyticsService.shared.trackAppLaunch()
             IntegrityCheckService.shared.performChecks()
+
+            Task.detached(priority: .background) {
+                AudioEncryptionService.migrateUnencryptedFiles { fileName in
+                    RecordingDraftStore().all.contains { $0.fileName == fileName }
+                }
+            }
         }
     }
 

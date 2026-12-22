@@ -23,7 +23,6 @@ struct HomeMapView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedLocus: Locus?
-    @State private var showRecordingView = false
     @State private var mapCameraPosition: MapCameraPosition = .automatic
     @State private var locusToDelete: Locus?
     @State private var showDeleteConfirmation = false
@@ -31,12 +30,11 @@ struct HomeMapView: View {
     @State private var showUndoSnackbar = false
     @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
+    /// Set while the recording sheet is open.
     @State private var recordViewModel: RecordViewModel?
+    @State private var recoveredDraft: RecordingDraft?
     @State private var showMapStylePicker = false
-    /// US-180: Coordinate captured by the long-press gesture. When set,
-    /// the recording sheet opens pinned to this location instead of the
-    /// user's current GPS position.
-    @State private var pinnedCoordinate: CLLocationCoordinate2D?
+    @State private var geocodingService = ReverseGeocodingService()
     /// US-180: Drives a brief highlight pulse at the long-pressed point.
     @State private var longPressHighlight: CLLocationCoordinate2D?
 
@@ -192,6 +190,13 @@ struct HomeMapView: View {
                 .padding(.horizontal, 16)
             }
 
+            // A callout for a selected note uses the same space.
+            if selectedLocus == nil {
+                LocationAccessNotice()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, networkMonitor.isConnected ? 100 : 136)
+            }
+
             // Offline indicator
             if !networkMonitor.isConnected {
                 HStack(spacing: 6) {
@@ -208,7 +213,7 @@ struct HomeMapView: View {
 
             // Record button
             Button {
-                showRecordingView = true
+                openRecorder()
             } label: {
                 Image(systemName: "mic.circle.fill")
                     .font(.system(size: 64))
@@ -224,36 +229,25 @@ struct HomeMapView: View {
             navigationRouter.consumePendingDeepLink()
             centerOnUserIfNeeded()
         }
-        .sheet(isPresented: $showRecordingView, onDismiss: {
-            recordViewModel = nil
-            // US-180: clear the pin state once the sheet is dismissed so
-            // subsequent (non-long-press) record taps return to live
-            // GPS-pinning behaviour.
-            pinnedCoordinate = nil
+        .sheet(item: $recordViewModel, onDismiss: {
             longPressHighlight = nil
-        }, content: {
-            if let vm = recordViewModel {
-                RecordingView(
-                    viewModel: vm,
-                    geocodingService: ReverseGeocodingService(),
-                    householdName: currentHousehold?.name,
-                    householdId: currentHousehold?.id,
-                    createdByName: authService.currentUser?.displayName,
-                    pinnedCoordinate: pinnedCoordinate,
-                    onDismiss: {
-                        showRecordingView = false
-                    }
-                )
-            }
+            recoveredDraft = nil
+        }, content: { recorder in
+            RecordingView(
+                viewModel: recorder,
+                geocodingService: geocodingService,
+                householdName: currentHousehold?.name,
+                householdId: currentHousehold?.id,
+                createdByName: authService.currentUser?.displayName,
+                recoveredDraft: recoveredDraft,
+                onDismiss: {
+                    recordViewModel = nil
+                }
+            )
         })
-        .onChange(of: showRecordingView) { _, show in
-            if show {
-                recordViewModel = RecordViewModel(
-                    modelContext: modelContext,
-                    subscriptionService: subscriptionService,
-                    locationService: locationService
-                )
-            }
+        .offersRecordingRecovery { draft in
+            recoveredDraft = draft
+            openRecorder()
         }
         .sheet(item: $locusToEdit) { locus in
             EditLocusScreen(locus: locus, modelContext: modelContext)
@@ -415,29 +409,24 @@ struct HomeMapView: View {
 
     // MARK: - US-180: Long-Press Pinning
 
-    /// Captures the long-pressed coordinate and opens the recording sheet.
-    /// The `RecordingView` then saves the locus at this coordinate instead
-    /// of the user's current GPS position.
+    /// Opens the recording sheet for a note at the long-pressed place instead of at the
+    /// user's own position.
     private func handleLongPress(at coordinate: CLLocationCoordinate2D) {
         longPressHighlight = coordinate
-        pinnedCoordinate = coordinate
-
-        // Match the existing record-button code path: construct the VM if
-        // we don't already have one (the .onChange(of: showRecordingView)
-        // handler will cover the normal path, but we want the sheet to
-        // open immediately on long-press).
-        if recordViewModel == nil {
-            recordViewModel = RecordViewModel(
-                modelContext: modelContext,
-                subscriptionService: subscriptionService,
-                locationService: locationService
-            )
-        }
 
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
 
-        showRecordingView = true
+        openRecorder(at: coordinate)
+    }
+
+    private func openRecorder(at coordinate: CLLocationCoordinate2D? = nil) {
+        recordViewModel = RecordViewModel(
+            modelContext: modelContext,
+            subscriptionService: subscriptionService,
+            locationService: locationService,
+            pinnedCoordinate: coordinate
+        )
     }
 }
 

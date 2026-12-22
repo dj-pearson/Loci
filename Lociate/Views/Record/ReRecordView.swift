@@ -4,11 +4,9 @@ import SwiftUI
 /// Captures a new audio file and transcription, returning them via callbacks.
 struct ReRecordView: View {
     @Bindable var recordViewModel: RecordViewModel
-    let onSave: (URL, String) -> Void
+    /// Returns whether the note took over the recording. On false it is kept for another try.
+    let onSave: (URL, String) -> Bool
     let onCancel: () -> Void
-
-    @State private var recordingResult: (url: URL, transcription: String)?
-    @State private var isFinished = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -18,7 +16,7 @@ struct ReRecordView: View {
                 Theme.background
                     .ignoresSafeArea()
 
-                if let result = recordingResult {
+                if let result = recordViewModel.finishedRecording {
                     // Review state: show transcription and confirm
                     reviewView(url: result.url, transcription: result.transcription)
                 } else {
@@ -31,26 +29,25 @@ struct ReRecordView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "Cancel")) {
-                        recordViewModel.cancelRecording()
+                        // `close()` deletes the recording when the screen goes away.
                         onCancel()
                     }
                 }
             }
-            .alert(
-                String(localized: "Recording Error"),
-                isPresented: .init(
-                    get: { recordViewModel.errorMessage != nil },
-                    set: { if !$0 { recordViewModel.clearError() } }
-                )
-            ) {
-                Button(String(localized: "OK")) {
-                    recordViewModel.clearError()
-                }
-            } message: {
-                if let message = recordViewModel.errorMessage {
-                    Text(message)
+            .overlay {
+                if let message = recordViewModel.progressMessage {
+                    RecordingProgressOverlay(message: message)
+                        .allowsHitTesting(false)
                 }
             }
+            .recordingErrorAlert(recordViewModel)
+        }
+        .interactiveDismissDisabled(recordViewModel.hasUnsavedWork)
+        .onAppear {
+            recordViewModel.open()
+        }
+        .onDisappear {
+            recordViewModel.close()
         }
     }
 
@@ -72,14 +69,13 @@ struct ReRecordView: View {
             ) {
                 Task {
                     if recordViewModel.isRecording {
-                        if let result = await recordViewModel.stopRecording() {
-                            recordingResult = (url: result.url, transcription: result.transcription)
-                        }
+                        await recordViewModel.stopRecording()
                     } else {
                         await recordViewModel.startRecording()
                     }
                 }
             }
+            .disabled(recordViewModel.progressMessage != nil)
 
             // Duration
             durationLabel
@@ -88,20 +84,6 @@ struct ReRecordView: View {
                 .frame(height: Theme.Spacing.xl)
         }
         .padding(.horizontal, Theme.Spacing.lg)
-        .overlay {
-            if recordViewModel.isPreparing {
-                preparingOverlay
-            }
-        }
-        .onChange(of: recordViewModel.didReachMaxDuration) { _, reached in
-            if reached {
-                Task {
-                    if let result = await recordViewModel.stopRecording() {
-                        recordingResult = (url: result.url, transcription: result.transcription)
-                    }
-                }
-            }
-        }
     }
 
     // MARK: - Review View
@@ -117,6 +99,11 @@ struct ReRecordView: View {
             Text(String(localized: "Recording Complete"))
                 .font(Theme.Typography.headline)
                 .foregroundStyle(Theme.textPrimary)
+
+            if let notice = recordViewModel.stopNotice {
+                RecordingNotice(text: notice)
+                    .padding(.horizontal, Theme.Spacing.md)
+            }
 
             if !transcription.isEmpty {
                 ScrollView {
@@ -138,7 +125,11 @@ struct ReRecordView: View {
 
             VStack(spacing: Theme.Spacing.sm) {
                 Button {
-                    onSave(url, transcription)
+                    if onSave(url, transcription) {
+                        recordViewModel.releaseRecording()
+                    } else {
+                        recordViewModel.reportSaveFailure()
+                    }
                 } label: {
                     Text(String(localized: "Use This Recording"))
                         .font(.body.weight(.semibold))
@@ -149,7 +140,7 @@ struct ReRecordView: View {
                 }
 
                 Button {
-                    recordingResult = nil
+                    recordViewModel.discardRecording()
                 } label: {
                     Text(String(localized: "Record Again"))
                         .font(.body.weight(.medium))
@@ -196,7 +187,9 @@ struct ReRecordView: View {
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
             } else {
-                Text(String(localized: "Listening..."))
+                Text(recordViewModel.isTranscriptionAvailable
+                     ? String(localized: "Listening...")
+                     : String(localized: "Recording. Transcription isn't available for your language on this iPhone, but the audio is kept."))
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.textSecondary)
                     .transition(.opacity)
@@ -222,19 +215,6 @@ struct ReRecordView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: recordViewModel.isRecording)
-    }
-
-    // MARK: - Preparing Overlay
-
-    private var preparingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.3)
-                .ignoresSafeArea()
-
-            ProgressView(String(localized: "Preparing..."))
-                .padding(Theme.Spacing.lg)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        }
     }
 
     // MARK: - Helpers

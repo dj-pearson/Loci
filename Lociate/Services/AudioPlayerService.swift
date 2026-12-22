@@ -10,53 +10,164 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var progress: Double = 0
+    /// Why the recording cannot be played, or nil.
+    private(set) var playbackError: PlaybackError?
+    /// Loudness across the recording, measured from its samples. Empty until measured.
+    private(set) var peaks: [Float] = []
 
+    enum PlaybackError: Equatable {
+        /// The file is not on this phone.
+        case missing
+        /// The file is here but cannot be decrypted or decoded.
+        case unreadable
+        /// iOS would not start playback, for example during a phone call.
+        case unavailable
+
+        var message: String {
+            switch self {
+            case .missing:
+                String(localized: "This recording isn't on this iPhone.")
+            case .unreadable:
+                String(localized: "This recording can't be played. The file may be damaged.")
+            case .unavailable:
+                String(localized: "This recording can't be played right now. Try again in a moment.")
+            }
+        }
+    }
+
+    static let peakCount = 50
+
+    /// The stored file. The player itself may be reading a decrypted copy of it.
+    @ObservationIgnored private var sourceURL: URL?
+    @ObservationIgnored private var peaksTask: Task<Void, Never>?
+    @ObservationIgnored private var ownsSession = false
+    @ObservationIgnored private var interruptionObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var audioPlayer: AVAudioPlayer?
     @ObservationIgnored private var progressTimer: Timer?
     @ObservationIgnored private var decryptedTempURL: URL?
 
-    // MARK: - Playback Controls
-
-    func play(url: URL) {
-        if let player = audioPlayer, player.url == url {
-            player.play()
-            isPlaying = true
-            startProgressTimer()
-            return
+    override init() {
+        super.init()
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: rawType) == .began else { return }
+            MainActor.assumeIsolated {
+                self?.playbackWasInterrupted()
+            }
         }
+    }
 
+    // MARK: - Loading
+
+    /// Opens a recording without playing it, so its length and waveform can be shown and
+    /// it can be scrubbed first. Does nothing if it is already open.
+    @discardableResult
+    func load(url: URL?) -> Bool {
+        if let url, sourceURL == url, audioPlayer != nil { return true }
         stop()
 
+        guard let url, FileManager.default.fileExists(atPath: url.path) else {
+            playbackError = .missing
+            return false
+        }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default)
-            try session.setActive(true)
-
-            // Decrypt encrypted audio to a temp file for playback
             let playbackURL: URL
             if AudioEncryptionService.isFileEncrypted(at: url) {
-                let tempURL = try AudioEncryptionService.decryptFileForPlayback(at: url)
-                decryptedTempURL = tempURL
-                playbackURL = tempURL
+                playbackURL = try AudioEncryptionService.decryptFileForPlayback(at: url)
+                decryptedTempURL = playbackURL
             } else {
                 playbackURL = url
             }
 
             let player = try AVAudioPlayer(contentsOf: playbackURL)
             player.delegate = self
-            player.prepareToPlay()
+            // Not `prepareToPlay()`: it takes over the audio session, which would stop the
+            // user's music just for opening a note.
             audioPlayer = player
-
+            sourceURL = url
             duration = player.duration
-            currentTime = 0
-            progress = 0
-
-            player.play()
-            isPlaying = true
-            startProgressTimer()
+            measurePeaks(of: playbackURL)
+            return true
         } catch {
             reset()
+            playbackError = .unreadable
+            CrashReportingService.capture(error, context: ["operation": "open_recording"])
+            return false
         }
+    }
+
+    private func measurePeaks(of playbackURL: URL) {
+        let count = Self.peakCount
+        peaksTask = Task { [weak self] in
+            let peaks = await Task.detached(priority: .utility) {
+                (try? WaveformPeaks.measure(playbackURL, count: count)) ?? []
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.peaks = peaks
+        }
+    }
+
+    /// Whether a file from an earlier launch can be played, for `RecordingRecovery`.
+    static func playability(of url: URL) -> RecordingRecovery.Playability {
+        var playbackURL = url
+        if AudioEncryptionService.isFileEncrypted(at: url) {
+            do {
+                playbackURL = try AudioEncryptionService.decryptFileForPlayback(at: url)
+            } catch AudioEncryptionService.EncryptionError.decryptionFailed {
+                return .damaged
+            } catch {
+                return .unknown
+            }
+        }
+        defer {
+            if playbackURL != url {
+                AudioEncryptionService.releaseTempFile(at: playbackURL)
+            }
+        }
+        guard let player = try? AVAudioPlayer(contentsOf: playbackURL) else { return .damaged }
+        return player.duration > 0 ? .playable : .damaged
+    }
+
+    // MARK: - Playback Controls
+
+    /// Plays a recording from where it was paused, or from the start.
+    func play(url: URL?) {
+        guard load(url: url), let player = audioPlayer else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+            ownsSession = true
+        } catch {
+            // Playing can still work, and `play()` below says whether it did.
+            CrashReportingService.capture(error, context: ["operation": "start_playback"])
+        }
+
+        guard player.play() else {
+            releaseSession()
+            playbackError = .unavailable
+            return
+        }
+        playbackError = nil
+        isPlaying = true
+        startProgressTimer()
+    }
+
+    private func playbackWasInterrupted() {
+        guard isPlaying else { return }
+        // iOS has paused the player already, so `pause()` would find nothing to do.
+        audioPlayer?.pause()
+        isPlaying = false
+        stopProgressTimer()
+        updateProgress()
+    }
+
+    private func releaseSession() {
+        guard ownsSession else { return }
+        ownsSession = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func pause() {
@@ -93,6 +204,7 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
             self.isPlaying = false
             self.currentTime = self.duration
             self.progress = 1.0
+            self.releaseSession()
         }
     }
 
@@ -101,6 +213,7 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
         Task { @MainActor in
             guard self.isCurrent(failed) else { return }
             self.stop()
+            self.playbackError = .unreadable
         }
     }
 
@@ -137,11 +250,17 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
 
     private func reset() {
         audioPlayer = nil
+        sourceURL = nil
+        peaksTask?.cancel()
+        peaksTask = nil
+        peaks = []
+        playbackError = nil
         isPlaying = false
         currentTime = 0
         duration = 0
         progress = 0
         cleanupDecryptedFile()
+        releaseSession()
     }
 
     private func cleanupDecryptedFile() {
@@ -154,6 +273,10 @@ final class AudioPlayerService: NSObject, AVAudioPlayerDelegate {
     }
 
     deinit {
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+        }
+        peaksTask?.cancel()
         progressTimer?.invalidate()
         audioPlayer?.stop()
         if let decryptedTempURL {

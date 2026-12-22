@@ -10,8 +10,19 @@ protocol LiveTranscribing: AnyObject {
     @discardableResult
     func requestTranscriptionPermission() async -> Bool
     func startLiveTranscription(audioEngine: AVAudioEngine) throws
-    func stopLiveTranscription()
+    /// Stops listening and waits briefly for the last words.
+    func finishLiveTranscription() async -> LiveTranscript
+    /// Stops listening at once and drops whatever is pending.
+    func cancelLiveTranscription()
+    /// - Parameter url: Plain audio. The recognizer cannot read an encrypted recording.
     func transcribeFile(url: URL) async throws -> String
+}
+
+struct LiveTranscript: Equatable, Sendable {
+    var text = ""
+    /// False when the recognizer stopped early, never confirmed the end, or lost part of
+    /// what it had heard. The recorded file then gives a better result.
+    var isComplete = false
 }
 
 /// Speech calls back on its own queues. Every closure handed to the framework is made in a
@@ -35,6 +46,12 @@ final class TranscriptionService: LiveTranscribing {
     private var audioEngine: AVAudioEngine?
     /// Counts recordings, so a late result from a stopped one is not mixed into the next.
     @ObservationIgnored private var generation = 0
+    /// The most text seen in this recording. After a long pause the recognizer can start
+    /// over and forget what came before, which shows as the text getting much shorter.
+    @ObservationIgnored private var longestLength = 0
+    /// How long to wait for the last words, and for a whole file.
+    private nonisolated static let finalResultTimeout: Duration = .seconds(2)
+    private nonisolated static let fileTimeout: Duration = .seconds(60)
 
     private var supportsOnDeviceRecognition: Bool {
         speechRecognizer?.supportsOnDeviceRecognition ?? false
@@ -98,20 +115,17 @@ final class TranscriptionService: LiveTranscribing {
     // MARK: - Availability
 
     private func updateAvailability() {
-        isAvailable = speechRecognizer?.isAvailable ?? false
+        // Without an on-device model the only alternative is Apple's servers, and voice
+        // notes do not leave the phone to be transcribed.
+        isAvailable = supportsOnDeviceRecognition
+                    && speechRecognizer?.isAvailable ?? false
                     && permissionStatus == .granted
     }
 
     // MARK: - Recognition Request Configuration
 
     func configureRecognitionRequest(_ request: SFSpeechRecognitionRequest) {
-        if supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        } else {
-            // Fallback to server recognition when on-device is unavailable
-            request.requiresOnDeviceRecognition = false
-        }
-
+        request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
 
         if #available(iOS 18.0, *) {
@@ -122,7 +136,7 @@ final class TranscriptionService: LiveTranscribing {
     // MARK: - Live Streaming Transcription
 
     func startLiveTranscription(audioEngine: AVAudioEngine) throws {
-        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+        guard let recognizer = speechRecognizer, recognizer.isAvailable, supportsOnDeviceRecognition else {
             let error = TranscriptionError.recognizerUnavailable
             transcriptionError = error
             throw error
@@ -135,10 +149,17 @@ final class TranscriptionService: LiveTranscribing {
         }
 
         // Cancel any existing task
-        stopLiveTranscription()
+        cancelLiveTranscription()
+
+        // Installing a tap with an empty format is a crash, not an error. It happens when
+        // another app or a call holds the microphone.
+        guard audioEngine.inputNode.outputFormat(forBus: 0).sampleRate > 0 else {
+            throw TranscriptionError.audioEngineError(String(localized: "No microphone input"))
+        }
 
         self.audioEngine = audioEngine
         transcription = ""
+        longestLength = 0
         isFinal = false
         transcriptionError = nil
 
@@ -163,7 +184,7 @@ final class TranscriptionService: LiveTranscribing {
             do {
                 try audioEngine.start()
             } catch {
-                stopLiveTranscription()
+                cancelLiveTranscription()
                 let engineError = TranscriptionError.audioEngineError(error.localizedDescription)
                 transcriptionError = engineError
                 throw engineError
@@ -184,6 +205,7 @@ final class TranscriptionService: LiveTranscribing {
 
         if let text = update.text {
             transcription = text
+            longestLength = max(longestLength, text.count)
             isFinal = update.isFinal
             if update.isFinal {
                 isTranscribing = false
@@ -228,28 +250,54 @@ final class TranscriptionService: LiveTranscribing {
         }
     }
 
-    func stopLiveTranscription() {
-        generation += 1
+    func finishLiveTranscription() async -> LiveTranscript {
+        // A result or failure before we asked for the end means it stopped listening early.
+        let stoppedEarly = !isTranscribing
+        stopListening()
+        recognitionRequest?.endAudio()
 
-        // Remove the tap before stopping the engine
-        if let engine = audioEngine, engine.inputNode.numberOfInputs > 0 {
-            engine.inputNode.removeTap(onBus: 0)
+        let current = generation
+        let deadline = ContinuousClock.now + Self.finalResultTimeout
+        while isTranscribing, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+            // Cancelled, or a new recording started, while waiting.
+            guard current == generation else { return LiveTranscript() }
         }
 
+        let transcript = LiveTranscript(
+            text: transcription,
+            isComplete: isFinal && !stoppedEarly && transcription.count * 2 >= longestLength
+        )
+        cancelLiveTranscription()
+        return transcript
+    }
+
+    func cancelLiveTranscription() {
+        generation += 1
+        stopListening()
         recognitionRequest?.endAudio()
         recognitionRequest = nil
-
         recognitionTask?.cancel()
         recognitionTask = nil
-
-        audioEngine = nil
         isTranscribing = false
+    }
+
+    /// Everything the microphone delivered has already been passed on, so stopping the
+    /// engine loses nothing. The recognizer keeps working on it.
+    private func stopListening() {
+        guard let engine = audioEngine else { return }
+        // Remove the tap before stopping the engine
+        if engine.inputNode.numberOfInputs > 0 {
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        engine.stop()
+        audioEngine = nil
     }
 
     // MARK: - File Transcription
 
     func transcribeFile(url: URL) async throws -> String {
-        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+        guard let recognizer = speechRecognizer, recognizer.isAvailable, supportsOnDeviceRecognition else {
             let error = TranscriptionError.recognizerUnavailable
             transcriptionError = error
             throw error
@@ -263,6 +311,8 @@ final class TranscriptionService: LiveTranscribing {
 
         let request = SFSpeechURLRecognitionRequest(url: url)
         configureRecognitionRequest(request)
+        // Nobody sees partial results for a file.
+        request.shouldReportPartialResults = false
 
         return try await Self.recognizeFile(with: recognizer, request: request)
     }
@@ -272,17 +322,18 @@ final class TranscriptionService: LiveTranscribing {
         request: SFSpeechURLRecognitionRequest
     ) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
-            // The framework can report an error after a final result. Resuming a
-            // continuation twice is a crash, so only the first outcome counts.
-            let once = OnceFlag()
-            recognizer.recognitionTask(with: request) { result, error in
-                if let error {
-                    guard once.claim() else { return }
-                    continuation.resume(throwing: TranscriptionError.recognitionFailed(error.localizedDescription))
-                } else if let result, result.isFinal {
-                    guard once.claim() else { return }
-                    continuation.resume(returning: result.bestTranscription.formattedString)
-                }
+            let outcome = RecognitionOutcome { continuation.resume(with: $0) }
+            let task = recognizer.recognitionTask(with: request) { result, error in
+                outcome.receive(
+                    text: result?.bestTranscription.formattedString,
+                    isFinal: result?.isFinal ?? false,
+                    failure: error?.localizedDescription
+                )
+            }
+            Task {
+                try? await Task.sleep(for: fileTimeout)
+                guard outcome.giveUp() else { return }
+                task.cancel()
             }
         }
     }
@@ -310,16 +361,38 @@ final class TranscriptionService: LiveTranscribing {
     }
 }
 
-/// Lets exactly one caller through.
-private final class OnceFlag: @unchecked Sendable {
+/// Turns the recognizer's callbacks into one result.
+///
+/// It can report an error after a final result, and resuming a continuation twice is a
+/// crash, so only the first outcome counts.
+final class RecognitionOutcome: @unchecked Sendable {
     private let lock = NSLock()
-    private var isClaimed = false
+    private var finish: ((Result<String, any Error>) -> Void)?
 
-    func claim() -> Bool {
+    init(finish: @escaping (Result<String, any Error>) -> Void) {
+        self.finish = finish
+    }
+
+    func receive(text: String?, isFinal: Bool, failure: String?) {
+        if let failure {
+            complete(.failure(TranscriptionService.TranscriptionError.recognitionFailed(failure)))
+        } else if isFinal, let text {
+            complete(.success(text))
+        }
+    }
+
+    /// Ends the wait with an error. Returns false if there was already an outcome.
+    func giveUp() -> Bool {
+        complete(.failure(TranscriptionService.TranscriptionError.recognitionFailed("Timed out")))
+    }
+
+    @discardableResult
+    private func complete(_ result: Result<String, any Error>) -> Bool {
         lock.lock()
-        defer { lock.unlock() }
-        guard !isClaimed else { return false }
-        isClaimed = true
-        return true
+        let finish = finish
+        self.finish = nil
+        lock.unlock()
+        finish?(result)
+        return finish != nil
     }
 }

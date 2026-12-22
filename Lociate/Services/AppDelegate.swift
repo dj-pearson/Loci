@@ -7,6 +7,16 @@ import UserNotifications
 /// delivered and `users.apns_token` stays null forever.
 final class AppDelegate: NSObject, UIApplicationDelegate {
 
+    /// Runs on every launch, including those iOS makes in the background when the user
+    /// enters a region. The region monitor has to be listening before this returns control.
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        AppServices.shared.start()
+        return true
+    }
+
     func application(
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data

@@ -119,7 +119,7 @@ final class SyncService {
             }
 
             // Trigger geofence refresh after download
-            NotificationCenter.default.post(name: .locusDidCreate, object: nil)
+            NotificationCenter.default.post(name: .lociDidChange, object: nil)
         } catch {
             // Will retry on next sync cycle
             logger.error("Download failed: \(error.localizedDescription, privacy: .public)")

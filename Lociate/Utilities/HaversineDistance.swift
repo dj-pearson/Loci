@@ -55,9 +55,4 @@ extension Array where Element: Locus {
             lhs.coordinate.distance(to: coordinate) < rhs.coordinate.distance(to: coordinate)
         }
     }
-
-    /// Returns the nearest `count` loci to the given coordinate, sorted by distance.
-    func nearest(_ count: Int, to coordinate: CLLocationCoordinate2D) -> [Locus] {
-        [Locus](sortedByDistance(from: coordinate).prefix(count))
-    }
 }

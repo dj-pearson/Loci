@@ -42,11 +42,11 @@ final class ObservedSettingsTests: XCTestCase {
     func testNotificationSettingsAreObservedAndRemembered() throws {
         let defaults = try TestSupport.makeDefaults()
         let model = SettingsViewModel(defaults: defaults)
-        assertObserved({ _ = model.notificationsEnabled }, change: { model.notificationsEnabled = true })
+        assertObserved({ _ = model.notificationsEnabled }, change: { model.notificationsEnabled = false })
         assertObserved({ _ = model.quietHoursStart }, change: { model.quietHoursStart = Date(timeIntervalSince1970: 0) })
 
-        // NotificationService reads this key directly.
-        XCTAssertTrue(defaults.bool(forKey: "loci_notifications_enabled"))
+        // NotificationService reads the same settings.
+        XCTAssertFalse(AlertSettings(defaults: defaults).isEnabled)
         XCTAssertEqual(SettingsViewModel(defaults: defaults).quietHoursStart, Date(timeIntervalSince1970: 0))
     }
 

@@ -35,6 +35,7 @@ struct SettingsView: View {
             accountSection
             privacySection
             notificationsSection
+            LocationAccessSection()
             dataSection
             familySection
             aboutSection
@@ -315,6 +316,13 @@ struct SettingsView: View {
             .disabled(notificationService.authorizationStatus == .denied)
 
             if viewModel.notificationsEnabled && notificationService.authorizationStatus != .denied {
+                Toggle(isOn: $viewModel.quietHoursEnabled) {
+                    Label(String(localized: "Quiet Hours"), systemImage: "moon")
+                }
+            }
+
+            if viewModel.notificationsEnabled && viewModel.quietHoursEnabled
+                && notificationService.authorizationStatus != .denied {
                 DatePicker(
                     String(localized: "Quiet Hours Start"),
                     selection: Binding(
@@ -343,6 +351,10 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
+
+                Text(String(localized: "If you pass a note during quiet hours, the alert arrives when they end."))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
     }

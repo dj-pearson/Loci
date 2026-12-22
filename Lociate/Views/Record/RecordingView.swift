@@ -7,120 +7,61 @@ struct RecordingView: View {
     var householdName: String?
     var householdId: UUID?
     var createdByName: String?
-    /// US-180: When non-nil, the saved Locus is pinned at this coordinate
-    /// instead of the device's current location. Used by the map's
-    /// long-press-to-pin gesture to capture a memory about a place that
-    /// isn't where the user is physically standing.
-    var pinnedCoordinate: CLLocationCoordinate2D?
+    /// Set when picking up a recording that an earlier launch left behind.
+    var recoveredDraft: RecordingDraft?
     var onDismiss: (() -> Void)?
 
     @State private var locationName: String?
     @State private var detectedCategory: LocusCategory = .general
-    @State private var showPostRecordingSheet = false
-    @State private var recordingResult: RecordViewModel.RecordingResult?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            // Background gradient based on detected category
-            backgroundGradient
-                .ignoresSafeArea()
+        NavigationStack {
+            ZStack {
+                // Background gradient based on detected category
+                backgroundGradient
+                    .ignoresSafeArea()
 
-            VStack(spacing: Theme.Spacing.lg) {
-                // Location name at top
-                locationHeader
-
-                Spacer()
-
-                // Transcription area
-                transcriptionArea
-
-                Spacer()
-
-                // Record button centered
-                RecordButton(
-                    isRecording: viewModel.isRecording,
-                    amplitude: viewModel.amplitude
-                ) {
-                    Task {
-                        if viewModel.isRecording {
-                            if let result = await viewModel.stopRecording() {
-                                recordingResult = result
-                                detectedCategory = AICategoryService.categorize(transcription: result.transcription)
-                                showPostRecordingSheet = true
-                            }
-                        } else {
-                            await viewModel.startRecording()
-                        }
-                    }
-                }
-
-                // Duration timer below button
-                durationLabel
-
-                Spacer()
-                    .frame(height: Theme.Spacing.xl)
+                recordingControls
             }
-            .padding(.horizontal, Theme.Spacing.lg)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "Cancel")) {
+                        // `close()` deletes the recording when the screen goes away.
+                        onDismiss?()
+                    }
+                    .disabled(viewModel.isSaving)
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .overlay {
+            // The review sheet shows its own progress.
+            if viewModel.finishedRecording == nil, let message = viewModel.progressMessage {
+                RecordingProgressOverlay(message: message)
+                    .allowsHitTesting(false)
+            }
+        }
+        .interactiveDismissDisabled(viewModel.hasUnsavedWork)
+        .onAppear {
+            viewModel.open()
+        }
+        .onDisappear {
+            viewModel.close()
+        }
+        .task {
+            if let recoveredDraft {
+                await viewModel.recover(recoveredDraft)
+            }
         }
         .task(id: locationTaskID) {
             await updateLocationName()
         }
-        .overlay {
-            if viewModel.isPreparing {
-                preparingOverlay
-            }
-        }
-        .alert(
-            String(localized: "Recording Error"),
-            isPresented: .init(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.clearError() } }
-            )
-        ) {
-            Button(String(localized: "OK")) {
-                viewModel.clearError()
-            }
-        } message: {
-            if let message = viewModel.errorMessage {
-                Text(message)
-            }
-        }
-        .sheet(isPresented: $showPostRecordingSheet) {
-            if let result = recordingResult {
-                PostRecordingSheet(
-                    audioURL: result.url,
-                    transcription: result.transcription,
-                    coordinate: result.coordinate,
-                    locationName: locationName,
-                    detectedCategory: detectedCategory,
-                    householdName: householdName,
-                    onSave: { category, shared in
-                        showPostRecordingSheet = false
-                        // US-180: Prefer the long-pressed pinned coordinate
-                        // over the device's current location when it was set
-                        // by the map gesture.
-                        let saveCoordinate = pinnedCoordinate ?? result.coordinate
-                        Task {
-                            await viewModel.saveLocus(
-                                audioURL: result.url,
-                                transcription: result.transcription,
-                                coordinate: saveCoordinate,
-                                category: category,
-                                isShared: shared,
-                                householdId: shared ? householdId : nil,
-                                createdByName: shared ? createdByName : nil
-                            )
-                        }
-                    },
-                    onDiscard: {
-                        showPostRecordingSheet = false
-                        onDismiss?()
-                    }
-                )
-                .interactiveDismissDisabled()
-                .presentationDetents([.medium, .large])
+        .recordingErrorAlert(viewModel, isActive: viewModel.finishedRecording == nil)
+        .sheet(isPresented: isReviewing) {
+            if let result = viewModel.finishedRecording {
+                reviewSheet(for: result)
             }
         }
         .onChange(of: viewModel.didSaveLocus) { _, saved in
@@ -128,16 +69,92 @@ struct RecordingView: View {
                 onDismiss?()
             }
         }
-        .onChange(of: viewModel.didReachMaxDuration) { _, reached in
-            if reached {
+    }
+
+    private var recordingControls: some View {
+        VStack(spacing: Theme.Spacing.lg) {
+            // Location name at top
+            locationHeader
+
+            Spacer()
+
+            // Transcription area
+            transcriptionArea
+
+            Spacer()
+
+            // Record button centered
+            RecordButton(
+                isRecording: viewModel.isRecording,
+                amplitude: viewModel.amplitude
+            ) {
                 Task {
-                    if let result = await viewModel.stopRecording() {
-                        recordingResult = result
-                        detectedCategory = AICategoryService.categorize(transcription: result.transcription)
-                        showPostRecordingSheet = true
+                    if viewModel.isRecording {
+                        await viewModel.stopRecording()
+                    } else {
+                        await viewModel.startRecording()
                     }
                 }
             }
+            .disabled(viewModel.progressMessage != nil)
+
+            // Duration timer below button
+            durationLabel
+
+            Spacer()
+                .frame(height: Theme.Spacing.xl)
+        }
+        .padding(.horizontal, Theme.Spacing.lg)
+    }
+
+    // MARK: - Review
+
+    /// A finished recording opens the review sheet however the recording ended. Only
+    /// saving or discarding closes it.
+    private var isReviewing: Binding<Bool> {
+        Binding(
+            get: { viewModel.finishedRecording != nil },
+            set: { _ in }
+        )
+    }
+
+    private func reviewSheet(for result: RecordViewModel.RecordingResult) -> some View {
+        PostRecordingSheet(
+            audioURL: result.url,
+            transcription: result.transcription,
+            coordinate: result.coordinate,
+            // The name is for where the user is now, which says nothing about a recording
+            // from an earlier launch.
+            locationName: recoveredDraft == nil ? locationName : String(localized: "Where you recorded it"),
+            detectedCategory: AICategoryService.categorize(transcription: result.transcription),
+            householdName: householdName,
+            mapStart: viewModel.expectedCoordinate,
+            isLocationAuthorized: viewModel.isLocationAuthorized,
+            notice: viewModel.stopNotice,
+            isSaving: viewModel.isSaving,
+            onSave: { category, shared, coordinate in
+                Task {
+                    await viewModel.saveLocus(
+                        audioURL: result.url,
+                        transcription: result.transcription,
+                        coordinate: coordinate,
+                        category: category,
+                        isShared: shared,
+                        householdId: shared ? householdId : nil,
+                        createdByName: shared ? createdByName : nil
+                    )
+                }
+            },
+            onDiscard: {
+                viewModel.discardRecording()
+                onDismiss?()
+            }
+        )
+        .recordingErrorAlert(viewModel)
+        .interactiveDismissDisabled()
+        .presentationDetents([.medium, .large])
+        .onAppear {
+            detectedCategory = AICategoryService.categorize(transcription: result.transcription)
         }
     }
 
@@ -148,11 +165,11 @@ struct RecordingView: View {
             // US-180: Different icon when we're pinning at a non-current
             // location so the user sees they're recording about a place
             // they long-pressed, not about where they are right now.
-            Image(systemName: pinnedCoordinate != nil ? "mappin.circle.fill" : "location.fill")
+            Image(systemName: viewModel.pinnedCoordinate != nil ? "mappin.circle.fill" : "location.fill")
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
 
-            if pinnedCoordinate != nil {
+            if viewModel.pinnedCoordinate != nil {
                 Text(String(localized: "Pinned at"))
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.textSecondary)
@@ -163,6 +180,10 @@ struct RecordingView: View {
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
+            } else if viewModel.expectedCoordinate == nil && !viewModel.isLocationAuthorized {
+                Text(String(localized: "Location is off. You can place the pin after recording."))
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.textSecondary)
             } else {
                 Text(String(localized: "Locating..."))
                     .font(Theme.Typography.caption)
@@ -171,8 +192,6 @@ struct RecordingView: View {
         }
         .padding(.top, Theme.Spacing.md)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(locationName.map { String(localized: "Location: \($0)") }
-            ?? String(localized: "Determining location"))
     }
 
     // MARK: - Transcription Area
@@ -209,7 +228,9 @@ struct RecordingView: View {
                     .transition(.opacity)
             } else {
                 // Recording but no transcription yet
-                Text(String(localized: "Listening..."))
+                Text(viewModel.isTranscriptionAvailable
+                     ? String(localized: "Listening...")
+                     : String(localized: "Recording. Transcription isn't available for your language on this iPhone, but the audio is kept."))
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.textSecondary)
                     .transition(.opacity)
@@ -253,32 +274,13 @@ struct RecordingView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: detectedCategory)
     }
 
-    // MARK: - Preparing Overlay
-
-    private var preparingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.3)
-                .ignoresSafeArea()
-
-            ProgressView(String(localized: "Preparing..."))
-                .padding(Theme.Spacing.lg)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        }
-    }
-
     // MARK: - Helpers
 
-    /// US-180: Drives the geocode task. When we have a pinned coordinate
-    /// from the map's long-press we lock to that; otherwise we react to
-    /// currentLocation updates as they arrive.
+    /// Looks the name up again once the place has changed by about 100 m. GPS updates every
+    /// second here, and Apple limits how often an app may ask.
     private var locationTaskID: String {
-        if let pinnedCoordinate {
-            return "pinned:\(pinnedCoordinate.latitude),\(pinnedCoordinate.longitude)"
-        }
-        if let coord = viewModel.currentLocation?.coordinate {
-            return "live:\(coord.latitude)"
-        }
-        return "none"
+        guard let coordinate = viewModel.expectedCoordinate else { return "none" }
+        return ReverseGeocodingService.cacheKey(for: coordinate)
     }
 
     private var formattedDuration: String {
@@ -289,19 +291,8 @@ struct RecordingView: View {
     }
 
     private func updateLocationName() async {
-        // US-180: If a pinned coordinate was provided by the map's
-        // long-press gesture, resolve the name for that coordinate — not
-        // for where the user is physically standing.
-        let coordinate: CLLocationCoordinate2D
-        if let pinnedCoordinate {
-            coordinate = pinnedCoordinate
-        } else if let location = viewModel.currentLocation {
-            coordinate = location.coordinate
-        } else {
-            return
-        }
-        let name = try? await geocodingService.reverseGeocode(coordinate)
-        locationName = name
+        guard let coordinate = viewModel.expectedCoordinate else { return }
+        locationName = try? await geocodingService.reverseGeocode(coordinate)
     }
 }
 

@@ -4,13 +4,22 @@ import SwiftUI
 struct PostRecordingSheet: View {
     let audioURL: URL
     let transcription: String
-    let coordinate: CLLocationCoordinate2D
+    /// Nil when the phone had no usable fix. The user then has to place the pin.
+    let coordinate: CLLocationCoordinate2D?
     let locationName: String?
     let detectedCategory: LocusCategory
     let householdName: String?
-    let onSave: (LocusCategory, Bool) -> Void
+    /// Where to open the map when placing the pin.
+    var mapStart: CLLocationCoordinate2D?
+    var isLocationAuthorized = true
+    /// Why the recording ended, if the user did not stop it.
+    var notice: String?
+    var isSaving = false
+    let onSave: (LocusCategory, Bool, CLLocationCoordinate2D) -> Void
     let onDiscard: () -> Void
 
+    @State private var placedCoordinate: CLLocationCoordinate2D?
+    @State private var showPinPlacement = false
     @State private var selectedCategory: LocusCategory
     @State private var shareWithFamily = false
 
@@ -19,11 +28,15 @@ struct PostRecordingSheet: View {
     init(
         audioURL: URL,
         transcription: String,
-        coordinate: CLLocationCoordinate2D,
+        coordinate: CLLocationCoordinate2D?,
         locationName: String?,
         detectedCategory: LocusCategory,
         householdName: String?,
-        onSave: @escaping (LocusCategory, Bool) -> Void,
+        mapStart: CLLocationCoordinate2D? = nil,
+        isLocationAuthorized: Bool = true,
+        notice: String? = nil,
+        isSaving: Bool = false,
+        onSave: @escaping (LocusCategory, Bool, CLLocationCoordinate2D) -> Void,
         onDiscard: @escaping () -> Void
     ) {
         self.audioURL = audioURL
@@ -32,15 +45,28 @@ struct PostRecordingSheet: View {
         self.locationName = locationName
         self.detectedCategory = detectedCategory
         self.householdName = householdName
+        self.mapStart = mapStart
+        self.isLocationAuthorized = isLocationAuthorized
+        self.notice = notice
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onDiscard = onDiscard
         _selectedCategory = State(initialValue: detectedCategory)
+    }
+
+    /// The pin placed here wins over the phone's own fix.
+    private var noteCoordinate: CLLocationCoordinate2D? {
+        placedCoordinate ?? coordinate
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
+                    if let notice {
+                        RecordingNotice(text: notice)
+                    }
+
                     // Location
                     locationSection
 
@@ -49,6 +75,9 @@ struct PostRecordingSheet: View {
 
                     // Audio playback
                     playbackButton
+                    if let error = playerService.playbackError {
+                        RecordingNotice(text: error.message)
+                    }
 
                     // Category picker
                     categorySection
@@ -73,14 +102,27 @@ struct PostRecordingSheet: View {
                         onDiscard()
                     }
                     .foregroundStyle(Theme.error)
+                    .disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Save")) {
-                        playerService.stop()
-                        onSave(selectedCategory, shareWithFamily)
+                    if isSaving {
+                        ProgressView()
+                            .accessibilityLabel(String(localized: "Saving..."))
+                    } else {
+                        Button(String(localized: "Save")) {
+                            guard let noteCoordinate else { return }
+                            playerService.stop()
+                            onSave(selectedCategory, shareWithFamily, noteCoordinate)
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(noteCoordinate == nil)
                     }
-                    .fontWeight(.semibold)
                 }
+            }
+        }
+        .sheet(isPresented: $showPinPlacement) {
+            PinPlacementView(start: noteCoordinate ?? mapStart) { place in
+                placedCoordinate = place
             }
         }
         .onDisappear {
@@ -90,21 +132,66 @@ struct PostRecordingSheet: View {
 
     // MARK: - Location Section
 
+    @ViewBuilder
     private var locationSection: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "location.fill")
-                .font(.caption)
-                .foregroundStyle(selectedCategory.color)
+        if noteCoordinate == nil {
+            missingLocationSection
+        } else {
+            HStack(spacing: Theme.Spacing.sm) {
+                Label(placeLabel, systemImage: placedCoordinate == nil ? "location.fill" : "mappin")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .accessibilityLabel(String(localized: "Location: \(placeLabel)"))
 
-            Text(locationName ?? String(localized: "Unknown Location"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
+                Spacer()
 
-            Spacer()
+                Button(String(localized: "Move Pin")) {
+                    showPinPlacement = true
+                }
+                .font(Theme.Typography.caption.weight(.medium))
+                .frame(minHeight: 44)
+            }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(String(localized: "Location: \(locationName ?? String(localized: "Unknown"))"))
+    }
+
+    private var placeLabel: String {
+        if placedCoordinate != nil {
+            return String(localized: "Where you placed the pin")
+        }
+        return locationName ?? String(localized: "Your current location")
+    }
+
+    private var missingLocationSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(String(localized: "Where does this note belong?"))
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Theme.textPrimary)
+
+            Text(isLocationAuthorized
+                 ? String(localized: "Your location wasn't accurate enough to pin this note. Your recording is safe. Place the pin to save it.")
+                 : String(localized: "Lociate can't see your location. Your recording is safe. Place the pin to save it."))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textPrimary)
+
+            Button {
+                showPinPlacement = true
+            } label: {
+                Label(String(localized: "Place the Pin"), systemImage: "mappin")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+
+            if !isLocationAuthorized {
+                Button(String(localized: "Open Settings")) {
+                    AppSettings.open()
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .padding(Theme.Spacing.md)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
     }
 
     // MARK: - Transcription Section
@@ -247,7 +334,7 @@ private struct CategoryPill: View {
         locationName: "123 Main St, San Francisco",
         detectedCategory: .food,
         householdName: "The Smiths",
-        onSave: { _, _ in },
+        onSave: { _, _, _ in },
         onDiscard: {}
     )
 }

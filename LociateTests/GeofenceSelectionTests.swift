@@ -112,3 +112,18 @@ final class GeofenceSelectionTests: XCTestCase {
         XCTAssertEqual(origin.distance(to: other), other.distance(to: origin), accuracy: 0.001)
     }
 }
+
+/// What `GeofencePlan` would register from nothing, in order.
+private extension Array where Element == Locus {
+    func nearest(_ count: Int, to coordinate: CLLocationCoordinate2D) -> [Locus] {
+        let plan = GeofencePlan.make(
+            targets: map { GeofenceTarget(id: $0.id, latitude: $0.latitude, longitude: $0.longitude, changedAt: $0.updatedAt) },
+            monitored: [:],
+            place: .init(latitude: coordinate.latitude, longitude: coordinate.longitude, accuracy: 10, date: Date()),
+            previous: nil,
+            radius: AppConstants.geofenceRadius,
+            limit: count
+        )
+        return plan.additions.compactMap { addition in first { $0.id.uuidString == addition.region.identifier } }
+    }
+}

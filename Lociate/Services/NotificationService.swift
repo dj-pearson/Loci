@@ -1,6 +1,28 @@
 import Foundation
-import SwiftData
 import UserNotifications
+
+/// Where alerts are handed to iOS. A protocol so tests can see what was scheduled.
+@MainActor
+protocol AlertCenter: AnyObject {
+    func add(_ request: UNNotificationRequest)
+    func removePending(identifiers: [String])
+}
+
+@MainActor
+private final class SystemAlertCenter: AlertCenter {
+    private let center = UNUserNotificationCenter.current()
+
+    func add(_ request: UNNotificationRequest) {
+        center.add(request) { @Sendable error in
+            guard let error else { return }
+            CrashReportingService.capture(error, context: ["operation": "schedule_alert"])
+        }
+    }
+
+    func removePending(identifiers: [String]) {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+}
 
 /// The delegate methods below stay on the main actor. UIKit requires their completion on
 /// the main thread, and a nonisolated async version would finish on a background one.
@@ -13,6 +35,19 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
     private let notificationCenter: UNUserNotificationCenter
+    private let alertCenter: any AlertCenter
+    private let settings: AlertSettings
+    private let history: AlertHistory
+    private let now: () -> Date
+
+    /// Looks up a note that can still alert. Nil once it is archived or deleted.
+    @ObservationIgnored var alertProvider: ((UUID) -> LocusAlert?)?
+
+    /// Runs the Archive action. Awaited, because iOS may suspend the app as soon as the
+    /// response has been handled.
+    @ObservationIgnored var onArchive: ((UUID) async -> Void)?
+
+    private static let deferredRequestIdentifier = "geofence-after-quiet-hours"
 
     // MARK: - Notification Categories & Actions
 
@@ -23,8 +58,16 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: - Initialization
 
-    override init() {
+    init(
+        alertCenter: (any AlertCenter)? = nil,
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = { Date() }
+    ) {
         notificationCenter = UNUserNotificationCenter.current()
+        self.alertCenter = alertCenter ?? SystemAlertCenter()
+        settings = AlertSettings(defaults: defaults)
+        history = AlertHistory(defaults: defaults)
+        self.now = now
         super.init()
         notificationCenter.delegate = self
         configureCategories()
@@ -91,116 +134,95 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         notificationCenter.setNotificationCategories([locusCategory])
     }
 
-    /// Whether quiet hours are currently active (exposed for UI status indicator).
+    // MARK: - Quiet Hours
+
+    /// Whether quiet hours are in force right now. Says nothing about alerts being off.
     var isQuietHoursActive: Bool {
-        isInQuietHours()
+        settings.quietHours?.contains(now()) ?? false
     }
 
-    // MARK: - Queued Notifications
+    // MARK: - Proximity Alerts
 
-    /// Notifications suppressed during quiet hours, keyed by locus ID.
-    private var queuedNotifications: [UUID: Locus] = [:]
+    /// Alerts about a note the user has just come back to.
+    ///
+    /// With alerts turned off it is dropped. During quiet hours it is scheduled for when
+    /// they end: iOS delivers it then even if the app is no longer running.
+    func scheduleGeofenceNotification(for alert: LocusAlert) {
+        let now = now()
+        guard settings.isEnabled, !history.alertedRecently(alert.locusId, now: now) else { return }
 
-    /// Delivers any queued notifications that were suppressed during quiet hours.
-    /// Called when quiet hours end or when the app returns to foreground outside quiet hours.
-    func deliverQueuedNotifications() {
-        guard !isInQuietHours() else { return }
-        for (_, locus) in queuedNotifications {
-            scheduleGeofenceNotificationImmediate(for: locus)
-        }
-        queuedNotifications.removeAll()
-    }
-
-    // MARK: - Geofence Notifications
-
-    /// Returns `true` if the current time falls within the user's configured quiet hours.
-    func isInQuietHours() -> Bool {
-        guard UserDefaults.standard.bool(forKey: "loci_notifications_enabled") else {
-            return true // Notifications disabled entirely
-        }
-
-        guard let startDate = UserDefaults.standard.object(forKey: "loci_quiet_hours_start") as? Date,
-              let endDate = UserDefaults.standard.object(forKey: "loci_quiet_hours_end") as? Date else {
-            return false
-        }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let startComponents = calendar.dateComponents([.hour, .minute], from: startDate)
-        let endComponents = calendar.dateComponents([.hour, .minute], from: endDate)
-        let nowComponents = calendar.dateComponents([.hour, .minute], from: now)
-
-        guard let startMinutes = startComponents.hour.map({ $0 * 60 + (startComponents.minute ?? 0) }),
-              let endMinutes = endComponents.hour.map({ $0 * 60 + (endComponents.minute ?? 0) }),
-              let nowMinutes = nowComponents.hour.map({ $0 * 60 + (nowComponents.minute ?? 0) }) else {
-            return false
-        }
-
-        if startMinutes <= endMinutes {
-            return nowMinutes >= startMinutes && nowMinutes < endMinutes
+        if let quietHours = settings.quietHours, quietHours.contains(now),
+           let end = quietHours.end(after: now) {
+            var ids = history.deferred(now: now)?.locusIds ?? []
+            if !ids.contains(alert.locusId) {
+                ids.append(alert.locusId)
+            }
+            scheduleDeferred(ids, at: end, known: [alert])
         } else {
-            // Crosses midnight (e.g., 22:00 - 07:00)
-            return nowMinutes >= startMinutes || nowMinutes < endMinutes
+            history.recordAlert(alert.locusId, now: now)
+            alertCenter.add(UNNotificationRequest(
+                identifier: "geofence-\(alert.locusId.uuidString)",
+                content: content(for: alert),
+                trigger: nil
+            ))
         }
     }
 
-    /// Schedules a local notification for a geofence entry event.
-    /// Shows the locus location name, transcription preview, category, and relative time.
-    /// Notifications are suppressed during quiet hours.
-    func scheduleGeofenceNotification(for locus: Locus) {
-        guard !isInQuietHours() else {
-            // Queue for delivery when quiet hours end
-            queuedNotifications[locus.id] = locus
+    /// Brings a waiting alert up to date after notes or settings change. A note that was
+    /// archived or deleted overnight must not show up in the morning.
+    func refreshDeferredAlerts() {
+        guard let deferred = history.deferred(now: now()) else { return }
+        guard settings.isEnabled else {
+            scheduleDeferred([], at: deferred.deliverAt)
             return
         }
-        scheduleGeofenceNotificationImmediate(for: locus)
+        // When quiet hours were just switched off or moved, deliver as soon as they allow.
+        let earliest = min(deferred.deliverAt, now().addingTimeInterval(60))
+        var deliverAt = earliest
+        if let quietHours = settings.quietHours, quietHours.contains(now()) {
+            deliverAt = quietHours.end(after: now()) ?? earliest
+        }
+        scheduleDeferred(deferred.locusIds, at: deliverAt)
     }
 
-    /// Internal: schedules the notification without checking quiet hours.
-    private func scheduleGeofenceNotificationImmediate(for locus: Locus) {
+    /// Replaces the one waiting request with one that covers `ids`.
+    private func scheduleDeferred(_ ids: [UUID], at date: Date, known: [LocusAlert] = []) {
+        let alerts = ids.compactMap { id in
+            known.first { $0.locusId == id } ?? alertProvider?(id)
+        }
+        guard let first = alerts.first else {
+            history.setDeferred(nil)
+            alertCenter.removePending(identifiers: [Self.deferredRequestIdentifier])
+            return
+        }
+
+        history.setDeferred(.init(locusIds: alerts.map(\.locusId), deliverAt: date))
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        // Adding a request with an identifier already in use replaces it.
+        alertCenter.add(UNNotificationRequest(
+            identifier: Self.deferredRequestIdentifier,
+            content: alerts.count == 1 ? content(for: first) : summaryContent(for: alerts),
+            trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        ))
+    }
+
+    private func content(for alert: LocusAlert) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-
-        // Title: distinguish personal vs shared loci
-        if locus.isShared, let creatorName = locus.createdByName {
-            content.title = String(localized: "\(creatorName) left a note here:")
-        } else {
-            content.title = locus.locationName ?? String(localized: "You left a note here")
-        }
-
-        // Body: first 100 characters of transcription
-        if locus.transcription.count > 100 {
-            content.body = String(locus.transcription.prefix(100)) + "…"
-        } else {
-            content.body = locus.transcription
-        }
-
-        // Subtitle for shared loci: include location name
-        if locus.isShared, locus.createdByName != nil, let locationName = locus.locationName {
-            content.subtitle = "\(locationName) · \(locus.category.displayName)"
-        }
-
-        // Subtitle: category name and relative time
-        let relativeTime = Self.relativeTimeString(from: locus.createdAt)
-        content.subtitle = "\(locus.category.displayName) · \(relativeTime)"
-
+        content.title = alert.title
+        content.subtitle = alert.subtitle
+        content.body = alert.body
         content.sound = .default
         content.categoryIdentifier = Self.locusCategoryIdentifier
-        content.userInfo = ["locusId": locus.id.uuidString]
-
-        let request = UNNotificationRequest(
-            identifier: "geofence-\(locus.id.uuidString)",
-            content: content,
-            trigger: nil // Deliver immediately
-        )
-
-        notificationCenter.add(request)
+        content.userInfo = ["locusId": alert.locusId.uuidString]
+        return content
     }
 
-    /// Returns a human-readable relative time string (e.g., "3 weeks ago", "just now").
-    private static func relativeTimeString(from date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: Date())
+    private func summaryContent(for alerts: [LocusAlert]) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Notes you passed during quiet hours")
+        content.body = alerts.map(\.placeName).formatted(.list(type: .and))
+        content.sound = .default
+        return content
     }
 
     // MARK: - UNUserNotificationCenterDelegate
@@ -241,12 +263,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             }
 
         case Self.archiveActionIdentifier:
-            if let locusId = userInfo["locusId"] as? String {
-                NotificationCenter.default.post(
-                    name: .notificationTappedArchive,
-                    object: nil,
-                    userInfo: ["locusId": locusId]
-                )
+            if let id = (userInfo["locusId"] as? String).flatMap(UUID.init(uuidString:)) {
+                await onArchive?(id)
             }
 
         default:
@@ -260,5 +278,4 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 extension Notification.Name {
     static let notificationTappedViewLocus = Notification.Name("NotificationTappedViewLocus")
     static let notificationTappedAddNote = Notification.Name("NotificationTappedAddNote")
-    static let notificationTappedArchive = Notification.Name("NotificationTappedArchive")
 }

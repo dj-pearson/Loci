@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import os.log
 
 enum AudioEncryptionService {
     // MARK: - Errors
@@ -41,7 +40,20 @@ enum AudioEncryptionService {
     /// detection, truncation, in-place rewrite, temp-file lifecycle — none of which
     /// involves the Keychain. Compiled out of release builds entirely.
     static var keyOverrideForTesting: SymmetricKey?
+
+    /// Test seam: stands in for the Keychain when what is under test is how the key is
+    /// first created.
+    static var keyStoreForTesting: KeychainItemStore?
     #endif
+
+    private static var keyStore: KeychainItemStore {
+        #if DEBUG
+        if let keyStoreForTesting {
+            return keyStoreForTesting
+        }
+        #endif
+        return KeychainService.store
+    }
 
     /// Retrieves or generates the AES-256 encryption key stored in Keychain.
     private static func getOrCreateKey() throws -> SymmetricKey {
@@ -54,7 +66,7 @@ enum AudioEncryptionService {
         // Readable while locked after the first unlock, so background sync can encrypt a
         // download. A read that fails because the phone is locked throws: generating a
         // replacement key here would make every existing recording unreadable.
-        let keyData = try KeychainService.store.loadOrCreate(
+        let keyData = try keyStore.loadOrCreate(
             KeychainItemID(service: nil, account: KeychainService.audioEncryptionKey),
             accessibility: .afterFirstUnlock
         ) {
@@ -106,11 +118,21 @@ enum AudioEncryptionService {
 
     // MARK: - File Operations
 
-    /// Encrypts an audio file in place. The original file is replaced with the encrypted version.
-    static func encryptFile(at url: URL) throws {
+    /// Replaces an audio file with its encrypted version.
+    ///
+    /// The new file is written beside the old one and then takes its place, so stopping
+    /// half way, or a full disk, leaves the original recording as it was.
+    ///
+    /// - Parameter write: Injected so tests can make the write fail.
+    static func encryptFile(
+        at url: URL,
+        write: (Data, URL) throws -> Void = { data, url in
+            // Not `.completeFileProtection`: recording can finish with the phone locked.
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    ) throws {
         let plainData = try Data(contentsOf: url)
-        let encryptedData = try encrypt(data: plainData)
-        try encryptedData.write(to: url)
+        try write(encrypt(data: plainData), url)
     }
 
     /// Decrypts an encrypted audio file and returns a temporary URL for playback.
@@ -167,47 +189,54 @@ enum AudioEncryptionService {
         }
     }
 
-    /// Checks whether a file appears to be encrypted (not a valid M4A header).
-    /// M4A files start with "ftyp" at byte offset 4.
+    /// Whether a file holds something other than plain M4A audio. False for a file that is
+    /// missing or too short to tell.
     static func isFileEncrypted(at url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        hasM4ASignature(at: url) == false
+    }
+
+    /// M4A files have "ftyp" at bytes 4 to 7. Nil when the file cannot be read that far.
+    private static func hasM4ASignature(at url: URL) -> Bool? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-
-        guard let header = try? handle.read(upToCount: 8), header.count >= 8 else {
-            return false
-        }
-
-        // M4A/MP4 files have "ftyp" at bytes 4-7
-        let ftypSignature = Data([0x66, 0x74, 0x79, 0x70]) // "ftyp"
-        let headerSlice = header[4..<8]
-        return headerSlice != ftypSignature
+        guard let header = try? handle.read(upToCount: 8), header.count == 8 else { return nil }
+        return header.dropFirst(4).elementsEqual("ftyp".utf8)
     }
 
     // MARK: - Migration
 
-    /// Encrypts all existing unencrypted audio files in the documents/audio directories.
-    static func migrateUnencryptedFiles() {
-        let fileManager = FileManager.default
-        let documentsDir = URL.documentsDirectory
+    /// Encrypts recordings that are still plain audio: ones from older versions, and ones
+    /// whose encryption failed when they were made.
+    ///
+    /// Run once per launch, off the main actor.
+    ///
+    /// - Parameter isUnsaved: Whether a file name belongs to a recording with no note yet.
+    ///   It may still be being written, and replacing it would destroy it. Asked just
+    ///   before each file is touched, since recording can start during the sweep.
+    /// - Returns: How many files were encrypted.
+    @discardableResult
+    static func migrateUnencryptedFiles(
+        in directory: URL = .documentsDirectory,
+        isUnsaved: (String) -> Bool
+    ) -> Int {
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        } catch {
+            CrashReportingService.capture(error, context: ["operation": "encrypt_recordings"])
+            return 0
+        }
 
-        let enumerator = fileManager.enumerator(
-            at: documentsDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )
-
-        while let fileURL = enumerator?.nextObject() as? URL {
-            guard fileURL.pathExtension == AppConstants.Audio.fileExtension else { continue }
-            guard !isFileEncrypted(at: fileURL) else { continue }
-
+        var encryptedCount = 0
+        for file in files where file.pathExtension == AppConstants.Audio.fileExtension {
+            guard hasM4ASignature(at: file) == true, !isUnsaved(file.lastPathComponent) else { continue }
             do {
-                try encryptFile(at: fileURL)
+                try encryptFile(at: file)
+                encryptedCount += 1
             } catch {
-                #if DEBUG
-                Logger(subsystem: "app.lociate.ios", category: "AudioEncryption")
-                    .error("Failed to migrate \(fileURL.lastPathComponent): \(error.localizedDescription)")
-                #endif
+                CrashReportingService.capture(error, context: ["operation": "encrypt_recordings"])
             }
         }
+        return encryptedCount
     }
 }

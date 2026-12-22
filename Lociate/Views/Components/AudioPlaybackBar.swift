@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct AudioPlaybackBar: View {
     @Bindable var playerService: AudioPlayerService
@@ -10,13 +11,20 @@ struct AudioPlaybackBar: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            // Waveform
-            AudioWaveformView(
-                amplitude: playerService.isPlaying ? Float(playerService.progress) : 0,
-                barCount: 50,
-                barColor: waveformColor,
-                maxHeight: 40
-            )
+            if !playerService.peaks.isEmpty {
+                AudioWaveformView(
+                    peaks: playerService.peaks,
+                    progress: displayedProgress,
+                    barColor: waveformColor
+                )
+            }
+
+            if let error = playerService.playbackError {
+                Label(error.message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             // Controls
             HStack(spacing: Theme.Spacing.md) {
@@ -37,31 +45,33 @@ struct AudioPlaybackBar: View {
 
                 VStack(spacing: 2) {
                     // Progress slider
-                    Slider(
-                        value: isSeeking ? $seekValue : .init(
-                            get: { playerService.progress },
-                            set: { _ in }
-                        ),
-                        in: 0...1
-                    ) { editing in
+                    Slider(value: position, in: 0...1) { editing in
                         if editing {
-                            isSeeking = true
                             seekValue = playerService.progress
+                            isSeeking = true
                         } else {
                             isSeeking = false
-                            let targetTime = seekValue * playerService.duration
-                            playerService.seek(to: targetTime)
+                            seek(toFraction: seekValue)
                         }
                     }
+                    .disabled(playerService.duration <= 0)
                     .tint(waveformColor)
                     .accessibilityLabel(String(localized: "Playback position"))
                     .accessibilityValue(String(localized: "\(formatTime(playerService.currentTime)) of \(formatTime(playerService.duration))"))
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment:
+                            step(by: 1)
+                        case .decrement:
+                            step(by: -1)
+                        @unknown default:
+                            break
+                        }
+                    }
 
                     // Time labels
                     HStack {
-                        Text(formatTime(isSeeking
-                                        ? seekValue * playerService.duration
-                                        : playerService.currentTime))
+                        Text(formatTime(displayedProgress * playerService.duration))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
 
@@ -76,14 +86,49 @@ struct AudioPlaybackBar: View {
         }
         .padding(Theme.Spacing.md)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+        .task(id: audioURL) {
+            playerService.load(url: audioURL)
+        }
+    }
+
+    // MARK: - Position
+
+    private var displayedProgress: Double {
+        isSeeking ? seekValue : playerService.progress
+    }
+
+    /// While a finger is down this only moves the thumb. Any other change, such as from
+    /// Switch Control, seeks at once.
+    private var position: Binding<Double> {
+        Binding(
+            get: { displayedProgress },
+            set: { newValue in
+                seekValue = newValue
+                if !isSeeking {
+                    seek(toFraction: newValue)
+                }
+            }
+        )
+    }
+
+    private func seek(toFraction fraction: Double) {
+        playerService.seek(to: fraction * playerService.duration)
+    }
+
+    /// One VoiceOver swipe: five seconds, or a tenth of a long recording.
+    private func step(by direction: Double) {
+        let distance = max(5, playerService.duration / 10)
+        playerService.seek(to: playerService.currentTime + direction * distance)
     }
 
     private func togglePlayback() {
-        guard let url = audioURL else { return }
         if playerService.isPlaying {
             playerService.pause()
         } else {
-            playerService.play(url: url)
+            playerService.play(url: audioURL)
+        }
+        if let error = playerService.playbackError {
+            UIAccessibility.post(notification: .announcement, argument: error.message)
         }
     }
 
