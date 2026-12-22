@@ -209,6 +209,11 @@ val missingReleaseSecrets: List<String> = buildList {
     if (!mapsKeyGuardBypassed && looksUnset(secret("MAPS_API_KEY"))) add("MAPS_API_KEY")
 }
 
+// US-332: with a single pin, the next change of certificate would lock every installed app
+// out of the server until its user updates it.
+val isPinWithoutBackup =
+    secret("CERT_PIN_HASH").isNotBlank() && secret("CERT_BACKUP_PIN_HASH").isBlank()
+
 // `preReleaseBuild` runs before anything else in a release build, so this fails fast
 // rather than after a full minified package has been produced. The two lifecycle
 // tasks are belt-and-braces in case a future AGP renames it.
@@ -223,6 +228,12 @@ tasks.matching {
                     "scripts/generate-secrets.sh --android. SUPABASE_URL must be https. " +
                     "-PallowMissingMapsKey skips only the MAPS_API_KEY check, for a " +
                     "non-shippable build."
+            )
+        }
+        if (isPinWithoutBackup) {
+            throw GradleException(
+                "CERT_PIN_HASH is set without CERT_BACKUP_PIN_HASH. Set a backup pin, or " +
+                    "leave both empty to turn pinning off. See local.properties.example."
             )
         }
     }
