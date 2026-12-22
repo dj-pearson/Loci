@@ -30,10 +30,10 @@ struct AcknowledgementsView: View {
         }
     }
 
-    /// One text file per package, named after it. The project generator fails if a package
+    /// One text file per package, named after it. Xcode puts them at the top of the bundle. The project generator fails if a package
     /// has none.
     static func licenses() -> [License] {
-        let files = Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: "Licenses") ?? []
+        let files = Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: nil) ?? []
         return files
             .compactMap { file in
                 (try? String(contentsOf: file, encoding: .utf8)).map {
