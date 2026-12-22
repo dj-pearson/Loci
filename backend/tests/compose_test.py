@@ -171,6 +171,7 @@ class ComposeTest(unittest.TestCase):
                 self.assertEqual(uri, "pg-functions://postgres/public/hook_password_attempt")
                 self.assertEqual(auth["GOTRUE_RATE_LIMIT_HEADER"], "X-Forwarded-For")
                 self.assertEqual(auth["GOTRUE_PASSWORD_MIN_LENGTH"], "8")
+                self.assertEqual(auth["GOTRUE_JWT_DEFAULT_GROUP_NAME"], "authenticated")
                 self.assertIn("lociate://auth-callback", auth["GOTRUE_URI_ALLOW_LIST"])
         self.assertEqual(self.stacks[PROD.name]["auth"]["environment"]["GOTRUE_MAILER_AUTOCONFIRM"], "false")
 
