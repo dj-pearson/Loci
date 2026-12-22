@@ -16,10 +16,11 @@
 #   TELEMETRYDECK_APP_ID     — TelemetryDeck app identifier
 #
 # iOS optional environment variables (emitted empty if unset):
-#   CERT_PIN_HASH            — Primary certificate pin (SPKI SHA-256, base64). Empty
-#                              disables pinning; the release workflows require it.
-#   CERT_BACKUP_PIN_HASH     — Backup certificate pin (defaults to Let's Encrypt)
-#   REQUEST_SIGNING_KEY      — HMAC-SHA256 secret for request signing (optional)
+#   CERT_PIN_HASH            — Primary certificate pin (SPKI SHA-256, base64) of an
+#                              intermediate or root, so leaf renewal keeps working.
+#                              Empty disables pinning; the release workflows require it.
+#   CERT_BACKUP_PIN_HASH     — Backup certificate pin (defaults to ISRG Root X1);
+#                              ignored while CERT_PIN_HASH is empty
 #   SENTRY_DSN               — Crash reporting DSN (optional; empty disables it)
 #
 # Android required environment variables:
@@ -30,7 +31,7 @@
 # Android optional environment variables (emitted empty if unset):
 #   CERT_PIN_HASH            — Primary certificate pin (SPKI SHA-256, base64)
 #   CERT_BACKUP_PIN_HASH     — Backup certificate pin
-#   REQUEST_SIGNING_KEY      — HMAC-SHA256 secret for request signing (shared with iOS)
+#   REQUEST_SIGNING_KEY      — HMAC-SHA256 secret for request signing (Android only)
 #   SENTRY_DSN               — Crash reporting DSN (shared with iOS)
 
 set -euo pipefail
@@ -159,10 +160,6 @@ enum BuildSecrets {
 
     static let certificatePinHash = "${CERT_PIN_HASH:-}"
     static let certificateBackupPinHash = "${cert_backup}"
-
-    // MARK: - Request Signing
-
-    static let requestSigningKey = "${REQUEST_SIGNING_KEY:-}"
 
     // MARK: - Crash Reporting (US-199)
 
