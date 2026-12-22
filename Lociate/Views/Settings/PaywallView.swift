@@ -1,27 +1,34 @@
-import RevenueCat
 import SwiftUI
 
+/// The plans, what they cost, and the terms. Prices, periods and trials are whatever the
+/// App Store says; without an answer from it nothing can be bought here.
 struct PaywallView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var subscriptionService: SubscriptionService
-    @State private var packages: [Package] = []
-    @State private var isYearly = false
-    @State private var isLoadingPackages = true
-    @State private var purchaseError: String?
-
-    init(subscriptionService: SubscriptionService) {
-        _subscriptionService = State(initialValue: subscriptionService)
+    private enum Billing: Hashable {
+        case monthly, yearly
     }
+
+    private enum LoadState {
+        case loading
+        case failed
+        case ready([SubscriptionService.Plan])
+    }
+
+    let subscriptionService: SubscriptionService
+    /// What the user tried to do that needs a plan, if that is why they are here.
+    var blockedFeature: BlockedFeature?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var state = LoadState.loading
+    @State private var billing = Billing.monthly
+    @State private var message: String?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
-                    headerSection
-                    billingToggle
-                    tierCards
-                    lifetimeSection
-                    featureComparisonGrid
+                    header
+                    offers
+                    PlanComparisonView()
                     restoreAndLegalSection
                 }
                 .padding(.horizontal, Theme.Spacing.md)
@@ -37,423 +44,238 @@ struct PaywallView: View {
                     }
                 }
             }
-            .alert(String(localized: "Error"), isPresented: .init(
-                get: { purchaseError != nil },
-                set: { if !$0 { purchaseError = nil } }
-            )) {
+            .alert(
+                String(localized: "Purchases"),
+                isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })
+            ) {
                 Button(String(localized: "OK"), role: .cancel) {}
             } message: {
-                Text(purchaseError ?? "")
+                Text(message ?? "")
             }
             .task {
-                await loadPackages()
+                await loadPlans()
+            }
+            .onAppear {
+                AnalyticsService.shared.trackPaywallShown()
             }
         }
+        .makesWayForLinks()
     }
 
-    // MARK: - Header (US-170 premium hero)
+    // MARK: - Header
 
-    @State private var heroPulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var header: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            Text(blockedFeature?.title ?? String(localized: "Premium and Family"))
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
 
-    private var headerSection: some View {
-        ZStack {
-            // Animated parallax halo backdrop.
-            Circle()
-                .fill(DesignSystem.Gradients.primaryHalo)
-                .frame(width: 340, height: 340)
-                .scaleEffect(reduceMotion ? 1.0 : (heroPulse ? 1.08 : 0.92))
-                .opacity(reduceMotion ? 0.55 : (heroPulse ? 0.4 : 0.75))
-                .animation(
-                    reduceMotion
-                        ? nil
-                        : DesignSystem.Motion.gentle.repeatForever(autoreverses: true),
-                    value: heroPulse
-                )
-                .allowsHitTesting(false)
-
-            VStack(spacing: DesignSystem.Space.sm) {
-                // Hero icon tile on a gradient background.
-                ZStack {
-                    RoundedRectangle(cornerRadius: DesignSystem.Radius.lg, style: .continuous)
-                        .fill(DesignSystem.Gradients.premium)
-                        .frame(width: 96, height: 96)
-                        .elevation(.level4)
-
-                    Image(systemName: "mappin.and.ellipse")
-                        .font(.system(size: 44, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                }
-                .padding(.top, DesignSystem.Space.md)
-
-                Text(String(localized: "Unlock the Full Lociate Experience"))
-                    .font(.title2.weight(.bold))
-                    .multilineTextAlignment(.center)
-                    .padding(.top, DesignSystem.Space.xs)
-
-                Text(String(localized: "Pin more memories, sync everywhere, and share with family."))
-                    .font(.body)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, DesignSystem.Space.sm)
-            }
+            Text(blockedFeature?.message
+                ?? String(localized: "Keep as many notes as you like, on all your devices. Family adds sharing with up to 6 people."))
+                .foregroundStyle(Theme.textSecondary)
         }
-        .onAppear {
-            heroPulse = true
-            AnalyticsService.shared.trackPaywallShown()
-        }
+        .multilineTextAlignment(.center)
+        .padding(.top, Theme.Spacing.md)
     }
 
-    // MARK: - Billing Toggle
+    // MARK: - Offers
 
-    private var billingToggle: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Monthly"))
-                .font(Theme.Typography.body)
-                .foregroundStyle(isYearly ? Theme.textSecondary : Theme.textPrimary)
-                .fontWeight(isYearly ? .regular : .semibold)
-
-            Toggle("", isOn: $isYearly)
-                .labelsHidden()
-                .tint(Theme.primary)
-
-            HStack(spacing: Theme.Spacing.xs) {
-                Text(String(localized: "Yearly"))
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(isYearly ? Theme.textPrimary : Theme.textSecondary)
-                    .fontWeight(isYearly ? .semibold : .regular)
-
-                Text(savingsText)
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Theme.success, in: Capsule())
-            }
-        }
-        .padding(.vertical, Theme.Spacing.sm)
-    }
-
-    private var savingsText: String {
-        let monthlyPkg = packageForId(RevenueCatConfiguration.OfferingID.premiumMonthly)
-        let yearlyPkg = packageForId(RevenueCatConfiguration.OfferingID.premiumYearly)
-        guard let monthlyPrice = monthlyPkg?.storeProduct.price as? NSDecimalNumber,
-              let yearlyPrice = yearlyPkg?.storeProduct.price as? NSDecimalNumber else {
-            return String(localized: "Save 37%")
-        }
-        let annualMonthly = monthlyPrice.doubleValue * 12
-        let savings = ((annualMonthly - yearlyPrice.doubleValue) / annualMonthly) * 100
-        return String(localized: "Save \(Int(savings.rounded()))%")
-    }
-
-    // MARK: - Tier Cards
-
-    private var tierCards: some View {
-        let premiumMonthlyPkg = packageForId(RevenueCatConfiguration.OfferingID.premiumMonthly)
-        let premiumYearlyPkg = packageForId(RevenueCatConfiguration.OfferingID.premiumYearly)
-        let familyMonthlyPkg = packageForId(RevenueCatConfiguration.OfferingID.familyMonthly)
-        let familyYearlyPkg = packageForId(RevenueCatConfiguration.OfferingID.familyYearly)
-
-        return VStack(spacing: Theme.Spacing.md) {
-            // Premium Card
-            tierCard(TierPresentation(
+    @ViewBuilder
+    private var offers: some View {
+        switch state {
+        case .loading:
+            ProgressView(String(localized: "Getting prices..."))
+                .frame(maxWidth: .infinity, minHeight: 160)
+        case .failed:
+            notice(String(localized: "Prices could not be loaded. Check your connection and try again."))
+        case .ready(let plans) where plans.isEmpty:
+            notice(String(localized: "Nothing is for sale right now. Please try again later."))
+        case .ready(let plans):
+            billingPicker
+            planCard(
                 title: String(localized: "Premium"),
-                icon: "star.fill",
-                color: Theme.primary,
-                monthlyPrice: premiumMonthlyPkg?.localizedPriceString ?? "$3.99",
-                yearlyPrice: premiumYearlyPkg?.localizedPriceString ?? "$29.99",
-                yearlyMonthlyPrice: formattedMonthlyFromYearly(premiumYearlyPkg) ?? "$2.49",
-                features: [
-                    String(localized: "Unlimited loci"),
-                    String(localized: "AI categorization"),
-                    String(localized: "Cloud sync & backup"),
-                    String(localized: "Home screen widget"),
-                    String(localized: "Full-text search"),
-                ],
-                trialBadge: premiumMonthlyPkg?.storeProduct.introductoryDiscount != nil
-                    || premiumYearlyPkg?.storeProduct.introductoryDiscount != nil,
-                package: isYearly ? premiumYearlyPkg : premiumMonthlyPkg
-            ))
-
-            // Family Card
-            tierCard(TierPresentation(
+                systemImage: "star.fill",
+                tier: .premium,
+                monthly: plans[RevenueCatConfiguration.OfferingID.premiumMonthly],
+                yearly: plans[RevenueCatConfiguration.OfferingID.premiumYearly]
+            )
+            planCard(
                 title: String(localized: "Family"),
-                icon: "person.3.fill",
-                color: Theme.secondary,
-                monthlyPrice: familyMonthlyPkg?.localizedPriceString ?? "$5.99",
-                yearlyPrice: familyYearlyPkg?.localizedPriceString ?? "$44.99",
-                yearlyMonthlyPrice: formattedMonthlyFromYearly(familyYearlyPkg) ?? "$3.74",
-                features: [
-                    String(localized: "Everything in Premium"),
-                    String(localized: "Family sharing (up to 6)"),
-                    String(localized: "Shared household loci"),
-                    String(localized: "Family member management"),
-                ],
-                trialBadge: familyMonthlyPkg?.storeProduct.introductoryDiscount != nil
-                    || familyYearlyPkg?.storeProduct.introductoryDiscount != nil,
-                package: isYearly ? familyYearlyPkg : familyMonthlyPkg
-            ))
+                systemImage: "person.3.fill",
+                tier: .family,
+                monthly: plans[RevenueCatConfiguration.OfferingID.familyMonthly],
+                yearly: plans[RevenueCatConfiguration.OfferingID.familyYearly]
+            )
+            lifetimeSection(plans)
         }
     }
 
-    /// Everything one tier card renders. Passed as a single value because nine
-    /// positional arguments described one thing, and a mis-ordered pair of the six
-    /// `String` parameters would have type-checked silently.
-    private struct TierPresentation {
-        let title: String
-        let icon: String
-        let color: Color
-        let monthlyPrice: String
-        let yearlyPrice: String
-        let yearlyMonthlyPrice: String
-        let features: [String]
-        let trialBadge: Bool
-        let package: Package?
-    }
-
-    private func tierCard(_ tier: TierPresentation) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            tierCardHeader(tier)
-            tierCardPricing(tier)
-            Divider()
-            tierCardFeatures(tier)
-            tierCardSubscribeButton(tier)
+    private func notice(_ text: String) -> some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Text(text)
+                .multilineTextAlignment(.center)
+            Button(String(localized: "Try Again")) {
+                Task { await loadPlans() }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
         }
-        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity)
+        .padding(Theme.Spacing.lg)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large))
     }
 
-    private func tierCardHeader(_ tier: TierPresentation) -> some View {
-        HStack {
-            Image(systemName: tier.icon)
-                .foregroundStyle(tier.color)
-            Text(tier.title)
-                .font(Theme.Typography.headline)
-                .fontWeight(.bold)
-            Spacer()
-            if tier.trialBadge {
-                Text(trialBadgeText(for: tier.package))
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(tier.color, in: Capsule())
-            }
+    private var billingPicker: some View {
+        Picker(String(localized: "Billing"), selection: $billing) {
+            Text(String(localized: "Monthly")).tag(Billing.monthly)
+            Text(String(localized: "Yearly")).tag(Billing.yearly)
         }
+        .pickerStyle(.segmented)
+        .accessibilityLabel(String(localized: "Billing"))
     }
 
-    private func tierCardPricing(_ tier: TierPresentation) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-            if isYearly {
-                Text(tier.yearlyMonthlyPrice)
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .foregroundStyle(tier.color)
-                Text(String(localized: "/mo"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                Text("(\(tier.yearlyPrice)" + String(localized: "/yr") + ")")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                Text(tier.monthlyPrice)
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .foregroundStyle(tier.color)
-                Text(String(localized: "/mo"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-        }
-    }
+    // MARK: - Subscriptions
 
-    private func tierCardFeatures(_ tier: TierPresentation) -> some View {
-        ForEach(tier.features, id: \.self) { feature in
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(tier.color)
-                    .font(.caption)
-                Text(feature)
-                    .font(Theme.Typography.body)
-            }
-        }
-    }
+    @ViewBuilder
+    private func planCard(
+        title: String,
+        systemImage: String,
+        tier: SubscriptionTier,
+        monthly: SubscriptionService.Plan?,
+        yearly: SubscriptionService.Plan?
+    ) -> some View {
+        // A plan the store does not offer is left out rather than shown without a price.
+        if let plan = billing == .yearly ? yearly : monthly {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Label(title, systemImage: systemImage)
+                    .font(Theme.Typography.headline)
 
-    private func tierCardSubscribeButton(_ tier: TierPresentation) -> some View {
-        Button {
-            Task { await purchasePackage(tier.package) }
-        } label: {
-            Group {
-                if subscriptionService.isLoading {
-                    ProgressView()
-                        .tint(.white)
+                Text(plan.offer.billedText)
+                    .font(.title2.weight(.bold))
+
+                if let percent = plan.offer.savingsPercent(comparedTo: monthly?.offer) {
+                    Text(String(localized: "\(percent)% less than paying monthly"))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+
+                ForEach(features(of: tier), id: \.self) { feature in
+                    Label(feature, systemImage: "checkmark")
+                        .font(Theme.Typography.body)
+                }
+
+                if isIncluded(tier) {
+                    Text(subscriptionService.currentTier == tier
+                        ? String(localized: "This is your plan.")
+                        : String(localized: "Your plan includes this."))
+                        .font(.headline)
+                        .padding(.top, Theme.Spacing.sm)
                 } else {
-                    Text(tier.trialBadge
-                         ? String(localized: "Start Free Trial")
-                         : String(localized: "Subscribe"))
+                    buyButton(for: plan)
                 }
             }
-            .font(Theme.Typography.headline)
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(tier.color, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Spacing.md)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large))
         }
-        .disabled(subscriptionService.isLoading || tier.package == nil)
-        .padding(.top, Theme.Spacing.xs)
     }
 
-    // MARK: - Lifetime Section
+    private func isIncluded(_ tier: SubscriptionTier) -> Bool {
+        switch subscriptionService.currentTier {
+        case .free: false
+        case .premium: tier == .premium
+        case .family: true
+        }
+    }
 
-    private var lifetimeSection: some View {
-        let lifetimeIndividualPkg = packageForId(RevenueCatConfiguration.OfferingID.lifetimeIndividual)
-        let lifetimeFamilyPkg = packageForId(RevenueCatConfiguration.OfferingID.lifetimeFamily)
+    private func features(of tier: SubscriptionTier) -> [String] {
+        tier == .family
+            ? [
+                String(localized: "Everything in Premium"),
+                String(localized: "Share notes with up to 6 people"),
+            ]
+            : [
+                String(localized: "Unlimited notes"),
+                String(localized: "Sync and backup"),
+                String(localized: "Search"),
+                String(localized: "Home screen widget"),
+                String(localized: "Categories picked for you"),
+            ]
+    }
 
-        return VStack(spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Prefer a one-time purchase?"))
-                .font(Theme.Typography.caption)
+    private func buyButton(for plan: SubscriptionService.Plan) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Button {
+                Task { await buy(plan) }
+            } label: {
+                Text(plan.offer.freeTrial == nil
+                    ? String(localized: "Subscribe")
+                    : String(localized: "Start Free Trial"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(subscriptionService.isLoading)
+
+            Text(plan.offer.disclosure)
+                .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
-
-            HStack(spacing: Theme.Spacing.md) {
-                lifetimeButton(
-                    title: String(localized: "Lifetime Individual"),
-                    price: lifetimeIndividualPkg?.localizedPriceString ?? "$39.99",
-                    package: lifetimeIndividualPkg
-                )
-
-                lifetimeButton(
-                    title: String(localized: "Lifetime Family"),
-                    price: lifetimeFamilyPkg?.localizedPriceString ?? "$59.99",
-                    package: lifetimeFamilyPkg
-                )
-            }
-
-            Text(String(localized: "Launch promo pricing — limited time!"))
-                .font(.caption2)
-                .foregroundStyle(Theme.warning)
-                .fontWeight(.medium)
         }
+        .padding(.top, Theme.Spacing.sm)
     }
 
-    private func lifetimeButton(
-        title: String,
-        price: String,
-        package: Package?
-    ) -> some View {
-        Button {
-            Task { await purchasePackage(package) }
-        } label: {
-            VStack(spacing: Theme.Spacing.xs) {
-                Text(title)
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.medium)
+    // MARK: - Lifetime
 
-                Text(price)
+    @ViewBuilder
+    private func lifetimeSection(_ plans: [SubscriptionService.Plan]) -> some View {
+        let individual = isIncluded(.premium) ? nil : plans[RevenueCatConfiguration.OfferingID.lifetimeIndividual]
+        let family = plans[RevenueCatConfiguration.OfferingID.lifetimeFamily]
+
+        if individual != nil || family != nil {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                Text(String(localized: "Pay Once"))
                     .font(Theme.Typography.headline)
-                    .fontWeight(.bold)
-                    .foregroundStyle(Theme.primary)
+                    .accessibilityAddTraits(.isHeader)
+
+                if let individual {
+                    lifetimeRow(title: String(localized: "Premium for Life"), plan: individual)
+                }
+                if let family {
+                    lifetimeRow(title: String(localized: "Family for Life"), plan: family)
+                }
+
+                if subscriptionService.currentTier != .free {
+                    Text(String(localized: "This doesn't cancel a subscription you already have. Do that in your App Store settings."))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(Theme.Spacing.sm)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.small)
-                    .stroke(Theme.primary.opacity(0.3), lineWidth: 1)
-            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Spacing.md)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large))
         }
-        .buttonStyle(.plain)
-        .disabled(subscriptionService.isLoading || package == nil)
     }
 
-    // MARK: - Feature Comparison Grid
-
-    private var featureComparisonGrid: some View {
-        VStack(spacing: 0) {
-            Text(String(localized: "Feature Comparison"))
-                .font(Theme.Typography.headline)
-                .fontWeight(.bold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, Theme.Spacing.sm)
-
-            // Header row
-            HStack {
-                Text(String(localized: "Feature"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(String(localized: "Free"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(width: 55)
-                Text(String(localized: "Premium"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(width: 65)
-                Text(String(localized: "Family"))
-                    .font(Theme.Typography.caption)
-                    .fontWeight(.semibold)
-                    .frame(width: 55)
+    private func lifetimeRow(title: String, plan: SubscriptionService.Plan) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Button {
+                Task { await buy(plan) }
+            } label: {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Text(plan.offer.priceText)
+                        .fontWeight(.bold)
+                }
+                .frame(minHeight: 32)
             }
-            .padding(.vertical, Theme.Spacing.sm)
-            .padding(.horizontal, Theme.Spacing.sm)
-            .background(Theme.surface)
+            .buttonStyle(.bordered)
+            .disabled(subscriptionService.isLoading)
 
-            comparisonRow(String(localized: "Loci limit"), free: "10", premium: "\u{221E}", family: "\u{221E}")
-            comparisonRow(String(localized: "AI categorization"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Cloud sync"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Widget"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Search"), free: false, premium: true, family: true)
-            comparisonRow(String(localized: "Family sharing"), free: false, premium: false, family: true)
+            Text(plan.offer.disclosure)
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
         }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
-                .stroke(Color(.separator), lineWidth: 0.5)
-        )
-    }
-
-    private func comparisonRow(_ feature: String, free: String, premium: String, family: String) -> some View {
-        HStack {
-            Text(feature)
-                .font(Theme.Typography.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(free)
-                .font(Theme.Typography.caption)
-                .frame(width: 55)
-            Text(premium)
-                .font(Theme.Typography.caption)
-                .frame(width: 65)
-            Text(family)
-                .font(Theme.Typography.caption)
-                .frame(width: 55)
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, Theme.Spacing.sm)
-    }
-
-    private func comparisonRow(_ feature: String, free: Bool, premium: Bool, family: Bool) -> some View {
-        HStack {
-            Text(feature)
-                .font(Theme.Typography.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            comparisonIcon(free)
-                .frame(width: 55)
-            comparisonIcon(premium)
-                .frame(width: 65)
-            comparisonIcon(family)
-                .frame(width: 55)
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, Theme.Spacing.sm)
-    }
-
-    private func comparisonIcon(_ available: Bool) -> some View {
-        Image(systemName: available ? "checkmark.circle.fill" : "minus.circle")
-            .foregroundStyle(available ? Theme.success : Theme.textSecondary.opacity(0.5))
-            .font(.caption)
     }
 
     // MARK: - Restore & Legal
@@ -465,98 +287,64 @@ struct PaywallView: View {
             } label: {
                 if subscriptionService.isLoading {
                     ProgressView()
+                        .frame(minHeight: 44)
                 } else {
                     Text(String(localized: "Restore Purchases"))
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.primary)
+                        .frame(minHeight: 44)
                 }
             }
             .disabled(subscriptionService.isLoading)
 
-            HStack(spacing: Theme.Spacing.md) {
-                Link(String(localized: "Terms of Service"),
-                     destination: URL(string: "https://lociate.app/terms")!)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
-
-                Link(String(localized: "Privacy Policy"),
-                     destination: URL(string: "https://lociate.app/privacy")!)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
+            HStack(spacing: Theme.Spacing.lg) {
+                Link(destination: URL(string: "https://lociate.app/terms")!) {
+                    Text(String(localized: "Terms of Service"))
+                        .frame(minHeight: 44)
+                }
+                Link(destination: URL(string: "https://lociate.app/privacy")!) {
+                    Text(String(localized: "Privacy Policy"))
+                        .frame(minHeight: 44)
+                }
             }
+            .font(.footnote)
         }
-        .padding(.top, Theme.Spacing.sm)
     }
 
     // MARK: - Actions
 
-    private func loadPackages() async {
-        isLoadingPackages = true
-        defer { isLoadingPackages = false }
+    private func loadPlans() async {
+        state = .loading
         do {
-            packages = try await subscriptionService.fetchOfferings()
+            state = .ready(try await subscriptionService.fetchPlans())
         } catch {
-            // Packages unavailable — buttons stay disabled (offline-first)
+            state = .failed
         }
     }
 
-    private func purchasePackage(_ package: Package?) async {
-        guard let package else { return }
+    private func buy(_ plan: SubscriptionService.Plan) async {
         do {
-            let success = try await subscriptionService.purchase(package)
-            if success {
+            if try await subscriptionService.purchase(plan.package) {
                 dismiss()
             }
         } catch {
-            purchaseError = error.localizedDescription
+            message = error.localizedDescription
         }
     }
 
     private func restorePurchases() async {
         do {
-            try await subscriptionService.restorePurchases()
-            if subscriptionService.currentTier != .free {
+            if try await subscriptionService.restorePurchases() == .free {
+                message = SubscriptionService.nothingToRestoreMessage
+            } else {
                 dismiss()
             }
         } catch {
-            purchaseError = error.localizedDescription
+            message = error.localizedDescription
         }
     }
+}
 
-    // MARK: - Package Helpers
-
-    private func packageForId(_ id: String) -> Package? {
-        packages.first { $0.identifier == id }
-    }
-
-    /// Calculates monthly equivalent from a yearly package price, formatted in local currency.
-    private func formattedMonthlyFromYearly(_ yearlyPackage: Package?) -> String? {
-        guard let pkg = yearlyPackage else { return nil }
-        let yearlyPrice = (pkg.storeProduct.price as NSDecimalNumber).doubleValue
-        let monthlyEquivalent = yearlyPrice / 12.0
-
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.locale = pkg.storeProduct.priceFormatter?.locale ?? .current
-        return formatter.string(from: NSNumber(value: monthlyEquivalent))
-    }
-
-    /// Returns the trial badge text from RevenueCat introductory offer, or a default.
-    private func trialBadgeText(for package: Package?) -> String {
-        guard let intro = package?.storeProduct.introductoryDiscount else {
-            return String(localized: "7-day free trial")
-        }
-        let days = intro.subscriptionPeriod.value
-        let unit = intro.subscriptionPeriod.unit
-        switch unit {
-        case .day:
-            return String(localized: "\(days)-day free trial")
-        case .week:
-            return String(localized: "\(days)-week free trial")
-        case .month:
-            return String(localized: "\(days)-month free trial")
-        default:
-            return String(localized: "Free trial")
-        }
+private extension [SubscriptionService.Plan] {
+    subscript(id: String) -> SubscriptionService.Plan? {
+        first { $0.id == id }
     }
 }

@@ -60,9 +60,10 @@ struct CreateHouseholdView: View {
                 SignInView()
             }
             .sheet(isPresented: $showPaywall) {
-                PaywallView(subscriptionService: subscriptionService)
+                PaywallView(subscriptionService: subscriptionService, blockedFeature: .familySharing)
             }
         }
+        .makesWayForLinks()
     }
 
     // MARK: - Create Form

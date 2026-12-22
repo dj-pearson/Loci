@@ -33,7 +33,7 @@ struct SyncSection: View {
             Text(explanation)
         }
         .sheet(isPresented: $showPaywall) {
-            PaywallView(subscriptionService: subscriptionService)
+            PaywallView(subscriptionService: subscriptionService, blockedFeature: .cloudSync)
         }
     }
 

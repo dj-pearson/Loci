@@ -7,7 +7,7 @@ struct ManageSubscriptionView: View {
     @Environment(SubscriptionService.self) private var subscriptionService
 
     @State private var isRestoring = false
-    @State private var restoreError: String?
+    @State private var restoreMessage: String?
     @State private var showPaywall = false
 
     private static let appStoreSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
@@ -21,15 +21,15 @@ struct ManageSubscriptionView: View {
         .navigationTitle(String(localized: "Subscription"))
         .navigationBarTitleDisplayMode(.inline)
         .alert(
-            String(localized: "Restore Failed"),
+            String(localized: "Restore Purchases"),
             isPresented: Binding(
-                get: { restoreError != nil },
-                set: { if !$0 { restoreError = nil } }
+                get: { restoreMessage != nil },
+                set: { if !$0 { restoreMessage = nil } }
             )
         ) {
-            Button(String(localized: "OK"), role: .cancel) { restoreError = nil }
+            Button(String(localized: "OK"), role: .cancel) { restoreMessage = nil }
         } message: {
-            Text(restoreError ?? "")
+            Text(restoreMessage ?? "")
         }
         .sheet(isPresented: $showPaywall) {
             PaywallView(subscriptionService: subscriptionService)
@@ -150,9 +150,12 @@ struct ManageSubscriptionView: View {
         isRestoring = true
         defer { isRestoring = false }
         do {
-            try await subscriptionService.restorePurchases()
+            let tier = try await subscriptionService.restorePurchases()
+            restoreMessage = tier == .free
+                ? SubscriptionService.nothingToRestoreMessage
+                : String(localized: "Your purchases are restored.")
         } catch {
-            restoreError = error.localizedDescription
+            restoreMessage = error.localizedDescription
         }
     }
 }

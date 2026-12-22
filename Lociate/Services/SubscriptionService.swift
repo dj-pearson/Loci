@@ -27,6 +27,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     /// usually restored before RevenueCat has been configured.
     @ObservationIgnored private var account: AuthService.AccountState = .unknown
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var startWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var identityTask: Task<Void, Never>?
 
     // MARK: - Initialization
@@ -54,10 +55,18 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     func start() {
         Purchases.shared.delegate = self
         isStarted = true
+        startWaiters.forEach { $0.resume() }
+        startWaiters = []
         Task {
             await checkEntitlements()
         }
         syncIdentity()
+    }
+
+    /// A link can open the paywall before the deferred launch work has reached RevenueCat.
+    private func waitUntilStarted() async {
+        guard !isStarted else { return }
+        await withCheckedContinuation { startWaiters.append($0) }
     }
 
     // MARK: - Account
@@ -94,16 +103,26 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
 
     // MARK: - Offerings
 
-    /// Fetches available subscription packages from RevenueCat.
-    func fetchOfferings() async throws -> [Package] {
-        isLoading = true
-        defer { isLoading = false }
+    /// A plan the user can buy, and what it costs them.
+    struct Plan: Identifiable {
+        let package: Package
+        let offer: PlanOffer
 
-        let offerings = try await Purchases.shared.offerings()
-        guard let current = offerings.current else {
-            return []
+        var id: String { offer.id }
+    }
+
+    /// Asks the store what is for sale. Empty when nothing is.
+    func fetchPlans() async throws -> [Plan] {
+        await waitUntilStarted()
+        let packages = try await Purchases.shared.offerings().current?.availablePackages ?? []
+        let withTrial = packages.filter { $0.storeProduct.introductoryDiscount?.paymentMode == .freeTrial }
+        let eligibility = withTrial.isEmpty
+            ? [:]
+            : await Purchases.shared.checkTrialOrIntroDiscountEligibility(packages: withTrial)
+        return packages.map { package in
+            // "Unknown" is not a promise the app can make.
+            Plan(package: package, offer: PlanOffer(package, isTrialEligible: eligibility[package]?.status == .eligible))
         }
-        return current.availablePackages
     }
 
     // MARK: - Purchase
@@ -116,6 +135,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         errorMessage = nil
         defer { isLoading = false }
 
+        await waitUntilStarted()
         let result = try await Purchases.shared.purchase(package: package)
 
         if result.userCancelled {
@@ -129,14 +149,22 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
 
     // MARK: - Restore
 
+    static let nothingToRestoreMessage = String(
+        localized: "No purchases were found for the Apple Account this iPhone uses in the App Store."
+    )
+
     /// Restores previous purchases and updates the subscription tier.
-    func restorePurchases() async throws {
+    ///
+    /// - Returns: The plan the user has afterwards, which is free when nothing was found.
+    func restorePurchases() async throws -> SubscriptionTier {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
 
+        await waitUntilStarted()
         let customerInfo = try await Purchases.shared.restorePurchases()
         updateTier(from: customerInfo)
+        return currentTier
     }
 
     // MARK: - Entitlements
@@ -148,26 +176,6 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
             updateTier(from: customerInfo)
         } catch {
             // Silently fail — tier stays at current value (offline-first)
-        }
-    }
-
-    // MARK: - Feature Gating
-
-    /// Returns `true` if the given feature requires a subscription upgrade.
-    func isPremiumFeature(_ feature: PremiumFeature) -> Bool {
-        switch feature {
-        case .unlimitedLoci:
-            return currentTier == .free
-        case .aiCategorization:
-            return !currentTier.limits.hasAICategorization
-        case .cloudSync:
-            return !currentTier.limits.hasCloudSync
-        case .widget:
-            return !currentTier.limits.hasWidget
-        case .search:
-            return !currentTier.limits.hasSearch
-        case .familySharing:
-            return !currentTier.limits.hasFamilySharing
         }
     }
 
@@ -208,6 +216,37 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
 
     func clearError() {
         errorMessage = nil
+    }
+}
+
+// MARK: - Store Data
+
+private extension PlanOffer {
+    init(_ package: Package, isTrialEligible: Bool) {
+        let product = package.storeProduct
+        let trial = product.introductoryDiscount.flatMap { discount -> Period? in
+            guard isTrialEligible, discount.paymentMode == .freeTrial else { return nil }
+            return Period(discount.subscriptionPeriod, times: discount.numberOfPeriods)
+        }
+        self.init(
+            id: package.identifier,
+            price: product.price,
+            priceText: product.localizedPriceString,
+            period: product.subscriptionPeriod.map { Period($0) },
+            freeTrial: trial
+        )
+    }
+}
+
+private extension PlanOffer.Period {
+    init(_ period: SubscriptionPeriod, times: Int = 1) {
+        let unit: Unit = switch period.unit {
+        case .day: .day
+        case .week: .week
+        case .month: .month
+        case .year: .year
+        }
+        self.init(value: period.value * max(times, 1), unit: unit)
     }
 }
 
