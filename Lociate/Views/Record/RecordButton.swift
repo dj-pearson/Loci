@@ -91,15 +91,16 @@ private struct SoundWaves: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         for middle in [0.0, 180.0] {
-            var arc = Path()
-            arc.addArc(
+            let start = (middle - 28) * .pi / 180
+            // Without the move, a line would join the arcs.
+            path.move(to: CGPoint(x: rect.midX + radius * cos(start), y: rect.midY + radius * sin(start)))
+            path.addArc(
                 center: CGPoint(x: rect.midX, y: rect.midY),
                 radius: radius,
                 startAngle: .degrees(middle - 28),
                 endAngle: .degrees(middle + 28),
                 clockwise: false
             )
-            path.addPath(arc)
         }
         return path
     }
@@ -109,19 +110,21 @@ private struct SoundWaves: Shape {
 struct RecordingLevelsView: View {
     static let count = 48
 
-    /// Loudness from 0 to 1, oldest first.
+    /// Loudness from 0 to 1, oldest first, at most `count`.
     let levels: [Float]
 
     var body: some View {
         Canvas { context, size in
             let step = size.width / CGFloat(Self.count)
             let start = Self.count - levels.count
-            for (index, level) in levels.enumerated() {
+            for index in 0..<Self.count {
+                // Dots for the time before the recording started.
+                let level = index < start ? 0 : levels[index - start]
                 let height = max(4, size.height * CGFloat(min(max(level, 0), 1)))
                 let bar = CGRect(
-                    x: CGFloat(start + index) * step, y: (size.height - height) / 2, width: 4, height: height
+                    x: CGFloat(index) * step, y: (size.height - height) / 2, width: 4, height: height
                 )
-                context.fill(Path(roundedRect: bar, cornerRadius: 2), with: .color(Palette.signal))
+                context.fill(Path(roundedRect: bar, cornerRadius: 2), with: .color(index < start ? Palette.line : Palette.signal))
             }
         }
         .frame(height: 56)

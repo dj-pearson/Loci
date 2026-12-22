@@ -41,6 +41,7 @@ extension View {
                         .font(.custom(Typeface.titles, size: AppAppearance.titleSize, relativeTo: .headline))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .accessibilityAddTraits(.isHeader)
                 }

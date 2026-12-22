@@ -6,6 +6,8 @@ struct CategoryFilterBar: View {
     var lociCounts: [LocusCategory: Int] = [:]
     /// Nil hides the family filter.
     var showFamilyLoci: Binding<Bool>?
+    /// Space before the first chip and after the last.
+    var inset: CGFloat = Space.md
 
     private var showsAll: Bool {
         selectedCategories.count == LocusCategory.allCases.count
@@ -45,7 +47,7 @@ struct CategoryFilterBar: View {
                     }
                 }
             }
-            .padding(.horizontal, Space.md)
+            .padding(.horizontal, inset)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .accessibilityElement(children: .contain)

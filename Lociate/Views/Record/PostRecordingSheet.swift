@@ -160,6 +160,7 @@ struct PostRecordingSheet: View {
                     place
                     movePinButton
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

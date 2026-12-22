@@ -56,6 +56,7 @@ struct ArchivedNotesView: View {
                 Button(String(localized: "Delete All"), role: .destructive) {
                     confirmDelete(loci)
                 }
+                .tint(Palette.signal)
                 .disabled(loci.isEmpty)
             }
         }

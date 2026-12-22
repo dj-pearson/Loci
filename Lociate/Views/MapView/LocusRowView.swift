@@ -35,9 +35,13 @@ struct LocusRowView: View {
                     .foregroundStyle(Palette.inkSecondary)
 
                 if locus.isShared {
-                    Label(sharedText, systemImage: "person.2.fill")
-                        .font(.footnote)
-                        .foregroundStyle(Palette.brand)
+                    // A label would take the wide icon column of the list.
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Image(systemName: "person.2.fill")
+                        Text(sharedText)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Palette.brand)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
