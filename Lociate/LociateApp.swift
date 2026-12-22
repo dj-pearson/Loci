@@ -19,7 +19,7 @@ struct LociateApp: App {
     // Owned by AppServices, because alerts need them on launches that show no screen.
     @State private var notificationService = AppServices.shared.notificationService
     @State private var locationService = AppServices.shared.locationService
-    @State private var biometricService = BiometricLockService()
+    @State private var biometricService = Self.makeLock()
     @State private var privacyShield = PrivacyShield()
     @State private var networkMonitor = AppServices.shared.networkMonitor
     @State private var authService = AppServices.shared.authService
@@ -42,6 +42,13 @@ struct LociateApp: App {
         AppAppearance.apply()
 
         _store = State(initialValue: Self.openStore())
+    }
+
+    private static func makeLock() -> BiometricLockService {
+        #if DEBUG
+        if DemoMode.screen == .locked { return DemoMode.makeLock() }
+        #endif
+        return BiometricLockService()
     }
 
     private static func openStore() -> StoreState {

@@ -60,6 +60,12 @@ final class BiometricLockService {
         return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
     }
 
+    /// Turning the lock on takes Face ID or Touch ID. Turning it off must work without:
+    /// the app goes on asking for the passcode after either has been taken away.
+    var canChangeLock: Bool {
+        isBiometricLockEnabled || canUseBiometrics()
+    }
+
     // MARK: - Authentication
 
     /// Triggers biometric prompt with device passcode fallback.
@@ -153,7 +159,8 @@ enum BiometricType {
         case .faceID: String(localized: "Face ID")
         case .touchID: String(localized: "Touch ID")
         case .opticID: String(localized: "Optic ID")
-        case .none: String(localized: "Biometrics")
+        // What the lock then falls back to.
+        case .none: String(localized: "Passcode")
         }
     }
 

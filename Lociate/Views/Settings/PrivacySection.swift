@@ -43,7 +43,7 @@ struct PrivacySection: View {
 
     @ViewBuilder
     private var lockSetting: some View {
-        if biometricService.canUseBiometrics() {
+        if biometricService.canChangeLock {
             Toggle(isOn: Binding(
                 get: { biometricService.isBiometricLockEnabled },
                 set: setLock
