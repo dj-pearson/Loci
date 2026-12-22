@@ -789,7 +789,8 @@ final class SyncTests: XCTestCase {
     /// This account could not download it again.
     @MainActor
     func testClearingTheCacheKeepsAnotherAccountsRecordings() throws {
-        let context = try TestSupport.makeContainer().mainContext
+        let container = try TestSupport.makeContainer()
+        let context = container.mainContext
         try FileManager.default.createDirectory(at: .documentsDirectory, withIntermediateDirectories: true)
         let name = "\(UUID().uuidString).m4a"
         let url = URL.documentsDirectory.appendingPathComponent(name)
