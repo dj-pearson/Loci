@@ -42,6 +42,12 @@ const BANNED = [
   [/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/, 'an invisible character'],
 ];
 
+/** Everything between two pieces of visible text: whole blocks that show none, and single tags. */
+const NOT_TEXT = new RegExp(
+  [...['script', 'svg', 'head'].map((tag) => `<${tag}[\\s>][\\s\\S]*?</${tag}[^>]*>`), '<[^>]+>'].join('|'),
+  'gi'
+);
+
 for (const page of pages) {
   const name = relative(dist, page);
   const html = readFileSync(page, 'utf8');
@@ -51,7 +57,7 @@ for (const page of pages) {
     if (pattern.test(ignore ? html.replace(ignore, '') : html)) fail(`contains ${what}`);
   }
   if (/\sstyle="|<style[\s>]/.test(html)) fail('has inline styles, which the CSP blocks');
-  for (const [, attributes, body] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+  for (const [, attributes, body] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)) {
     if (attributes.includes('ld+json')) {
       const data = JSON.parse(body);
       for (const [, url] of body.matchAll(/"(https:\/\/lociate\.app[^"]*)"/g)) {
@@ -64,7 +70,7 @@ for (const page of pages) {
   }
   if (/<form[\s>]/.test(html)) fail('has a form, and the repo has no endpoint for one');
 
-  const text = html.replace(/<(script|svg|head)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ');
+  const text = html.split(NOT_TEXT).join(' ');
   // A line break between a word and an {expression} loses its space in the build.
   const joined = text.match(/\p{Ll}+\d+/u);
   if (joined) fail(`has no space in "${joined[0]}"`);
