@@ -437,3 +437,11 @@ dependencies {
     androidTestImplementation(libs.work.testing)
     kspAndroidTest(libs.hilt.compiler)
 }
+
+// Lint reads the sources Hilt generates for the tests but does not wait for them, so running both in
+// one build could stop with "Unexpected failure during lint analysis".
+listOf("DebugUnitTest", "DebugAndroidTest").forEach { variant ->
+    tasks.matching { it.name == "lintAnalyze$variant" }.configureEach {
+        mustRunAfter(tasks.matching { it.name.startsWith("hilt") && it.name.endsWith(variant) })
+    }
+}
