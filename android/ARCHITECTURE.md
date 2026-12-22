@@ -1,5 +1,7 @@
 # Lociate Android -- Architecture Document
 
+How to set up Google Play, from the account to production, is in [PLAY_CONSOLE.md](PLAY_CONSOLE.md).
+
 ## 1. Architecture Decision: Native Kotlin/Jetpack Compose
 
 **Decision**: Build the Android app as a fully native Kotlin application using Jetpack Compose, rather than adopting Kotlin Multiplatform (KMP) with shared business logic.
@@ -29,38 +31,25 @@
 | Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognizer only (Android 12+), so audio never leaves the phone. Without it the user types the transcript. |
 | MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Clustering` from maps-compose-utils, `CameraPositionState` for viewport. |
 | WidgetKit + AppIntents | Glance (Jetpack Compose widgets) | `NearbyLociWidget`, Premium only. `WidgetRefresher` redraws it when notes, the position or the app lock change. With the lock on it shows categories and distances, no text and no place names. |
-| RevenueCat SDK | Google Play Billing Library | RevenueCat optional for cross-platform receipt unification. |
+| RevenueCat SDK | RevenueCat SDK, on top of Google Play Billing | `EntitlementRepository` holds the one answer to what the user paid for. |
 | supabase-swift | supabase-kt | Same Supabase backend, same API. Ktor engine for HTTP transport. |
 | Observation framework (`@Observable`) | StateFlow / SharedFlow | Kotlin coroutines and Flow replace Apple's Observation/Combine. ViewModels expose `StateFlow`. |
 | Combine publishers | Kotlin Flow | `stateIn(WhileSubscribed(5000))` for lifecycle-aware collection. |
 | BackgroundTasks framework | WorkManager | Doze-compatible deferred work. `CoroutineWorker` for suspend function support. `LociateApplication` supplies the Hilt worker factory, so the default WorkManager initializer is removed in the manifest. |
-| APNS (Push Notifications) | FCM (Firebase Cloud Messaging) | Same Supabase triggers, different push delivery channel. |
+| APNS (Push Notifications) | FCM (Firebase Cloud Messaging) | The sidecar sends both. `PushRegistrationService` adds this phone to the account and removes it at sign-out. |
 | `@main` App struct | `@HiltAndroidApp` Application | Hilt for dependency injection vs SwiftUI environment/manual DI. |
-| SwiftUI `NavigationStack` | Compose Navigation (`NavHost`) | Type-safe routes with deep-link support for `loci://locus/{id}`. |
+| SwiftUI `NavigationStack` | Compose Navigation (`NavHost`) | Type-safe routes with deep-link support for `lociate://locus/{id}`. |
 | Swift Concurrency (`async`/`await`) | Kotlin Coroutines (`suspend`, `launch`) | Structured concurrency in both. `viewModelScope` for ViewModel-scoped work. |
 
 ---
 
-## 3. Story Count and Progress
+## 3. Notes and Accounts
 
-The Android implementation spans **12 user stories** (US-153 through US-164):
+A note belongs to the account that was signed in when it was recorded, and it stays on the phone after a sign-out. `SyncRepository` uploads only the notes of the current account. Another account on the same phone can read what was left there, but can't share it, and its sync never removes it.
 
-| Story | Title | Status |
-|-------|-------|--------|
-| US-153 | Project scaffold (Kotlin, Compose, Hilt, Room) | Completed |
-| US-154 | Core services (location, audio, speech, geofencing) | Completed |
-| US-155 | UI foundation (Material 3, navigation, components) | Completed |
-| US-156 | Main screens (Map, List, Recording, Detail, Search, Settings, Auth, Onboarding) | Completed |
-| US-157 | Utility classes (constants, network, security, sanitizer, Haversine) | Completed |
-| US-158 | Security hardening (encrypted storage, cert pinning, biometric, input validation) | Completed |
-| US-159 | Performance optimization (lazy loading, caching, WorkManager sync) | Completed |
-| US-160 | UX polish (animations, haptics, accessibility, error handling) | Completed |
-| US-161 | Supabase integration (auth, sync, storage) | Completed |
-| US-162 | CI/CD (GitHub Actions build, lint, test pipeline) | Remaining |
-| US-163 | Family sharing (household creation, join, member management) | Remaining |
-| US-164 | Monetization (Google Play Billing, tier enforcement) | Remaining |
+`is_from_household` marks a note that came from another member. Only those are removed when the household stops sharing them.
 
-**Summary**: 9 of 12 stories completed. 3 remaining (CI/CD, family sharing, monetization).
+`is_audio_stale` marks a note whose text is newer than its recording, because the author recorded it again on another device. The old recording plays until the new one has been downloaded.
 
 ---
 
@@ -117,24 +106,20 @@ All `PendingIntent` instances use `FLAG_IMMUTABLE` to prevent intent mutation at
 - **Device coverage**: Android 8.0+ covers approximately 95%+ of active devices (per Google Play distribution data), making this a practical floor with minimal user exclusion.
 - **AndroidX Security (EncryptedSharedPreferences)**: Requires API 23+, but API 26 aligns with the broader feature requirements above.
 
-**Target SDK**: 35 (latest stable at time of development).
+**Target SDK**: 36.
 
 ---
 
 ## 6. Shared Backend
 
-**No backend changes are required for Android support.**
-
 The Android app connects to the same self-hosted Supabase instance as iOS:
 
 - **PostgreSQL + PostGIS**: Same spatial queries, same RLS policies, same schema.
-- **Supabase Auth**: Email/password auth works identically. Google Sign-In replaces Apple Sign In as the social provider on Android, but both are handled by Supabase Auth's provider abstraction.
+- **Supabase Auth**: Email/password auth works identically. There is no social sign-in on Android.
 - **Supabase Storage**: Same M4A audio file bucket and path structure. Files uploaded from Android are playable on iOS and vice versa.
 - **PostgREST API**: The `supabase-kt` SDK generates the same REST calls as `supabase-swift`. No API changes needed.
 - **Edge Functions**: The Node.js/Hono edge functions (auth rate limiting, etc.) are platform-agnostic and serve both clients.
-- **Sync protocol**: Same conflict resolution strategy (remote-wins for unmodified local records, local-wins for locally modified records). `SyncRepository` implements this matching the iOS `SyncService`.
-
-The only platform-specific backend consideration is push notifications: Android uses FCM instead of APNS. If server-triggered push is added, the Supabase edge functions would need to support both delivery channels.
+- **Sync protocol**: The newest `client_updated_at` wins, and the server decides. [API_CONTRACT.md](../docs/API_CONTRACT.md) has the rules both apps follow, including those for push and for plans.
 
 ---
 
