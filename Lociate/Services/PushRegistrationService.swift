@@ -82,10 +82,13 @@ final class PushRegistrationService: PushTokenSyncing {
     private let store: any PushTokenStore
     private let device: any PushRegistering
 
-    /// Last token we successfully wrote, so a repeat launch does not re-upsert.
+    /// Last token the server got, to be able to take it back after a relaunch.
     private static let syncedTokenKey = "push_synced_apns_token"
     /// Token obtained but not yet persisted server-side (offline, or signed out).
     private static let pendingTokenKey = "push_pending_apns_token"
+
+    /// Saved since the app started. The server can lose a token, so every launch sends it.
+    @ObservationIgnored private var sentToken: String?
 
     private(set) var currentToken: String?
     private(set) var lastError: String?
@@ -112,6 +115,10 @@ final class PushRegistrationService: PushTokenSyncing {
     func registerIfAuthorized(isAuthorized: Bool) {
         guard isAuthorized else {
             logger.debug("Notification permission not granted — skipping APNs registration")
+            if currentToken != nil {
+                // Granted before, and turned off in Settings since.
+                Task { await giveUpToken() }
+            }
             return
         }
         // Every push is about an account. Signed out, the phone stays unregistered.
@@ -127,10 +134,7 @@ final class PushRegistrationService: PushTokenSyncing {
         currentToken = token
         lastError = nil
 
-        guard token != defaults.string(forKey: Self.syncedTokenKey) else {
-            logger.debug("APNs token unchanged — nothing to upsert")
-            return
-        }
+        guard token != sentToken else { return }
 
         defaults.set(token, forKey: Self.pendingTokenKey)
         Task { await syncPendingToken() }
@@ -158,6 +162,7 @@ final class PushRegistrationService: PushTokenSyncing {
 
         do {
             try await store.save(token)
+            sentToken = token
             defaults.set(token, forKey: Self.syncedTokenKey)
             defaults.removeObject(forKey: Self.pendingTokenKey)
             logger.info("APNs token registered for the current user")
@@ -172,6 +177,7 @@ final class PushRegistrationService: PushTokenSyncing {
     /// a session still reaches the server.
     func handleSignIn() async {
         // Force a re-upsert: this token now belongs to a different account.
+        sentToken = nil
         if let token = currentToken {
             defaults.set(token, forKey: Self.pendingTokenKey)
             defaults.removeObject(forKey: Self.syncedTokenKey)
@@ -187,8 +193,13 @@ final class PushRegistrationService: PushTokenSyncing {
     /// digests, and a shared device leaks notifications across users. Giving it up needs
     /// no connection, so it also covers a sign-out while offline.
     func handleSignOut() async {
+        await giveUpToken()
+    }
+
+    private func giveUpToken() async {
         defer {
             device.unregister()
+            sentToken = nil
             defaults.removeObject(forKey: Self.syncedTokenKey)
             defaults.removeObject(forKey: Self.pendingTokenKey)
             currentToken = nil
@@ -208,6 +219,7 @@ final class PushRegistrationService: PushTokenSyncing {
     /// so there is nothing to clear server-side.
     func handleAccountDeleted() {
         device.unregister()
+        sentToken = nil
         defaults.removeObject(forKey: Self.syncedTokenKey)
         defaults.removeObject(forKey: Self.pendingTokenKey)
         currentToken = nil

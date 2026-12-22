@@ -98,6 +98,32 @@ final class PushRegistrationTests: XCTestCase {
     }
 
     @MainActor
+    func testEveryLaunchTellsTheServerAgain() async throws {
+        let store = FakeTokenStore(), device = FakePushDevice()
+        let defaults = try TestSupport.makeDefaults()
+        let first = PushRegistrationService(defaults: defaults, store: store, device: device)
+        first.handleRegistration(deviceToken: Data([0xAB]))
+        try await TestSupport.wait(for: { store.phones == ["ab"] })
+
+        store.phones = []
+        let second = PushRegistrationService(defaults: defaults, store: store, device: device)
+        second.handleRegistration(deviceToken: Data([0xAB]))
+        try await TestSupport.wait(for: { store.phones == ["ab"] })
+    }
+
+    @MainActor
+    func testTurningNotificationsOffGivesTheTokenUp() async throws {
+        let store = FakeTokenStore(), device = FakePushDevice()
+        let service = try makeService(store, device)
+        service.registerIfAuthorized(isAuthorized: true)
+        service.handleRegistration(deviceToken: Data([0xAB]))
+        try await TestSupport.wait(for: { store.phones == ["ab"] })
+
+        service.registerIfAuthorized(isAuthorized: false)
+        try await TestSupport.wait(for: { store.phones.isEmpty && !device.isRegistered })
+    }
+
+    @MainActor
     func testNothingIsRegisteredWithoutPermission() async throws {
         let store = FakeTokenStore(), device = FakePushDevice()
         device.authorized = false
