@@ -36,19 +36,12 @@ echo "==> Applying migrations"
 for migration in "$MIGRATIONS_DIR"/[0-9]*.sql; do
     name="$(basename "$migration")"
     printf '    %s\n' "$name"
-    if ! psql_test --quiet -f "$migration" >/dev/null; then
+    # One transaction per file, as apply-migrations.sh does it.
+    if ! psql_test --quiet --single-transaction -f "$migration" >/dev/null; then
         echo "FAILED applying $name" >&2
         exit 1
     fi
 done
-
-# Anything added to public/ after the migrations still needs the role grants.
-psql_test --quiet -c "
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public
-        TO authenticated;
-    GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public
-        TO anon, authenticated, service_role;
-" >/dev/null
 
 echo "==> Running tests"
 status=0
@@ -57,6 +50,19 @@ for test_file in "$TESTS_DIR"/[1-9]*.sql; do
     echo "--- $name"
     # Assertions raise, and ON_ERROR_STOP turns that into a non-zero exit.
     if psql_test -f "$test_file" 2>&1 | sed 's/^/    /'; then
+        echo "    PASS $name"
+    else
+        echo "    FAIL $name" >&2
+        status=1
+    fi
+done
+
+# Scripts for what one session cannot show, such as two requests racing. They
+# commit, so they run after the SQL files, which roll back.
+for test_script in "$TESTS_DIR"/[1-9]*.sh; do
+    name="$(basename "$test_script")"
+    echo "--- $name"
+    if TEST_DB="$TEST_DB" bash "$test_script" 2>&1 | sed 's/^/    /'; then
         echo "    PASS $name"
     else
         echo "    FAIL $name" >&2

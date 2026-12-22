@@ -110,15 +110,13 @@ $$;
 -- Grants
 -- ============================================================
 
-GRANT USAGE ON SCHEMA public, auth, storage TO anon, authenticated, service_role;
+GRANT USAGE ON SCHEMA auth, storage TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA storage
     TO authenticated, service_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated, service_role;
 
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+-- Nothing is granted on public here, by default or otherwise. The migrations own
+-- those privileges, and a grant in this file would hide a missing or excessive one.
 
 -- ============================================================
 -- Assertion helpers
@@ -167,6 +165,40 @@ BEGIN
 END
 $$;
 
+/**
+ * Asserts `statement` fails with a specific SQLSTATE and, when given, a specific HINT.
+ * assert_raises accepts any error, so a typo in the statement would pass it.
+ */
+CREATE OR REPLACE FUNCTION tests.assert_error(
+    statement TEXT, expected_state TEXT, label TEXT, expected_hint TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    actual_state TEXT;
+    actual_hint TEXT;
+    actual_message TEXT;
+BEGIN
+    BEGIN
+        EXECUTE statement;
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS
+            actual_state = RETURNED_SQLSTATE,
+            actual_hint = PG_EXCEPTION_HINT,
+            actual_message = MESSAGE_TEXT;
+        IF actual_state <> expected_state
+            OR (expected_hint IS NOT NULL AND actual_hint IS DISTINCT FROM expected_hint) THEN
+            PERFORM tests.fail(label, format('expected %s/%s, got %s/%s: %s',
+                expected_state, expected_hint, actual_state, actual_hint, actual_message));
+        END IF;
+        RAISE NOTICE '  ok: % (%)', label, actual_message;
+        RETURN;
+    END;
+    PERFORM tests.fail(label, 'statement succeeded but should have been rejected');
+END
+$$;
+
 /** Switches the session to an authenticated request for `p_auth_id`. */
 CREATE OR REPLACE FUNCTION tests.act_as(p_auth_id UUID)
 RETURNS VOID
@@ -180,5 +212,31 @@ BEGIN
 END
 $$;
 
-GRANT USAGE ON SCHEMA tests TO authenticated, service_role;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA tests TO authenticated, service_role;
+/** Creates an account through the real sign-up trigger. Returns public.users.id. */
+CREATE OR REPLACE FUNCTION tests.make_user(p_name TEXT, p_tier TEXT DEFAULT 'free')
+RETURNS UUID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_auth_id UUID := gen_random_uuid();
+    v_id UUID;
+BEGIN
+    INSERT INTO auth.users (id, email, raw_user_meta_data)
+    VALUES (v_auth_id, lower(p_name) || '@example.com', jsonb_build_object('display_name', p_name));
+    UPDATE public.users SET subscription_tier = p_tier WHERE auth_id = v_auth_id RETURNING id INTO v_id;
+    RETURN v_id;
+END
+$$;
+
+/** act_as() for a public.users.id. Call it before SET ROLE. */
+CREATE OR REPLACE FUNCTION tests.act_as_user(p_user_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM tests.act_as((SELECT auth_id FROM public.users WHERE id = p_user_id));
+END
+$$;
+
+GRANT USAGE ON SCHEMA tests TO anon, authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA tests TO anon, authenticated, service_role;
