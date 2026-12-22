@@ -8,6 +8,8 @@ struct PostRecordingSheet: View {
     let coordinate: CLLocationCoordinate2D?
     let locationName: String?
     let detectedCategory: LocusCategory
+    /// False when the plan does not include picking a category for the user.
+    let suggestsCategories: Bool
     let householdName: String?
     /// Where to open the map when placing the pin.
     var mapStart: CLLocationCoordinate2D?
@@ -20,10 +22,12 @@ struct PostRecordingSheet: View {
 
     @State private var placedCoordinate: CLLocationCoordinate2D?
     @State private var showPinPlacement = false
+    @State private var showPaywall = false
     @State private var selectedCategory: LocusCategory
     @State private var shareWithFamily = false
 
     @State private var playerService = AudioPlayerService()
+    @Environment(SubscriptionService.self) private var subscriptionService
 
     init(
         audioURL: URL,
@@ -31,6 +35,7 @@ struct PostRecordingSheet: View {
         coordinate: CLLocationCoordinate2D?,
         locationName: String?,
         detectedCategory: LocusCategory,
+        suggestsCategories: Bool = true,
         householdName: String?,
         mapStart: CLLocationCoordinate2D? = nil,
         isLocationAuthorized: Bool = true,
@@ -44,6 +49,7 @@ struct PostRecordingSheet: View {
         self.coordinate = coordinate
         self.locationName = locationName
         self.detectedCategory = detectedCategory
+        self.suggestsCategories = suggestsCategories
         self.householdName = householdName
         self.mapStart = mapStart
         self.isLocationAuthorized = isLocationAuthorized
@@ -123,6 +129,15 @@ struct PostRecordingSheet: View {
         .sheet(isPresented: $showPinPlacement) {
             PinPlacementView(start: noteCoordinate ?? mapStart) { place in
                 placedCoordinate = place
+            }
+        }
+        .sheet(isPresented: $showPaywall) {
+            PaywallView(subscriptionService: subscriptionService, blockedFeature: .aiCategorization)
+        }
+        .onChange(of: suggestsCategories) { _, isIncluded in
+            // Just bought here. Fill in the category unless the user already chose one.
+            if isIncluded, selectedCategory == .general {
+                selectedCategory = detectedCategory
             }
         }
         .onDisappear {
@@ -279,6 +294,17 @@ struct PostRecordingSheet: View {
                 }
                 .padding(.horizontal, 1)
             }
+
+            if !suggestsCategories {
+                Button {
+                    showPaywall = true
+                } label: {
+                    Text(String(localized: "Have Premium pick the category for you"))
+                        .font(Theme.Typography.caption)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
         }
     }
 
@@ -337,4 +363,5 @@ private struct CategoryPill: View {
         onSave: { _, _, _ in },
         onDiscard: {}
     )
+    .environment(SubscriptionService())
 }

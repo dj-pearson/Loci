@@ -1,19 +1,65 @@
 import Foundation
 import SwiftUI
 
+enum AppTab: Hashable {
+    case map
+    case list
+    case settings
+}
+
+/// A screen that can be pushed onto any tab's navigation stack.
+enum AppRoute: Hashable {
+    case note(UUID)
+    case archivedNotes
+}
+
+/// A sheet the app opens over whatever tab is showing.
+enum RootSheet: Hashable, Identifiable {
+    /// The plans, with what the user tried to do that needs one, if anything.
+    case paywall(BlockedFeature?)
+    case accountLink(AccountLinkOutcome)
+
+    var id: Self { self }
+}
+
+/// Knows which tab and which screens are showing, and takes links from outside the app
+/// (notifications, widgets, web links) to the right one.
+///
+/// A link waits while there is no screen for it yet, and while an open sheet holds
+/// something the user has not saved. Other sheets are closed for it.
 @MainActor
 @Observable
 final class NavigationRouter {
-    // MARK: - Deep-Link State
+    // MARK: - What Is Showing
 
-    /// The locus ID to navigate to when set. Views observe this to trigger navigation.
-    var selectedLocusId: UUID?
+    var selectedTab: AppTab = .map
+    var mapPath: [AppRoute] = []
+    var listPath: [AppRoute] = []
+    var settingsPath: [AppRoute] = []
+    var rootSheet: RootSheet?
 
-    /// Pending locus ID from a notification received before the UI was ready.
-    /// Consumed once the main view appears.
-    private var pendingLocusId: UUID?
+    /// Where to record a note. The map opens the recorder and clears this.
+    enum RecordRequest: Hashable {
+        case here
+        /// At the place of an existing note.
+        case atNote(UUID)
+    }
 
-    // MARK: - Notification Observers
+    private(set) var recordRequest: RecordRequest?
+
+    // MARK: - Links From Outside
+
+    private enum Destination {
+        case note(UUID)
+        case record(RecordRequest)
+        case sheet(RootSheet)
+    }
+
+    /// Where to go once that is possible. Empty again as soon as it has been used, so
+    /// going back never reopens it.
+    private var pending: Destination?
+    /// False until the main screen has appeared: during launch and onboarding.
+    private var isReady = false
 
     @ObservationIgnored private var notificationObservers: [Any] = []
 
@@ -29,86 +75,141 @@ final class NavigationRouter {
         }
     }
 
-    // MARK: - Deep-Link Handling
+    // MARK: - Opening Things
 
-    /// Call from the main view's onAppear to consume any pending deep-link
-    /// that arrived before the UI was ready (e.g., cold launch from notification).
-    func consumePendingDeepLink() {
-        if let pending = pendingLocusId {
-            selectedLocusId = pending
-            pendingLocusId = nil
+    /// Call when the main screen appears. Opens whatever the app was launched for.
+    func mainScreenDidAppear() {
+        isReady = true
+        deliverPending()
+    }
+
+    /// Shows a note from a link outside the app. A string that is no note id is ignored.
+    func openNote(idString: String) {
+        guard let id = UUID(uuidString: idString) else { return }
+        open(.note(id))
+    }
+
+    /// Opens the recorder on the map.
+    func openRecorder(_ request: RecordRequest) {
+        open(.record(request))
+    }
+
+    /// Shows the plans. Pass what the user tried to do, so the screen can explain itself.
+    func openPaywall(for feature: BlockedFeature? = nil) {
+        open(.sheet(.paywall(feature)))
+    }
+
+    /// Shows what came of a link from an account email.
+    func openAccountLink(_ outcome: AccountLinkOutcome) {
+        open(.sheet(.accountLink(outcome)))
+    }
+
+    func finishRecordRequest() {
+        recordRequest = nil
+    }
+
+    private func open(_ destination: Destination) {
+        pending = destination
+        deliverPending()
+    }
+
+    private func deliverPending() {
+        guard isReady, let destination = pending else { return }
+        guard openSheets.isEmpty else {
+            if !openSheets.contains(where: \.hasUnsavedWork) {
+                // Closing the first closes the ones on top of it.
+                sheetToClose = openSheets.first?.id
+            }
+            return
+        }
+        pending = nil
+
+        switch destination {
+        case .note(let id):
+            selectedTab = .map
+            if mapPath.last != .note(id) {
+                mapPath.append(.note(id))
+            }
+        case .record(let request):
+            selectedTab = .map
+            mapPath = []
+            recordRequest = request
+        case .sheet(let sheet):
+            rootSheet = sheet
         }
     }
 
-    /// Navigates to a locus detail view by its UUID string.
-    /// If the string is not a valid UUID, the request is ignored.
-    func navigateToLocus(idString: String) {
-        guard let uuid = UUID(uuidString: idString) else { return }
-        selectedLocusId = uuid
+    // MARK: - Open Sheets
+
+    private struct OpenSheet {
+        let id: UUID
+        var hasUnsavedWork: Bool
     }
 
-    /// Clears the current deep-link selection.
-    func clearSelection() {
-        selectedLocusId = nil
+    /// In the order they were opened.
+    private var openSheets: [OpenSheet] = []
+    /// The sheet that has to close for a link. It closes itself, see `makesWayForLinks`.
+    private(set) var sheetToClose: UUID?
+
+    func sheetDidOpen(_ id: UUID, hasUnsavedWork: Bool) {
+        guard !openSheets.contains(where: { $0.id == id }) else { return }
+        openSheets.append(OpenSheet(id: id, hasUnsavedWork: hasUnsavedWork))
     }
 
-    // MARK: - Notification Observers
+    func sheetDidChange(_ id: UUID, hasUnsavedWork: Bool) {
+        guard let index = openSheets.firstIndex(where: { $0.id == id }) else { return }
+        openSheets[index].hasUnsavedWork = hasUnsavedWork
+        deliverPending()
+    }
+
+    func sheetDidClose(_ id: UUID) {
+        openSheets.removeAll { $0.id == id }
+        if sheetToClose == id {
+            sheetToClose = nil
+        }
+        deliverPending()
+    }
+
+    // MARK: - Notifications
 
     private func observeNotifications() {
-        // View Locus (notification tap or VIEW_LOCUS action)
-        let viewObserver = NotificationCenter.default.addObserver(
-            forName: .notificationTappedViewLocus,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let locusId = notification.userInfo?["locusId"] as? String else { return }
-            MainActor.assumeIsolated {
-                self?.handleDeepLink(locusIdString: locusId)
-            }
-        }
-
-        // Add Note action — navigate to locus first, then the view can handle add-note mode
-        let addNoteObserver = NotificationCenter.default.addObserver(
-            forName: .notificationTappedAddNote,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let locusId = notification.userInfo?["locusId"] as? String else { return }
-            MainActor.assumeIsolated {
-                self?.handleDeepLink(locusIdString: locusId)
-            }
-        }
-
-        notificationObservers = [viewObserver, addNoteObserver]
+        notificationObservers = [
+            observe(.notificationTappedViewLocus) { $0.openNote(idString: $1) },
+            observe(.notificationTappedAddNote) { router, idString in
+                guard let id = UUID(uuidString: idString) else { return }
+                router.openRecorder(.atNote(id))
+            },
+        ]
     }
 
-    /// Routes a deep-link. If the app UI is ready (selectedLocusId can be observed),
-    /// sets it immediately. Otherwise, stores as pending for consumption on appear.
-    private func handleDeepLink(locusIdString: String) {
-        guard let uuid = UUID(uuidString: locusIdString) else { return }
-
-        // Set both: selectedLocusId for immediate navigation if UI is ready,
-        // pendingLocusId as fallback for cold launch.
-        selectedLocusId = uuid
-        pendingLocusId = uuid
+    private func observe(
+        _ name: Notification.Name,
+        _ handle: @escaping @MainActor (NavigationRouter, String) -> Void
+    ) -> Any {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+            guard let idString = notification.userInfo?["locusId"] as? String else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                handle(self, idString)
+            }
+        }
     }
 
-    // MARK: - URL Scheme Handling
-
-    /// Set to `true` when a paywall deep-link is received (e.g., from widget locked state).
-    var showPaywall = false
+    // MARK: - URLs
 
     /// Handles deep links from widgets, notifications, and universal links (US-203).
     ///
-    /// Canonical forms — `lociate` matches the product name and the Android scheme:
-    /// - `lociate://locus/{locusId}` — navigates to locus detail
-    /// - `lociate://paywall` — opens the paywall
-    /// - `https://<marketing host>/locus/{locusId}` and `/open/{locusId}` —
+    /// Canonical forms; `lociate` matches the product name and the Android scheme:
+    /// - `lociate://locus/{locusId}` shows a note
+    /// - `lociate://paywall` opens the paywall, and `lociate://paywall/{feature}` says why
+    /// - `https://<marketing host>/locus/{locusId}` and `/open/{locusId}` are
     ///   universal links, whose paths are declared in the AASA file
     ///
     /// Legacy forms still accepted, because URLs are already baked into installed
     /// widgets and delivered notification payloads: the `loci` scheme, and the
     /// `detail` host.
+    ///
+    /// `lociate://auth-callback` never gets here: `AuthService` takes it first.
     func handleURL(_ url: URL) {
         switch url.scheme {
         case "lociate", "loci":
@@ -123,9 +224,9 @@ final class NavigationRouter {
     private func handleCustomSchemeURL(_ url: URL) {
         switch url.host {
         case "locus", "detail":
-            handleDeepLink(locusIdString: url.lastPathComponent)
+            openNote(idString: url.lastPathComponent)
         case "paywall":
-            showPaywall = true
+            openPaywall(for: BlockedFeature(rawValue: url.lastPathComponent))
         default:
             break
         }
@@ -139,7 +240,7 @@ final class NavigationRouter {
 
         switch components[0] {
         case "locus", "open":
-            handleDeepLink(locusIdString: components[1])
+            openNote(idString: components[1])
         default:
             break
         }

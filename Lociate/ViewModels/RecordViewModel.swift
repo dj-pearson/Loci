@@ -59,7 +59,7 @@ final class RecordViewModel: Identifiable {
         case interrupted
     }
 
-    /// Set when a premium feature is blocked; drives the upgrade prompt.
+    /// Set when the plan does not allow another note. The screen then opens the paywall.
     private(set) var blockedFeature: BlockedFeature?
 
     // MARK: - Dependencies
@@ -407,6 +407,17 @@ final class RecordViewModel: Identifiable {
         blockedFeature = nil
     }
 
+    // MARK: - Category
+
+    /// False on the free plan, where the user picks every category.
+    var suggestsCategories: Bool {
+        TierEnforcement.canUseAI(tier: subscriptionService.currentTier)
+    }
+
+    func suggestedCategory(for transcription: String) -> LocusCategory {
+        AICategoryService.categorize(transcription: transcription, tier: subscriptionService.currentTier)
+    }
+
     // MARK: - Save Flow
 
     /// Saves a recorded locus to SwiftData, reverse geocodes its location, auto-categorizes
@@ -436,8 +447,9 @@ final class RecordViewModel: Identifiable {
         // US-177: Keyword categorization runs off the main actor.
         let finalCategory: LocusCategory
         if category == .general {
+            let tier = subscriptionService.currentTier
             finalCategory = await Task.detached(priority: .userInitiated) {
-                AICategoryService.categorize(transcription: transcription)
+                AICategoryService.categorize(transcription: transcription, tier: tier)
             }.value
         } else {
             finalCategory = category

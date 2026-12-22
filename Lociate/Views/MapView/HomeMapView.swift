@@ -156,7 +156,7 @@ struct HomeMapView: View {
             // Selected locus callout
             if let locus = selectedLocus {
                 LocusCalloutView(locus: locus) {
-                    navigationRouter.selectedLocusId = locus.id
+                    navigationRouter.mapPath.append(.note(locus.id))
                     selectedLocus = nil
                 } onDismiss: {
                     selectedLocus = nil
@@ -165,7 +165,7 @@ struct HomeMapView: View {
                     locus: locus,
                     hasHousehold: hasHousehold,
                     onViewDetails: {
-                        navigationRouter.selectedLocusId = locus.id
+                        navigationRouter.mapPath.append(.note(locus.id))
                         selectedLocus = nil
                     },
                     onEdit: {
@@ -192,9 +192,15 @@ struct HomeMapView: View {
 
             // A callout for a selected note uses the same space.
             if selectedLocus == nil {
-                LocationAccessNotice()
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, networkMonitor.isConnected ? 100 : 136)
+                VStack(spacing: 12) {
+                    if allLoci.isEmpty {
+                        EmptyStateView.map { openRecorder() }
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    LocationAccessNotice()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, networkMonitor.isConnected ? 100 : 136)
             }
 
             // Offline indicator
@@ -226,8 +232,12 @@ struct HomeMapView: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedLocus?.id)
         .onAppear {
-            navigationRouter.consumePendingDeepLink()
             centerOnUserIfNeeded()
+        }
+        .onChange(of: navigationRouter.recordRequest, initial: true) { _, request in
+            guard let request else { return }
+            navigationRouter.finishRecordRequest()
+            openRecorder(for: request)
         }
         .sheet(item: $recordViewModel, onDismiss: {
             longPressHighlight = nil
@@ -243,10 +253,12 @@ struct HomeMapView: View {
                     recordViewModel = nil
                 }
             )
+            .makesWayForLinks(hasUnsavedWork: recorder.hasUnsavedWork)
         })
         .offersRecordingRecovery { draft in
             recoveredDraft = draft
-            openRecorder()
+            // Already recorded, so the free limit has nothing to say about it.
+            presentRecorder()
         }
         .sheet(item: $locusToEdit) { locus in
             EditLocusScreen(locus: locus, modelContext: modelContext)
@@ -419,7 +431,28 @@ struct HomeMapView: View {
         openRecorder(at: coordinate)
     }
 
+    private func openRecorder(for request: NavigationRouter.RecordRequest) {
+        switch request {
+        case .here:
+            openRecorder()
+        case .atNote(let id):
+            // Without the note this pins to where the user is, which is close to it:
+            // the request comes from an alert about being there.
+            openRecorder(at: allLoci.first { $0.id == id }?.coordinate)
+        }
+    }
+
+    /// Opens the recorder, or the plans when the free limit has been reached.
     private func openRecorder(at coordinate: CLLocationCoordinate2D? = nil) {
+        guard TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
+            longPressHighlight = nil
+            navigationRouter.openPaywall(for: .lociLimit)
+            return
+        }
+        presentRecorder(at: coordinate)
+    }
+
+    private func presentRecorder(at coordinate: CLLocationCoordinate2D? = nil) {
         recordViewModel = RecordViewModel(
             modelContext: modelContext,
             subscriptionService: subscriptionService,

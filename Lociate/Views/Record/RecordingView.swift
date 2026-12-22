@@ -15,6 +15,7 @@ struct RecordingView: View {
     @State private var detectedCategory: LocusCategory = .general
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(NavigationRouter.self) private var router
 
     var body: some View {
         NavigationStack {
@@ -57,6 +58,12 @@ struct RecordingView: View {
         }
         .task(id: locationTaskID) {
             await updateLocationName()
+        }
+        .onChange(of: viewModel.blockedFeature) { _, blockedFeature in
+            // The limit was reached while this screen was open, for example by a sync.
+            guard let blockedFeature else { return }
+            viewModel.clearBlockedFeature()
+            router.openPaywall(for: blockedFeature)
         }
         .recordingErrorAlert(viewModel, isActive: viewModel.finishedRecording == nil)
         .sheet(isPresented: isReviewing) {
@@ -126,7 +133,8 @@ struct RecordingView: View {
             // The name is for where the user is now, which says nothing about a recording
             // from an earlier launch.
             locationName: recoveredDraft == nil ? locationName : String(localized: "Where you recorded it"),
-            detectedCategory: AICategoryService.categorize(transcription: result.transcription),
+            detectedCategory: viewModel.suggestedCategory(for: result.transcription),
+            suggestsCategories: viewModel.suggestsCategories,
             householdName: household?.name,
             mapStart: viewModel.expectedCoordinate,
             isLocationAuthorized: viewModel.isLocationAuthorized,
@@ -152,7 +160,7 @@ struct RecordingView: View {
         .interactiveDismissDisabled()
         .presentationDetents([.medium, .large])
         .onAppear {
-            detectedCategory = AICategoryService.categorize(transcription: result.transcription)
+            detectedCategory = viewModel.suggestedCategory(for: result.transcription)
         }
     }
 
@@ -305,5 +313,6 @@ struct RecordingView: View {
             geocodingService: ReverseGeocodingService()
         )
         .modelContainer(container)
+        .environment(NavigationRouter())
     }
 }

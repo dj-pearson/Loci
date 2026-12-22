@@ -47,6 +47,9 @@ private struct LocusDetailScreen: View {
 struct LocusDetailView: View {
     @Bindable var viewModel: LocusDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(NavigationRouter.self) private var router
+    @Environment(SubscriptionService.self) private var subscriptionService
     @State private var showEditSheet = false
     @State private var showDeleteConfirmation = false
     // US-182: Share sheet state.
@@ -118,13 +121,16 @@ struct LocusDetailView: View {
 
                     Button {
                         if locus.isArchived {
-                            _ = viewModel.unarchiveLocus()
+                            unarchive()
                         } else if viewModel.archiveLocus() {
                             dismiss()
                         }
                     } label: {
                         Image(systemName: locus.isArchived ? "tray.and.arrow.up" : "archivebox")
                     }
+                    .accessibilityLabel(locus.isArchived
+                        ? String(localized: "Unarchive")
+                        : String(localized: "Archive"))
 
                     Button(role: .destructive) {
                         showDeleteConfirmation = true
@@ -143,7 +149,8 @@ struct LocusDetailView: View {
             }
             shareItems = []
         }, content: {
-            LocusShareSheet(items: shareItems)
+            ShareSheet(items: shareItems)
+                .makesWayForLinks()
         })
         .sheet(isPresented: $showEditSheet) {
             EditLocusSheet(viewModel: viewModel)
@@ -278,6 +285,14 @@ struct LocusDetailView: View {
         .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
     }
 
+    private func unarchive() {
+        guard TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
+            router.openPaywall(for: .lociLimit)
+            return
+        }
+        _ = viewModel.unarchiveLocus()
+    }
+
     // MARK: - US-182: Share
 
     /// Builds the share payload (transcription, Apple Maps link, audio file)
@@ -317,16 +332,4 @@ struct LocusDetailView: View {
         shareItems = items
         showShareSheet = true
     }
-}
-
-// MARK: - US-182: Share Sheet Wrapper
-
-private struct LocusShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

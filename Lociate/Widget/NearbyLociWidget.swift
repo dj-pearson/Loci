@@ -154,7 +154,7 @@ struct NearbyLociWidgetEntryView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .widgetURL(URL(string: "lociate://paywall"))
+        .widgetURL(URL(string: "lociate://paywall/widget"))
     }
 
     // MARK: - Empty State

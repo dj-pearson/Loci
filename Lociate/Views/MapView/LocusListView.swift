@@ -3,22 +3,6 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-enum LocusSortOrder: String, CaseIterable, Identifiable {
-    case nearest
-    case newest
-    case oldest
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .nearest: String(localized: "Nearest")
-        case .newest: String(localized: "Newest")
-        case .oldest: String(localized: "Oldest")
-        }
-    }
-}
-
 struct LocusListView: View {
     @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil },
            sort: \Locus.createdAt, order: .reverse)
@@ -40,12 +24,10 @@ struct LocusListView: View {
     @State private var showUndoSnackbar = false
     @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
-    @State private var paginatedQuery = PaginatedLocusQuery()
     @State private var appearedItems: Set<UUID> = []
     @State private var searchText = ""
     @State private var debouncedSearchText = ""
     @State private var pendingSearchDebounce: Task<Void, Never>?
-    @State private var showUpgradeForSearch = false
 
     // MARK: - US-181: Bulk Selection
     @State private var isEditingSelection = false
@@ -60,84 +42,41 @@ struct LocusListView: View {
     @Environment(NotificationService.self) private var notificationService
     @Environment(AuthService.self) private var authService
     @Environment(BackgroundSyncManager.self) private var syncManager
+    @Environment(SubscriptionService.self) private var subscriptionService
 
     private var hasHousehold: Bool {
         !householdMembers.isEmpty
     }
 
-    /// Whether we use paginated data (time-based sorts) or all data (nearest sort).
-    private var usesPagination: Bool {
-        sortOrder != .nearest
+    private var canSearch: Bool {
+        TierEnforcement.canSearch(tier: subscriptionService.currentTier)
     }
 
-    /// The loci to display, filtered by category, family settings, and search text.
-    /// For time-based sorts, uses paginated data. For nearest, uses all data sorted by distance.
-    private var displayLoci: [Locus] {
-        var loci: [Locus]
-        if usesPagination {
-            loci = viewModel.filteredLoci(from: paginatedQuery.loci)
-        } else {
-            let filtered = viewModel.filteredLoci(from: allLoci)
-            guard let location = locationService.currentLocation else {
-                loci = filtered
-                return applySearch(to: loci)
-            }
-            loci = filtered.sorted {
-                $0.coordinate.distance(to: location.coordinate) <
-                    $1.coordinate.distance(to: location.coordinate)
-            }
-        }
-        return applySearch(to: loci)
+    /// Every note that matches, not only the ones that have been scrolled to.
+    private var contents: LocusListContents {
+        LocusListContents(
+            all: allLoci,
+            filtered: viewModel.filteredLoci(from: allLoci),
+            query: canSearch ? debouncedSearchText : "",
+            sortOrder: sortOrder,
+            location: locationService.currentLocation?.coordinate
+        )
     }
 
-    private func applySearch(to loci: [Locus]) -> [Locus] {
-        let query = debouncedSearchText.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return loci }
-        return loci.filter { locus in
-            locus.transcription.lowercased().contains(query)
-                || (locus.locationName?.lowercased().contains(query) ?? false)
-                || locus.category.displayName.lowercased().contains(query)
-        }
-    }
-
-    private var sections: [(title: String, loci: [Locus])] {
-        guard sortOrder != .nearest else {
-            return [(title: "", loci: displayLoci)]
-        }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let startOfToday = calendar.startOfDay(for: now)
-        // Falling back to `startOfToday` would collapse the "This Week" bucket into
-        // "Today" rather than crash — but subtracting 7 days never fails in a Gregorian
-        // calendar, so the fallback is unreachable in practice.
-        let startOfWeek = calendar.date(byAdding: .day, value: -7, to: startOfToday) ?? startOfToday
-
-        var today: [Locus] = []
-        var thisWeek: [Locus] = []
-        var earlier: [Locus] = []
-
-        for locus in displayLoci {
-            if locus.createdAt >= startOfToday {
-                today.append(locus)
-            } else if locus.createdAt >= startOfWeek {
-                thisWeek.append(locus)
-            } else {
-                earlier.append(locus)
-            }
-        }
-
-        var result: [(String, [Locus])] = []
-        if !today.isEmpty { result.append((String(localized: "Today"), today)) }
-        if !thisWeek.isEmpty { result.append((String(localized: "This Week"), thisWeek)) }
-        if !earlier.isEmpty { result.append((String(localized: "Earlier"), earlier)) }
-        return result
-    }
+    private var displayLoci: [Locus] { contents.loci }
 
     @State private var showNotificationBanner = true
 
     var body: some View {
-        List {
+        let contents = contents
+
+        return List {
+            if !canSearch && !allLoci.isEmpty {
+                Section {
+                    searchUpgradeRow
+                }
+            }
+
             if notificationService.authorizationStatus == .denied && showNotificationBanner {
                 Section {
                     HStack(spacing: Theme.Spacing.sm) {
@@ -168,14 +107,14 @@ struct LocusListView: View {
                 }
             }
 
-            ForEach(sections, id: \.title) { section in
+            ForEach(contents.sections(), id: \.title) { section in
                 Section {
                     ForEach(Array(section.loci.enumerated()), id: \.element.id) { index, locus in
                         Button {
                             if isEditingSelection {
                                 toggleSelection(for: locus)
                             } else {
-                                navigationRouter.selectedLocusId = locus.id
+                                navigationRouter.listPath.append(.note(locus.id))
                             }
                         } label: {
                             HStack(spacing: Theme.Spacing.sm) {
@@ -205,7 +144,7 @@ struct LocusListView: View {
                         .offset(y: appearedItems.contains(locus.id) || reduceMotion ? 0 : 10)
                         .onAppear {
                             guard !reduceMotion, !appearedItems.contains(locus.id) else { return }
-                            withAnimation(.easeOut(duration: 0.3).delay(Double(index) * 0.05)) {
+                            withAnimation(.easeOut(duration: 0.3).delay(Double(min(index, 8)) * 0.05)) {
                                 appearedItems.insert(locus.id)
                             }
                         }
@@ -245,7 +184,7 @@ struct LocusListView: View {
                             locus: locus,
                             hasHousehold: hasHousehold,
                             onViewDetails: {
-                                navigationRouter.selectedLocusId = locus.id
+                                navigationRouter.listPath.append(.note(locus.id))
                             },
                             onEdit: {
                                 locusToEdit = locus
@@ -268,37 +207,8 @@ struct LocusListView: View {
                     }
                 }
             }
-
-            // Load more trigger at scroll bottom (paginated sorts only)
-            if usesPagination && paginatedQuery.hasMore {
-                Section {
-                    HStack {
-                        Spacer()
-                        if paginatedQuery.isLoading {
-                            ProgressView()
-                        } else {
-                            Text(String(localized: "Loading more..."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .onAppear {
-                        paginatedQuery.loadMore(modelContext: modelContext)
-                    }
-                }
-            }
         }
         .listStyle(.insetGrouped)
-        .onAppear {
-            resetPagination()
-        }
-        .onChange(of: sortOrder) {
-            resetPagination()
-        }
-        .onChange(of: viewModel.selectedCategories) {
-            resetPagination()
-        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // US-181: Toggle bulk-edit mode.
@@ -312,7 +222,7 @@ struct LocusListView: View {
                          ? String(localized: "Done")
                          : String(localized: "Select"))
                 }
-                .disabled(displayLoci.isEmpty)
+                .disabled(contents.loci.isEmpty)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -322,6 +232,15 @@ struct LocusListView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .disabled(isEditingSelection)
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: AppRoute.archivedNotes) {
+                    Image(systemName: "archivebox")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(String(localized: "Archived Notes"))
                 .disabled(isEditingSelection)
             }
 
@@ -374,19 +293,10 @@ struct LocusListView: View {
         }
         .refreshable {
             locationService.startMonitoringSignificantLocationChanges()
-            if usesPagination {
-                resetPagination()
-            }
             await syncManager.performFullSync()
         }
         .overlay {
-            if displayLoci.isEmpty && !paginatedQuery.isLoading {
-                ContentUnavailableView(
-                    String(localized: "No Loci"),
-                    systemImage: "mappin.slash",
-                    description: Text(String(localized: "Record a voice note to pin it here."))
-                )
-            }
+            emptyState(for: contents)
         }
         .overlay(alignment: .bottom) {
             if showUndoSnackbar, let locus = archivedLocus {
@@ -433,7 +343,8 @@ struct LocusListView: View {
             Text(String(localized: "This will permanently delete \(selectedOwnLoci().count) voice notes and their audio."))
         }
         .sheet(isPresented: $showBulkShareSheet) {
-            BulkShareSheet(text: bulkShareText)
+            ShareSheet(items: [bulkShareText])
+                .makesWayForLinks()
         }
         .overlay(alignment: .bottom) {
             if showBulkUndoSnackbar {
@@ -448,10 +359,7 @@ struct LocusListView: View {
                 .padding(.bottom, Theme.Spacing.lg)
             }
         }
-        .searchable(
-            text: $searchText,
-            prompt: String(localized: "Search voice notes...")
-        )
+        .modifier(SearchableNotes(isAvailable: canSearch, text: $searchText))
         .onChange(of: searchText) { _, newValue in
             pendingSearchDebounce?.cancel()
             pendingSearchDebounce = Task {
@@ -463,30 +371,41 @@ struct LocusListView: View {
                 }
             }
         }
-        .overlay {
-            if !debouncedSearchText.isEmpty && displayLoci.isEmpty {
-                ContentUnavailableView(
-                    String(localized: "No Results"),
-                    systemImage: "magnifyingglass",
-                    description: Text(String(localized: "No voice notes match \"\(debouncedSearchText)\""))
-                )
-            }
-        }
-        .refreshable {
-            await syncManager.performFullSync()
-            resetPagination()
-        }
         .saveFailureAlert(isPresented: $showSaveFailure)
     }
 
-    // MARK: - Pagination
+    // MARK: - Search and Empty States
 
-    private func resetPagination() {
-        guard usesPagination else { return }
-        paginatedQuery.reset(
-            sortOrder: sortOrder == .oldest ? .forward : .reverse,
-            modelContext: modelContext
-        )
+    private var searchUpgradeRow: some View {
+        Button {
+            navigationRouter.openPaywall(for: .search)
+        } label: {
+            HStack {
+                Label(String(localized: "Search your notes"), systemImage: "magnifyingglass")
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Text(String(localized: "Premium"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.primary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(String(localized: "Shows the plans that include search"))
+    }
+
+    @ViewBuilder
+    private func emptyState(for contents: LocusListContents) -> some View {
+        switch contents.emptyState {
+        case .noNotes:
+            EmptyStateView.list { navigationRouter.openRecorder(.here) }
+        case .noResults(let query):
+            EmptyStateView.search(query)
+        case .hiddenByFilter:
+            EmptyStateView.filter { viewModel.clearFilters() }
+        case nil:
+            EmptyView()
+        }
     }
 
     // MARK: - Actions
@@ -537,12 +456,8 @@ struct LocusListView: View {
     }
 
     private func delete(_ loci: [Locus]) {
-        paginatedQuery.remove(ids: Set(loci.map(\.id)))
         if attempt({ try repository.delete(loci) }) {
             HapticManager.delete()
-        } else {
-            // Nothing was deleted, so put the rows back.
-            resetPagination()
         }
     }
 
@@ -619,113 +534,18 @@ struct LocusListView: View {
     }
 }
 
-// MARK: - US-181: Bulk Share Sheet
+// MARK: - Search Field
 
-private struct BulkShareSheet: UIViewControllerRepresentable {
-    let text: String
+/// Search is part of the paid plans. The free plan gets a row that says so instead.
+private struct SearchableNotes: ViewModifier {
+    let isAvailable: Bool
+    @Binding var text: String
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [text], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-// MARK: - Locus Row
-
-struct LocusRowView: View {
-    let locus: Locus
-    let userLocation: CLLocation?
-
-    var body: some View {
-        HStack(spacing: DesignSystem.Space.sm) {
-            // Category glyph tile — premium 44x44 rounded square with gradient.
-            RoundedRectangle(cornerRadius: DesignSystem.Radius.sm, style: .continuous)
-                .fill(locus.category.color)
-                .frame(width: 44, height: 44)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignSystem.Radius.sm, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.55),
-                                    Color.white.opacity(0.05)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1
-                        )
-                )
-                .overlay(
-                    Image(systemName: locus.category.systemImageName)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                )
-                .elevation(.level1)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(locus.transcription.isEmpty
-                     ? String(localized: "Voice Note")
-                     : locus.transcription)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-                    .foregroundStyle(Theme.textPrimary)
-
-                if locus.isShared, !locus.isMine, let creatorName = locus.createdByName {
-                    HStack(spacing: 4) {
-                        Image(systemName: "person.2.fill")
-                            .font(.caption2)
-                        Text(String(localized: "Shared by \(creatorName)"))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Theme.primary)
-                }
-
-                HStack(spacing: 6) {
-                    if let name = locus.locationName {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(Theme.primary.opacity(0.7))
-                        Text(name)
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                    }
-
-                    Text("·")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary.opacity(0.6))
-
-                    Text(locus.createdAt.formatted(.relative(presentation: .named)))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary.opacity(0.8))
-                }
-            }
-
-            Spacer(minLength: DesignSystem.Space.xs)
-
-            if let userLocation {
-                let distance = locus.coordinate.distance(to: userLocation.coordinate)
-                Text(formatDistance(distance))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.primary)
-                    .padding(.horizontal, DesignSystem.Space.xs)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(Theme.primary.opacity(0.12))
-                    )
-            }
+    func body(content: Content) -> some View {
+        if isAvailable {
+            content.searchable(text: $text, prompt: String(localized: "Search voice notes..."))
+        } else {
+            content
         }
-        .padding(.vertical, DesignSystem.Space.xxs)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func formatDistance(_ meters: CLLocationDistance) -> String {
-        let measurement = Measurement(value: meters, unit: UnitLength.meters)
-        let formatter = MeasurementFormatter()
-        formatter.unitOptions = .naturalScale
-        formatter.numberFormatter.maximumFractionDigits = 1
-        return formatter.string(from: measurement)
     }
 }

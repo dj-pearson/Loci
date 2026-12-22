@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// Premium empty state (US-171).
-///
-/// Hero SF Symbol on a gradient halo background, headline, supporting copy,
-/// and a gradient CTA button. Respects Reduce Motion — the halo animation
-/// collapses into a static glow.
+/// Says why there is nothing to see and, where it helps, offers the way out (US-171).
 struct EmptyStateView: View {
     let systemImage: String
     let title: String
@@ -12,41 +8,15 @@ struct EmptyStateView: View {
     var buttonTitle: String?
     var onButtonTap: (() -> Void)?
 
-    @State private var haloPulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        VStack(spacing: DesignSystem.Space.md) {
-            // Hero icon on a gradient halo.
-            ZStack {
-                Circle()
-                    .fill(DesignSystem.Gradients.primaryHalo)
-                    .frame(width: 220, height: 220)
-                    .scaleEffect(reduceMotion ? 1.0 : (haloPulse ? 1.06 : 0.94))
-                    .opacity(reduceMotion ? 0.6 : (haloPulse ? 0.4 : 0.8))
-                    .animation(
-                        reduceMotion
-                            ? nil
-                            : DesignSystem.Motion.gentle.repeatForever(autoreverses: true),
-                        value: haloPulse
-                    )
-                    .allowsHitTesting(false)
-
-                ZStack {
-                    Circle()
-                        .fill(DesignSystem.Gradients.primary)
-                        .frame(width: 96, height: 96)
-                        .elevation(.level3)
-
-                    Image(systemName: systemImage)
-                        .font(.system(size: 44, weight: .medium))
-                        .foregroundStyle(.white)
-                }
-            }
-            .onAppear { haloPulse = true }
+        VStack(spacing: DesignSystem.Space.sm) {
+            Image(systemName: systemImage)
+                .font(.largeTitle)
+                .foregroundStyle(Theme.primary)
+                .accessibilityHidden(true)
 
             Text(title)
-                .font(.title2.weight(.bold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
 
@@ -54,24 +24,19 @@ struct EmptyStateView: View {
                 .font(.body)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, DesignSystem.Space.xl)
 
             if let buttonTitle, let onButtonTap {
                 Button(action: onButtonTap) {
                     Text(buttonTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 12)
-                        .background(DesignSystem.Gradients.primary, in: Capsule())
-                        .foregroundStyle(.white)
-                        .elevation(.level2)
+                        .fontWeight(.semibold)
+                        .frame(minHeight: 32)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderedProminent)
                 .padding(.top, DesignSystem.Space.xs)
             }
         }
-        .padding(DesignSystem.Space.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignSystem.Space.lg)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -98,11 +63,29 @@ extension EmptyStateView {
         )
     }
 
-    static func search() -> EmptyStateView {
+    static func search(_ query: String) -> EmptyStateView {
         EmptyStateView(
             systemImage: "magnifyingglass",
-            title: String(localized: "No Results Found"),
-            subtitle: String(localized: "Try broadening your search or using different keywords.")
+            title: String(localized: "No Results"),
+            subtitle: String(localized: "No voice notes match \"\(query)\"")
+        )
+    }
+
+    static func filter(onShowAll: @escaping () -> Void) -> EmptyStateView {
+        EmptyStateView(
+            systemImage: "line.3.horizontal.decrease.circle",
+            title: String(localized: "Nothing Matches the Filter"),
+            subtitle: String(localized: "The filter hides all of your notes."),
+            buttonTitle: String(localized: "Show All"),
+            onButtonTap: onShowAll
+        )
+    }
+
+    static func archive() -> EmptyStateView {
+        EmptyStateView(
+            systemImage: "archivebox",
+            title: String(localized: "No Archived Notes"),
+            subtitle: String(localized: "Archive a note to stop its alerts and take it off the map without deleting it.")
         )
     }
 }
@@ -116,5 +99,5 @@ extension EmptyStateView {
 }
 
 #Preview("Search Empty State") {
-    EmptyStateView.search()
+    EmptyStateView.search("bakery")
 }

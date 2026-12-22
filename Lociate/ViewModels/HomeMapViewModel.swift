@@ -94,11 +94,18 @@ final class HomeMapViewModel {
     /// Returns all non-archived loci matching the selected category and family filters.
     func filteredLoci(from allLoci: [Locus]) -> [Locus] {
         allLoci.filter { locus in
-            !locus.isArchived
+            // First, because the fields of a deleted note can no longer be read.
+            !locus.isDeleted && locus.modelContext != nil
+                && !locus.isArchived
                 && locus.deletedAt == nil
                 && selectedCategories.contains(locus.category)
                 && (showFamilyLoci || locus.isMine)
         }
+    }
+
+    func clearFilters() {
+        selectedCategories = Set(LocusCategory.allCases)
+        showFamilyLoci = true
     }
 
     /// The latitude/longitude box used for viewport filtering.

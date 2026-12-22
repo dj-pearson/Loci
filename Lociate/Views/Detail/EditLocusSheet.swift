@@ -90,6 +90,8 @@ struct EditLocusSheet: View {
                 }
             }
         }
+        // The re-recorder on top is also unsaved work.
+        .makesWayForLinks(hasUnsavedWork: hasChanges || showReRecordSheet)
     }
 
     // MARK: - Category Section
