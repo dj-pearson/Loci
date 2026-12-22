@@ -11,8 +11,6 @@ export interface Box {
   h: number;
 }
 
-export const WORLD: Box = { x: 0, y: 0, w: 2400, h: 1500 };
-
 const SHORE: Point[] = [
   [1262, -60], [1225, 90], [1168, 230], [1158, 360], [1222, 500], [1230, 620],
   [1150, 750], [1096, 890], [1128, 1050], [1204, 1190], [1186, 1370], [1224, 1560],
@@ -38,12 +36,12 @@ function place(u: number, v: number, tilt: number): Point {
 }
 
 /** A corner in the northern grid: street `i` crossing street `j`. */
-export function corner(i: number, j: number): Point {
+function corner(i: number, j: number): Point {
   const [x, y] = place(LONG[i]!, CROSS[j]!, NORTH_TILT);
   return [round(x), round(y)];
 }
 
-export function polyline(points: readonly Point[]): string {
+function polyline(points: readonly Point[]): string {
   return points.map(([x, y], i) => `${i ? 'L' : 'M'}${round(x)} ${round(y)}`).join('');
 }
 
