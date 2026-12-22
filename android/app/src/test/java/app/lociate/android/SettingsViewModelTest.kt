@@ -113,8 +113,9 @@ class SettingsViewModelTest {
 
         val problem = withTimeout(WAIT_MS) { viewModel.profileError.first { it != null } }
         assertThat(problem).isEqualTo(ApiFailure.OFFLINE)
-        val shown = account { it is AccountState.SignedIn } as AccountState.SignedIn
-        assertThat(shown.isDigestEnabled).isTrue()
+        assertThat(server.database.householdDao().getUserProfile()!!.digestEnabled).isTrue()
+        // Room tells the screen about the switch going back a moment after it is stored.
+        account { it is AccountState.SignedIn && it.isDigestEnabled }
 
         viewModel.onProfileErrorShown()
         assertThat(viewModel.profileError.value).isNull()
