@@ -29,6 +29,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var startWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var identityTask: Task<Void, Never>?
+    private let confirmation: PlanConfirmation
 
     // MARK: - Initialization
 
@@ -43,8 +44,9 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     /// abort: the test host launches the app.
     ///
     /// Call `start()` once RevenueCat has been configured.
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, confirmation: PlanConfirmation? = nil) {
         self.defaults = defaults
+        self.confirmation = confirmation ?? PlanConfirmation(defaults: defaults)
         currentTier = defaults.string(forKey: Self.lastTierKey).flatMap(SubscriptionTier.init(rawValue:)) ?? .free
         super.init()
     }
@@ -92,6 +94,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
                     break
                 case .signedIn(let authId):
                     updateTier(from: try await RevenueCatConfiguration.identify(userId: authId.uuidString.lowercased()))
+                    await confirmation.confirm(currentTier, for: authId)
                 case .signedOut:
                     updateTier(from: try await RevenueCatConfiguration.resetUser())
                 }
@@ -99,6 +102,15 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
                 // Retried on the next foreground; the tier keeps its current value.
             }
         }
+    }
+
+    /// Has the server look the plan up, after it treated the account as having less.
+    ///
+    /// - Returns: Whether it has the plan now, so that what it refused is worth another try.
+    func confirmRefusedPlan() async -> Bool {
+        await identityTask?.value
+        guard case .signedIn(let authId) = account else { return false }
+        return await confirmation.confirm(currentTier, for: authId, isRefused: true)
     }
 
     // MARK: - Offerings
@@ -146,6 +158,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         }
 
         updateTier(from: result.customerInfo)
+        syncIdentity()
         AnalyticsService.shared.trackSubscriptionPurchased()
         return true
     }
@@ -167,6 +180,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         await waitUntilStarted()
         let customerInfo = try await Purchases.shared.restorePurchases()
         updateTier(from: customerInfo)
+        syncIdentity()
         return currentTier
     }
 

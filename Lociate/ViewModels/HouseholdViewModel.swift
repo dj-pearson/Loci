@@ -23,6 +23,10 @@ final class HouseholdViewModel {
     /// Called after the user changed something about the household, so notes can sync.
     @ObservationIgnored var householdDidChange: () -> Void = {}
 
+    /// Called when the server says the plan does not cover this. Returns whether it is
+    /// worth another try.
+    @ObservationIgnored var confirmPlan: () async -> Bool = { false }
+
     private let backend: any HouseholdBackend
     private let profile: ProfileService
     @ObservationIgnored private var modelContext: ModelContext?
@@ -45,13 +49,23 @@ final class HouseholdViewModel {
             let name = InputSanitizer.sanitizeHouseholdName(name)
             guard !name.isEmpty else { throw HouseholdError.invalidName }
             do {
-                _ = try await self.backend.create(name: name)
+                _ = try await self.createOnServer(name: name)
             } catch let error where HouseholdError(error) == .alreadyInHousehold {
                 // Joined on another device, or an earlier answer got lost. Show it.
                 try await self.refresh(userId: userId)
                 throw error
             }
             AnalyticsService.shared.trackHouseholdCreated()
+        }
+    }
+
+    private func createOnServer(name: String) async throws -> RemoteHousehold {
+        do {
+            return try await backend.create(name: name)
+        } catch let error where HouseholdError(error) == .familyPlanRequired {
+            // Bought before signing in, for example.
+            guard await confirmPlan() else { throw error }
+            return try await backend.create(name: name)
         }
     }
 

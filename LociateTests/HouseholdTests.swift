@@ -50,6 +50,28 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(relaunched.hasHousehold, "A lost connection must not remove the household")
     }
 
+    /// A plan bought before signing in has not reached the server by then.
+    @MainActor
+    func testAPlanTheServerDoesNotKnowYetIsLookedUp() async throws {
+        let fixture = try Fixture()
+        let model = fixture.launch()
+        fixture.backend.error = SyncRejection(code: "P0001", hint: "family_required")
+        do {
+            try await model.createHousehold(name: "Smith")
+            XCTFail("Should have failed")
+        } catch {
+            XCTAssertEqual(HouseholdError(error), .familyPlanRequired)
+        }
+
+        model.confirmPlan = {
+            fixture.backend.error = nil
+            return true
+        }
+        try await model.createHousehold(name: "Smith")
+        XCTAssertTrue(model.isOwner)
+        XCTAssertNil(model.errorMessage)
+    }
+
     @MainActor
     func testJoiningShowsTheRealOwner() async throws {
         let fixture = try Fixture()
