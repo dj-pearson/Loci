@@ -13,7 +13,7 @@ USER postgres
 ENTRYPOINT ["bash", "/app/scripts/apply-migrations.sh"]
 CMD []
 
-FROM kong:2.8.1 AS kong
+FROM kong:3.9.5 AS kong
 COPY backend/kong.yml /etc/kong/kong.template.yml
 COPY backend/kong-start.sh /usr/local/bin/
 ENTRYPOINT ["bash", "/usr/local/bin/kong-start.sh"]

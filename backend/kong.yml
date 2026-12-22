@@ -1,5 +1,5 @@
 # A template. backend/kong-start.sh fills in the two keys when the container starts.
-_format_version: "2.1"
+_format_version: "3.0"
 _transform: true
 
 consumers:

@@ -26,17 +26,24 @@ PROD = BACKEND / "docker-compose.prod.yml"
 # postgrest is one static binary with no shell. A new tag has to be looked at again.
 BINARIES = {
     "postgis/postgis:15-3.4-alpine": {"pg_isready", "psql", "bash", "wget"},
-    "supabase/gotrue:v2.151.0": {"wget"},
-    "postgrest/postgrest:v12.2.3": set(),
-    "supabase/storage-api:v1.0.6": {"wget", "node"},
-    "kong:2.8.1": {"kong", "bash", "wget"},
+    "supabase/gotrue:v2.200.0": {"wget"},
+    "postgrest/postgrest:v14.18": {"postgrest"},
+    "supabase/storage-api:v1.112.31": {"wget", "node"},
+    "kong:3.9.5": {"kong", "bash"},
     "redis:7-alpine": {"redis-cli", "wget"},
     "node:24-alpine": {"node", "wget"},
 }
 
+# The first version without the known holes: sign-in with a forged Apple token
+# (GHSA-v36f-qvww-8w8m) and with an unchecked OAuth token (GHSA-3vm6-7667-4q5h), and
+# the storage signature and role bypasses (GHSA-96wh-5j83-x95c, GHSA-fgvp-cqg6-q8h2).
+# PostgREST 12 and Kong 2.8 get no fixes any more.
+OLDEST_SAFE = {"supabase/gotrue": (2, 199, 0), "supabase/storage-api": (1, 105, 1),
+               "postgrest/postgrest": (14, 0), "kong": (3, 9, 1)}
+
 # Values only a person can supply. generate-backend-env.sh leaves them empty.
 OWNER_VALUES = {"APPLE_SECRET": "x", "SMTP_HOST": "mail", "SMTP_USER": "u", "SMTP_PASS": "p",
-                "SMTP_ADMIN_EMAIL": "hello@example.com"}
+                "SMTP_ADMIN_EMAIL": "hello@example.com", "REVENUECAT_SECRET_API_KEY": "sk"}
 
 
 def assignments(text: str) -> dict[str, str]:
@@ -98,6 +105,32 @@ class ComposeTest(unittest.TestCase):
             # Alpine resolves localhost to ::1 first, where these servers do not listen.
             self.assertNotIn("localhost", " ".join(test), name)
 
+    def test_images_are_past_the_known_security_holes(self):
+        for name, service in self.each_service():
+            repository, _, tag = base_image(service).partition(":")
+            if oldest := OLDEST_SAFE.get(repository):
+                version = tuple(int(part) for part in re.findall(r"\d+", tag))
+                self.assertGreaterEqual(version, oldest, name)
+
+    def test_the_proxy_labels_fit_coolify(self):
+        """Entry points, network and resolver are the ones in Coolify's own proxy."""
+        services = self.stacks[PROD.name]
+        routed = {name: service["labels"] for name, service in services.items() if "labels" in service}
+        self.assertEqual(set(routed), {"kong", "edge-functions"})
+        for name, labels in routed.items():
+            with self.subTest(service=name):
+                routers = {key.rsplit(".", 1)[1]: value for key, value in labels.items() if ".routers." in key}
+                self.assertEqual(routers["entrypoints"], "https")
+                self.assertEqual(routers["certresolver"], "letsencrypt")
+                self.assertEqual(labels["traefik.docker.network"], "coolify")
+                self.assertIn("proxy", services[name]["networks"])
+        network = json.loads(compose(PROD, self.env).stdout)["networks"]["proxy"]
+        self.assertEqual((network["name"], network["external"]), ("coolify", True))
+
+    def test_production_logs_are_capped(self):
+        for name, service in self.stacks[PROD.name].items():
+            self.assertIn("max-size", service.get("logging", {}).get("options", {}), name)
+
     def test_waiting_for_health_needs_a_health_check(self):
         for file, services in self.stacks.items():
             for name, service in services.items():
@@ -144,7 +177,8 @@ class ComposeTest(unittest.TestCase):
     def test_production_refuses_to_start_without_a_required_value(self):
         required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", PROD.read_text()))
         self.assertLessEqual({"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_ADMIN_EMAIL",
-                              "POSTGRES_PASSWORD", "JWT_SECRET", "REVENUECAT_WEBHOOK_SECRET"}, required)
+                              "POSTGRES_PASSWORD", "JWT_SECRET", "REVENUECAT_WEBHOOK_SECRET",
+                              "REVENUECAT_SECRET_API_KEY"}, required)
         for name in sorted(required):
             with self.subTest(missing=name):
                 result = compose(PROD, self.env | {name: ""})

@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -35,13 +36,19 @@ PROJECT = "lociate-stack-test"
 AUDIO = b"\x00\x00\x00\x18ftypM4A " + os.urandom(4096)
 
 
+PROXY = "https://127.0.0.1:18443"
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
 
 
-# Local addresses only, so any proxy in the environment is ignored.
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+# Local addresses only, so any proxy in the environment is ignored, and the certificate the
+# test's Traefik made for itself is accepted.
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), NoRedirect,
+    urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 
 
 def http(method: str, url: str, body=None, headers=None):
@@ -101,16 +108,17 @@ class Stack:
 def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         stack = Stack(Path(directory))
-        stack.write_env(API_EXTERNAL_URL=KONG, APPLE_SECRET="not-used-here", SMTP_HOST="mail",
+        stack.write_env(API_EXTERNAL_URL=KONG, APPLE_SECRET="not-used-here",
+                        REVENUECAT_SECRET_API_KEY="not-used-here", SMTP_HOST="mail",
                         SMTP_PORT="1025", SMTP_USER="test", SMTP_PASS="test",
                         SMTP_ADMIN_EMAIL="hello@example.com",
                         BACKUP_S3_ENDPOINT="http://s3:9000", BACKUP_S3_ACCESS_KEY_ID="test",
                         BACKUP_S3_SECRET_ACCESS_KEY="testsecret", BACKUP_REMOTE="offsite:bucket/lociate")
         networks = subprocess.run(["docker", "network", "ls", "--format", "{{.Name}}"], check=True,
                                   capture_output=True, text=True).stdout.split()
-        made_network = "proxy" not in networks
+        made_network = "coolify" not in networks
         if made_network:
-            subprocess.run(["docker", "network", "create", "proxy"], check=True, capture_output=True)
+            subprocess.run(["docker", "network", "create", "coolify"], check=True, capture_output=True)
         try:
             exercise(stack)
             print("The production stack works.")
@@ -122,7 +130,7 @@ def main() -> None:
             if not os.environ.get("KEEP"):
                 stack.run("down", "--volumes", "--remove-orphans", ok=False)
                 if made_network:
-                    subprocess.run(["docker", "network", "rm", "proxy"], capture_output=True)
+                    subprocess.run(["docker", "network", "rm", "coolify"], capture_output=True)
 
 
 def mail_link(address: str, after: set[str]) -> str:
@@ -164,6 +172,18 @@ def exercise(stack: Stack) -> None:
     check(stack.sql("SELECT string_agg(tablename, ',') FROM pg_tables WHERE schemaname = 'public' "
                     "AND NOT rowsecurity AND tablename <> 'spatial_ref_sys'") == "",
           "row security is on for every table")
+
+    print("==> The two hostnames, through Coolify's proxy")
+    api, edge = {"Host": stack.env["KONG_DOMAIN"]}, {"Host": stack.env["EDGE_DOMAIN"]}
+    for _ in range(30):  # Traefik adds a container once its health check has passed.
+        status, _, body = http("GET", f"{PROXY}/rest/v1/loci?select=id", headers={**api, **anon})
+        if status != 404:
+            break
+        time.sleep(1)
+    check(isinstance(body, dict) and body.get("code") == "42501", "the API host reaches Kong", (status, body))
+    check(http("GET", f"{PROXY}/api/health/live", headers=edge)[0] == 200, "the edge host reaches the sidecar")
+    check(http("POST", f"{PROXY}/api/webhook/revenuecat", {}, edge)[0] == 401, "and its webhook")
+    check(http("POST", f"{PROXY}/api/account/delete", {}, edge)[0] == 404, "and nothing else there")
 
     print("==> Sign-up, by email")
     callback = urllib.parse.urlencode({"redirect_to": "lociate://auth-callback"})
@@ -223,6 +243,13 @@ def exercise(stack: Stack) -> None:
         {"Authorization": stack.env["REVENUECAT_WEBHOOK_SECRET"]})
     check(body == {"status": "applied"}, "a purchase event is applied", (status, body))
     check(stack.sql("SELECT subscription_tier FROM users") == "premium", "and sets the tier")
+
+    status, _, body = http("POST", f"{KONG}/functions/v1/api/subscription/refresh", None, user)
+    check(status == 503 and body["error"] == "store_unavailable", "a plan is kept when RevenueCat can't be asked",
+          (status, body))
+    status, _, body = http("POST", f"{KONG}/rest/v1/rpc/register_push_token",
+                           {"p_platform": "ios", "p_token": "phone-1"}, user)
+    check(status == 204, "a phone can register for push", (status, body))
 
     print("==> Password reset")
     status, _, body = http("POST", f"{KONG}/auth/v1/recover?{callback}", {"email": email}, anon)
@@ -289,6 +316,19 @@ def exercise(stack: Stack) -> None:
     status, _, body = http("POST", f"{KONG}/auth/v1/token?grant_type=password",
                            {"email": "alice@example.com", "password": password}, anon)
     check(status == 200, "GoTrue accepts a seeded account", (status, body))
+
+    print("==> Deleting the account")
+    status, _, body = http("POST", f"{KONG}/functions/v1/api/account/delete", None, user)
+    check(status == 200, "the account can be deleted", (status, body))
+    check(http("GET", object_url, headers=user)[0] in (400, 404), "its recording is gone")
+    left = stack.sql(f"""
+        SELECT string_agg(format('%s.%s', table_schema, table_name), ', ')
+        FROM information_schema.tables
+        WHERE table_schema IN ('auth', 'public', 'storage') AND table_type = 'BASE TABLE'
+          AND (xpath('/row/n/text()', query_to_xml(format(
+              'SELECT count(*) AS n FROM %I.%I t WHERE t::text ILIKE %L OR t::text LIKE %L',
+              table_schema, table_name, '%{email}%', '%{auth_id}%'), false, true, '')))[1]::text <> '0'""")
+    check(left == "", "and no table mentions the address or the account", left)
 
 
 if __name__ == "__main__":

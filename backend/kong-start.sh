@@ -1,7 +1,7 @@
 #!/bin/bash
 # Writes the API keys into Kong's declarative config, then starts Kong.
 #
-# US-248: Kong 2.8 does not expand environment variables in a declarative config, so
+# US-248: Kong does not expand environment variables in a declarative config, so
 # mounting kong.yml directly made the literal text ${ANON_KEY} the accepted key.
 #
 #   kong-start.sh kong docker-start   # what the image runs

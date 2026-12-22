@@ -35,7 +35,7 @@ services:
 
   # Supabase Auth (GoTrue)
   auth:
-    image: supabase/gotrue:v2.151.0
+    image: supabase/gotrue:v2.200.0
     container_name: lociate-auth
     depends_on:
       postgres:
@@ -53,7 +53,6 @@ services:
       GOTRUE_DISABLE_SIGNUP: "false"
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_AUD: authenticated
-      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_EXP: 3600
       GOTRUE_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       GOTRUE_EXTERNAL_APPLE_ENABLED: "true"
@@ -89,7 +88,7 @@ services:
 
   # Supabase PostgREST
   rest:
-    image: postgrest/postgrest:v12.2.3
+    image: postgrest/postgrest:v14.18
     container_name: lociate-rest
     depends_on:
       postgres:
@@ -101,16 +100,22 @@ services:
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: ${JWT_SECRET}
-      PGRST_DB_USE_LEGACY_GUCS: "false"
-    # No healthcheck: the image holds one binary and no shell. The sidecar's
-    # /api/health reports whether requests get through to it.
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_ADMIN_SERVER_HOST: 127.0.0.1
+    healthcheck:
+      # The image holds this one binary and no shell. Ready means that it reaches the
+      # database and has read the schema.
+      test: ["CMD", "postgrest", "--ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
     networks:
       - supabase
 
   # Supabase Storage
   storage:
-    image: supabase/storage-api:v1.0.6
+    image: supabase/storage-api:v1.112.31
     container_name: lociate-storage
     depends_on:
       postgres:
@@ -171,7 +176,7 @@ services:
       auth:
         condition: service_healthy
       rest:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "${KONG_HTTP_PORT:-8000}:8000"
       - "${KONG_HTTPS_PORT:-8443}:8443"
@@ -237,6 +242,7 @@ services:
       REDIS_URL: redis://redis:6379
       PORT: 3000
       REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:-}
+      REVENUECAT_SECRET_API_KEY: ${REVENUECAT_SECRET_API_KEY:-}
       # Optional. Whatever is empty is switched off, and the sidecar logs which.
       REVENUECAT_WEBHOOK_SIGNING_SECRET: ${REVENUECAT_WEBHOOK_SIGNING_SECRET:-}
       INTERNAL_JOB_TOKEN: ${INTERNAL_JOB_TOKEN:-}

@@ -9,10 +9,14 @@
 #   - Encrypted backups leave the host every day (the `backup` service).
 #   - restart: always, so a reboot brings the stack up.
 #   - No container names; Coolify adds its own prefix per stack.
+#   - Container logs are capped, because Docker keeps them forever by default.
 #
 # Traefik labels route KONG_DOMAIN to Kong and EDGE_DOMAIN to edge-functions, which
 # serves only the RevenueCat webhook and the health routes there. Apps reach every other
-# edge route through Kong.
+# edge route through Kong. The defaults are the names in Coolify's own proxy: the entry
+# point `https`, the resolver `letsencrypt` and the network `coolify`. Labels contain
+# variables, so "Escape special characters in labels" has to be off in Coolify; it is on
+# by default, and with it no request finds a route.
 #
 # Variables: .env.example lists all of them, and LAUNCH_RUNBOOK.md section 8.3 says where
 # each one comes from.
@@ -22,6 +26,12 @@
 # edge-functions starts. If a migration fails it is rolled back, `migrate` exits non-zero,
 # and the new edge-functions does not start. A database that was migrated before the
 # runner existed needs `apply-migrations.sh --baseline` once.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
 
 services:
   postgres:
@@ -43,17 +53,21 @@ services:
       retries: 5
       start_period: 60s
     restart: always
+    logging: *logging
     networks:
       - supabase
 
   auth:
-    image: supabase/gotrue:v2.151.0
+    image: supabase/gotrue:v2.200.0
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: 9999
+      # At info it logs the email and IP address of every sign-in. The same record is in
+      # auth.audit_log_entries, which the sidecar clears after 30 days.
+      GOTRUE_LOG_LEVEL: warn
       API_EXTERNAL_URL: ${API_EXTERNAL_URL:?API_EXTERNAL_URL is required}
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lociate}?search_path=auth
@@ -62,7 +76,6 @@ services:
       GOTRUE_DISABLE_SIGNUP: "false"
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_AUD: authenticated
-      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_EXP: 3600
       GOTRUE_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       GOTRUE_EXTERNAL_APPLE_ENABLED: "true"
@@ -98,11 +111,12 @@ services:
       timeout: 5s
       retries: 5
     restart: always
+    logging: *logging
     networks:
       - supabase
 
   rest:
-    image: postgrest/postgrest:v12.2.3
+    image: postgrest/postgrest:v14.18
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,15 +125,22 @@ services:
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: ${JWT_SECRET}
-      PGRST_DB_USE_LEGACY_GUCS: "false"
-    # No healthcheck: the image holds one binary and no shell. The sidecar's
-    # /api/health reports whether requests get through to it.
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_ADMIN_SERVER_HOST: 127.0.0.1
+    healthcheck:
+      # The image holds this one binary and no shell. Ready means that it reaches the
+      # database and has read the schema.
+      test: ["CMD", "postgrest", "--ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: always
+    logging: *logging
     networks:
       - supabase
 
   storage:
-    image: supabase/storage-api:v1.0.6
+    image: supabase/storage-api:v1.112.31
     depends_on:
       postgres:
         condition: service_healthy
@@ -142,6 +163,7 @@ services:
       timeout: 5s
       retries: 5
     restart: always
+    logging: *logging
     networks:
       - supabase
 
@@ -163,6 +185,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB:-lociate}
     restart: "no"
+    logging: *logging
     networks:
       - supabase
 
@@ -175,7 +198,7 @@ services:
       auth:
         condition: service_healthy
       rest:
-        condition: service_started
+        condition: service_healthy
     environment:
       KONG_DATABASE: "off"
       ANON_KEY: ${ANON_KEY}
@@ -194,14 +217,15 @@ services:
       timeout: 5s
       retries: 5
     restart: always
+    logging: *logging
     networks:
       - supabase
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=proxy"
+      - "traefik.docker.network=${PROXY_NETWORK:-coolify}"
       - "traefik.http.routers.lociate-kong.rule=Host(`${KONG_DOMAIN:?KONG_DOMAIN is required}`)"
-      - "traefik.http.routers.lociate-kong.entrypoints=websecure"
+      - "traefik.http.routers.lociate-kong.entrypoints=${TRAEFIK_ENTRYPOINT:-https}"
       - "traefik.http.routers.lociate-kong.tls=true"
       - "traefik.http.routers.lociate-kong.tls.certresolver=letsencrypt"
       - "traefik.http.services.lociate-kong.loadbalancer.server.port=8000"
@@ -217,6 +241,7 @@ services:
       timeout: 5s
       retries: 5
     restart: always
+    logging: *logging
     networks:
       - supabase
 
@@ -258,6 +283,7 @@ services:
       start_period: 10m
       start_interval: 5s
     restart: always
+    logging: *logging
     networks:
       - supabase
 
@@ -281,6 +307,8 @@ services:
       PORT: 3000
       NODE_ENV: production
       REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:?REVENUECAT_WEBHOOK_SECRET is required}
+      # Reads which plans a customer has. An event says only what one purchase did.
+      REVENUECAT_SECRET_API_KEY: ${REVENUECAT_SECRET_API_KEY:?REVENUECAT_SECRET_API_KEY is required}
       # Optional. Whatever is empty is switched off, and the sidecar logs which.
       REVENUECAT_WEBHOOK_SIGNING_SECRET: ${REVENUECAT_WEBHOOK_SIGNING_SECRET:-}
       INTERNAL_JOB_TOKEN: ${INTERNAL_JOB_TOKEN:-}
@@ -302,14 +330,15 @@ services:
       timeout: 5s
       retries: 5
     restart: always
+    logging: *logging
     networks:
       - supabase
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=proxy"
+      - "traefik.docker.network=${PROXY_NETWORK:-coolify}"
       - "traefik.http.routers.lociate-edge.rule=Host(`${EDGE_DOMAIN:?EDGE_DOMAIN is required}`) && (Path(`/api/webhook/revenuecat`) || PathPrefix(`/api/health`))"
-      - "traefik.http.routers.lociate-edge.entrypoints=websecure"
+      - "traefik.http.routers.lociate-edge.entrypoints=${TRAEFIK_ENTRYPOINT:-https}"
       - "traefik.http.routers.lociate-edge.tls=true"
       - "traefik.http.routers.lociate-edge.tls.certresolver=letsencrypt"
       - "traefik.http.services.lociate-edge.loadbalancer.server.port=3000"
@@ -325,7 +354,7 @@ volumes:
 networks:
   supabase:
     driver: bridge
-  # External network managed by Coolify or Traefik. Must exist before deploy:
-  #   docker network create proxy
+  # The network the reverse proxy is on. Coolify creates `coolify` and attaches its proxy.
   proxy:
+    name: ${PROXY_NETWORK:-coolify}
     external: true

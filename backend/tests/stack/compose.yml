@@ -1,5 +1,5 @@
 # Laid over docker-compose.prod.yml by stack_test.py: a mail catcher, an S3 server for
-# the backups, and ports on this machine. Never deploy it.
+# the backups, Coolify's proxy, and ports on this machine. Never deploy it.
 services:
   auth:
     depends_on:
@@ -20,6 +20,23 @@ services:
     entrypoint: ["sh", "-c"]
     command: ["mkdir -p /data/bucket && exec rclone serve s3 --addr :9000 --auth-key test,testsecret /data"]
     networks: [supabase]
+
+  # The image and the arguments Coolify starts its proxy with. No certificate authority
+  # answers at this address, so it serves its own certificate.
+  coolify-proxy:
+    image: traefik:v3.8
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.http.address=:80
+      - --entrypoints.https.address=:443
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge=true
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=http
+      - --certificatesresolvers.letsencrypt.acme.storage=/acme.json
+      - --certificatesresolvers.letsencrypt.acme.caserver=http://127.0.0.1:9/directory
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    ports: ["127.0.0.1:18443:443"]
+    networks: [proxy]
 
   backup:
     depends_on:
