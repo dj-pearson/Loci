@@ -11,13 +11,13 @@ import app.lociate.android.data.local.entity.LocusEntity
 import app.lociate.android.ui.MainActivity
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.UUID
-import javax.inject.Inject
 
 /**
  * US-209: one end-to-end proof that a saved locus reaches the list screen.
@@ -45,6 +45,9 @@ class RecordToListSmokeTest {
     )
 
     @get:Rule(order = 2)
+    val onboardingRule = OnboardingCompletedRule()
+
+    @get:Rule(order = 3)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject

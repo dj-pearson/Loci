@@ -3,12 +3,12 @@ package app.lociate.android.service
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
-import java.io.File
-import java.util.UUID
 
 class AudioRecorderService(private val context: Context) {
 
@@ -24,32 +24,42 @@ class AudioRecorderService(private val context: Context) {
     private val audioDir: File
         get() = File(context.filesDir, "audio").also { it.mkdirs() }
 
-    fun startRecording(): String {
+    /**
+     * Starts recording and returns the file path.
+     *
+     * US-314: MediaRecorder throws from almost every call here (no permission, microphone
+     * in use, no storage), so the whole setup is guarded. On failure nothing is left
+     * behind: the recorder is released and the empty file removed.
+     */
+    fun startRecording(): Result<String> {
         val fileName = "${UUID.randomUUID()}.m4a"
         val file = File(audioDir, fileName)
-        currentFile = file
+        var newRecorder: MediaRecorder? = null
 
-        recorder = createMediaRecorder().apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioSamplingRate(44100)
-            setAudioEncodingBitRate(64000) // 64kbps mono — matches iOS
-            setAudioChannels(1)
-            setOutputFile(file.absolutePath)
-
-            try {
+        return try {
+            newRecorder = createMediaRecorder()
+            newRecorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(44100)
+                setAudioEncodingBitRate(64000) // 64kbps mono — matches iOS
+                setAudioChannels(1)
+                setOutputFile(file.absolutePath)
                 prepare()
                 start()
-                _isRecording.value = true
-                Timber.d("Recording started: ${file.absolutePath}")
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to start recording")
-                throw e
             }
+            recorder = newRecorder
+            currentFile = file
+            _isRecording.value = true
+            Timber.d("Recording started: ${file.absolutePath}")
+            Result.success(file.absolutePath)
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to start recording")
+            newRecorder?.release()
+            file.delete()
+            Result.failure(e)
         }
-
-        return file.absolutePath
     }
 
     fun stopRecording(): String? {

@@ -1,0 +1,87 @@
+package app.lociate.android.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.lociate.android.data.remote.api.AuthFailure
+import app.lociate.android.data.remote.api.AuthRepository
+import app.lociate.android.data.remote.api.EmailLinkResult
+import app.lociate.android.service.GeofenceRegistrationWorker
+import app.lociate.android.ui.navigation.Screen
+import app.lociate.android.util.AppPermissions
+import app.lociate.android.util.DeepLinkValidator
+import app.lociate.android.util.SecurePreferences
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** Decides what a launch opens on, and handles what the launching intent asked for. */
+@HiltViewModel
+class LaunchViewModel @Inject constructor(
+    private val securePreferences: SecurePreferences,
+    private val authRepository: AuthRepository,
+    private val appPermissions: AppPermissions,
+    @ApplicationContext private val appContext: Context
+) : ViewModel() {
+
+    /**
+     * US-315: read once, before the first frame, so the map never flashes on a fresh
+     * install, and held for the activity's life so finishing onboarding cannot rebuild
+     * the nav graph underneath the user.
+     */
+    val startRoute: String = startRouteFor(
+        onboardingCompleted = securePreferences.getBoolean(
+            SecurePreferences.KEY_ONBOARDING_COMPLETED
+        )
+    )
+
+    private val _emailLinkResult = MutableStateFlow<EmailLinkResult?>(null)
+    val emailLinkResult: StateFlow<EmailLinkResult?> = _emailLinkResult.asStateFlow()
+
+    fun completeOnboarding() {
+        securePreferences.putBoolean(SecurePreferences.KEY_ONBOARDING_COMPLETED, true)
+    }
+
+    fun onLocationGranted() {
+        GeofenceRegistrationWorker.enqueue(appContext)
+    }
+
+    /** Offers reminder setup once, after the first note, when it finally makes sense. */
+    fun shouldOfferReminders(): Boolean {
+        if (appPermissions.canDeliverReminders) return false
+        if (securePreferences.getBoolean(SecurePreferences.KEY_REMINDERS_OFFERED)) return false
+        securePreferences.putBoolean(SecurePreferences.KEY_REMINDERS_OFFERED, true)
+        return true
+    }
+
+    /** Handles `lociate://auth-callback`. Anything else is ignored. */
+    fun handleLink(uri: Uri?) {
+        when (val callback = DeepLinkValidator.parseAuthCallback(uri)) {
+            null -> Unit
+            DeepLinkValidator.AuthCallback.Failed ->
+                _emailLinkResult.value = EmailLinkResult.Failed(AuthFailure.LINK_INVALID)
+            is DeepLinkValidator.AuthCallback.Code -> viewModelScope.launch {
+                _emailLinkResult.value = authRepository.completeEmailLink(callback.value)
+            }
+        }
+    }
+
+    fun onEmailLinkHandled() {
+        _emailLinkResult.value = null
+    }
+
+    /** Keeps the idle clock running, or ends a session left unused for too long. */
+    fun onForeground() {
+        viewModelScope.launch { authRepository.onForeground() }
+    }
+
+    companion object {
+        internal fun startRouteFor(onboardingCompleted: Boolean): String =
+            if (onboardingCompleted) Screen.Map.route else Screen.Onboarding.route
+    }
+}

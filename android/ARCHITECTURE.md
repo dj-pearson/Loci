@@ -26,7 +26,7 @@
 |-----|---------|-------|
 | CoreLocation + CLMonitor | FusedLocationProviderClient + GeofencingClient | Android supports up to 100 geofences vs iOS 20. No nearest-rotation strategy needed. |
 | SwiftData (`@Model`, `@Query`) | Room (`@Entity`, `@Dao`) | Flow-based reactive queries replace SwiftData's `@Query` macro. |
-| Keychain Services | EncryptedSharedPreferences (AES-256-GCM) | AndroidX Security library. Graceful fallback to standard SharedPreferences on failure. |
+| Keychain Services | EncryptedSharedPreferences (AES-256-GCM) | AndroidX Security library. Holds the Supabase session through `SecureSessionManager`. If the Keystore fails, the file is recreated once; after that, values stay in memory and are never written in the clear. |
 | AVFoundation (AVAudioRecorder/AVAudioPlayer) | MediaRecorder + MediaPlayer | Same M4A/AAC 64kbps mono format. Foreground service required for background recording. |
 | Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognition where available. Falls back to server-based on older devices. |
 | MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Marker` for annotations, `CameraPositionState` for viewport. |
@@ -35,7 +35,7 @@
 | supabase-swift | supabase-kt | Same Supabase backend, same API. Ktor engine for HTTP transport. |
 | Observation framework (`@Observable`) | StateFlow / SharedFlow | Kotlin coroutines and Flow replace Apple's Observation/Combine. ViewModels expose `StateFlow`. |
 | Combine publishers | Kotlin Flow | `stateIn(WhileSubscribed(5000))` for lifecycle-aware collection. |
-| BackgroundTasks framework | WorkManager | Doze-compatible deferred work. `CoroutineWorker` for suspend function support. |
+| BackgroundTasks framework | WorkManager | Doze-compatible deferred work. `CoroutineWorker` for suspend function support. `LociateApplication` supplies the Hilt worker factory, so the default WorkManager initializer is removed in the manifest. |
 | APNS (Push Notifications) | FCM (Firebase Cloud Messaging) | Same Supabase triggers, different push delivery channel. |
 | `@main` App struct | `@HiltAndroidApp` Application | Hilt for dependency injection vs SwiftUI environment/manual DI. |
 | SwiftUI `NavigationStack` | Compose Navigation (`NavHost`) | Type-safe routes with deep-link support for `loci://locus/{id}`. |
@@ -75,7 +75,7 @@ Android enforces strict background execution limits starting with Android 8.0 (O
 - **Foreground service required** for continuous location updates during active recording (`RecordingForegroundService`) and geofence monitoring (`LocationForegroundService`).
 - **WorkManager** is the only reliable mechanism for deferred background work under Doze. `SyncWorker` uses `CoroutineWorker` with network constraints and exponential backoff (3 retries, 15-minute periodic interval).
 - **Boot receiver** (`BootReceiver`) re-registers geofences after device reboot, since Android clears all geofences on restart.
-- `ACCESS_BACKGROUND_LOCATION` permission requires a separate runtime prompt (Android 11+) with justification.
+- `ACCESS_BACKGROUND_LOCATION` permission requires a separate runtime prompt (Android 11+) with justification. `RemindersScreen` shows the disclosure and asks for foreground, then background, then notifications.
 
 ### Notification Channels
 
@@ -159,7 +159,7 @@ android/
         │   │   └── converter/               # EntityMapper (domain <-> entity)
         │   ├── remote/
         │   │   ├── SupabaseClient.kt        # Supabase-kt SDK configuration
-        │   │   ├── api/                     # AuthRepository, SyncRepository
+        │   │   ├── api/                     # AuthGateway, AuthRepository, ProfileRepository, SyncRepository
         │   │   └── dto/                     # LocusDto (wire format)
         │   └── repository/
         │       └── LocusRepositoryImpl.kt   # Room-backed repository
@@ -192,8 +192,9 @@ android/
         │   │   ├── detail/                 # LocusDetailScreen, LocusDetailViewModel
         │   │   ├── search/                 # SearchScreen
         │   │   ├── settings/               # SettingsScreen
-        │   │   ├── auth/                   # SignInScreen
-        │   │   ├── onboarding/             # OnboardingScreen
+        │   │   ├── auth/                   # Sign in, sign up, password reset
+        │   │   ├── onboarding/             # OnboardingScreen (first launch only)
+        │   │   ├── reminders/              # Permission setup for proximity reminders
         │   │   └── household/              # (Future: family sharing)
         │   └── component/
         │       ├── AudioWaveform.kt        # Canvas-based waveform
@@ -210,3 +211,7 @@ android/
             ├── InputSanitizer.kt           # XSS prevention, validation
             └── HaversineDistance.kt         # Distance calculations
 ```
+
+## Room Schema Changes
+
+Bump `version` in `LociateDatabase`, add a migration to `LociateDatabaseMigrations.ALL`, build once, and commit the new JSON under `app/schemas`. `LociateDatabaseMigrationTest` runs on the JVM with `testDebugUnitTest` and checks the result against that JSON.

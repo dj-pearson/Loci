@@ -1,5 +1,8 @@
 package app.lociate.android.ui.screen.record
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,16 +25,30 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import app.lociate.android.R
 import app.lociate.android.domain.model.LocusCategory
-import app.lociate.android.ui.component.CategorySelector
 import app.lociate.android.ui.component.AudioWaveform
+import app.lociate.android.ui.component.CategorySelector
 import app.lociate.android.ui.component.HeroRecordButton
+import app.lociate.android.ui.component.PermissionDialog
+import app.lociate.android.ui.component.findActivity
+import app.lociate.android.ui.component.openAppSettings
+import app.lociate.android.util.AppPermissions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +64,74 @@ fun RecordingScreen(
     val showPostRecording by viewModel.showPostRecording.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val startFailed by viewModel.startFailed.collectAsState()
+
+    val activity = LocalContext.current.findActivity()
+    var dialog by rememberSaveable { mutableStateOf(MicDialog.NONE) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (AppPermissions.LOCATION.any { results[it] == true }) viewModel.onLocationGranted()
+
+        if (viewModel.hasMicrophonePermission) {
+            // Recording works without a location; only the pin needs one.
+            viewModel.startRecording()
+        } else {
+            // No rationale after a refusal means the system will not ask again.
+            val canAskAgain = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    it, Manifest.permission.RECORD_AUDIO
+                )
+            } == true
+            dialog = if (canAskAgain) MicDialog.NONE else MicDialog.BLOCKED
+        }
+    }
+
+    fun requestPermissions() {
+        permissionLauncher.launch(
+            buildList {
+                if (!viewModel.hasMicrophonePermission) add(Manifest.permission.RECORD_AUDIO)
+                if (!viewModel.hasLocationPermission) addAll(AppPermissions.LOCATION)
+            }.toTypedArray()
+        )
+    }
+
+    fun onRecordTapped() {
+        val micGranted = viewModel.hasMicrophonePermission
+        when {
+            micGranted && viewModel.hasLocationPermission -> viewModel.startRecording()
+            !micGranted && activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity, Manifest.permission.RECORD_AUDIO
+                ) -> dialog = MicDialog.RATIONALE
+            else -> requestPermissions()
+        }
+    }
+
+    when (dialog) {
+        MicDialog.NONE -> Unit
+        MicDialog.RATIONALE -> PermissionDialog(
+            title = stringResource(R.string.mic_rationale_title),
+            body = stringResource(R.string.mic_rationale_body),
+            confirmLabel = stringResource(R.string.continue_label),
+            onConfirm = {
+                dialog = MicDialog.NONE
+                requestPermissions()
+            },
+            onDismiss = { dialog = MicDialog.NONE }
+        )
+        MicDialog.BLOCKED -> PermissionDialog(
+            title = stringResource(R.string.mic_blocked_title),
+            body = stringResource(R.string.mic_blocked_body),
+            confirmLabel = stringResource(R.string.open_settings),
+            onConfirm = {
+                dialog = MicDialog.NONE
+                activity?.openAppSettings()
+            },
+            onDismiss = { dialog = MicDialog.NONE }
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Close button
@@ -107,7 +192,7 @@ fun RecordingScreen(
                     if (isRecording) {
                         viewModel.stopRecording()
                     } else {
-                        viewModel.startRecording()
+                        onRecordTapped()
                     }
                 }
             )
@@ -119,6 +204,17 @@ fun RecordingScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (startFailed && !isRecording) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.recording_start_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
         }
 
         // Post-recording bottom sheet
@@ -144,6 +240,8 @@ fun RecordingScreen(
         }
     }
 }
+
+private enum class MicDialog { NONE, RATIONALE, BLOCKED }
 
 @Composable
 private fun PostRecordingContent(

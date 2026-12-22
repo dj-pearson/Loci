@@ -14,6 +14,7 @@ import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.GeofenceRegistrationWorker
 import app.lociate.android.service.LocationService
 import app.lociate.android.service.SpeechRecognitionService
+import app.lociate.android.util.AppPermissions
 import app.lociate.android.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -37,6 +38,7 @@ class RecordingViewModel @Inject constructor(
     // US-216: categorization is a Premium feature, so the tier has to be read.
     private val householdDao: HouseholdDao,
     @ApplicationContext private val appContext: Context,
+    private val appPermissions: AppPermissions,
     private val locusRepository: LocusRepository
 ) : ViewModel() {
 
@@ -69,15 +71,31 @@ class RecordingViewModel @Inject constructor(
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
+    /** US-314: the recorder could not start. The user can close the other app and retry. */
+    private val _startFailed = MutableStateFlow(false)
+    val startFailed: StateFlow<Boolean> = _startFailed.asStateFlow()
+
+    val hasMicrophonePermission: Boolean get() = appPermissions.hasMicrophone
+    val hasLocationPermission: Boolean get() = appPermissions.hasLocation
+
     private var amplitudeJob: Job? = null
 
+    /** A new location grant can make geofences possible, and nothing else would notice. */
+    fun onLocationGranted() {
+        GeofenceRegistrationWorker.enqueue(appContext)
+    }
+
     fun startRecording() {
+        val filePath = audioRecorder.startRecording().getOrElse {
+            _startFailed.value = true
+            return
+        }
+        _startFailed.value = false
+        _currentFilePath.value = filePath
+
         viewModelScope.launch {
             _currentLocation.value = locationService.getLastLocation()
         }
-
-        val filePath = audioRecorder.startRecording()
-        _currentFilePath.value = filePath
 
         speechRecognition.startListening()
 

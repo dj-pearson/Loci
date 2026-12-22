@@ -5,17 +5,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -23,16 +27,25 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.lociate.android.R
+import app.lociate.android.data.remote.api.EmailLink
+import app.lociate.android.data.remote.api.EmailLinkResult
+import app.lociate.android.ui.LaunchViewModel
+import app.lociate.android.ui.screen.auth.AuthMessage
+import app.lociate.android.ui.screen.auth.ForgotPasswordScreen
+import app.lociate.android.ui.screen.auth.NewPasswordScreen
 import app.lociate.android.ui.screen.auth.SignInScreen
+import app.lociate.android.ui.screen.auth.SignUpScreen
 import app.lociate.android.ui.screen.detail.LocusDetailScreen
 import app.lociate.android.ui.screen.household.CreateHouseholdScreen
 import app.lociate.android.ui.screen.household.HouseholdMembersScreen
 import app.lociate.android.ui.screen.household.JoinHouseholdScreen
-import app.lociate.android.ui.screen.map.MapScreen
 import app.lociate.android.ui.screen.map.ListScreen
+import app.lociate.android.ui.screen.map.MapScreen
 import app.lociate.android.ui.screen.onboarding.OnboardingScreen
 import app.lociate.android.ui.screen.paywall.PaywallScreen
 import app.lociate.android.ui.screen.record.RecordingScreen
+import app.lociate.android.ui.screen.reminders.RemindersScreen
 import app.lociate.android.ui.screen.search.SearchScreen
 import app.lociate.android.ui.screen.settings.SecurityAuditLogScreen
 import app.lociate.android.ui.screen.settings.SettingsScreen
@@ -40,6 +53,12 @@ import app.lociate.android.ui.screen.settings.SettingsScreen
 sealed class Screen(val route: String) {
     data object Onboarding : Screen("onboarding")
     data object SignIn : Screen("sign_in")
+    data object SignUp : Screen("sign_up")
+    data object ForgotPassword : Screen("forgot_password")
+    data object NewPassword : Screen("new_password")
+
+    /** US-314: permission setup for proximity reminders. */
+    data object Reminders : Screen("reminders")
     data object Map : Screen("map")
     data object LocusList : Screen("list")
     data object Settings : Screen("settings")
@@ -52,6 +71,7 @@ sealed class Screen(val route: String) {
     data object JoinHousehold : Screen("household/join")
     data object HouseholdMembers : Screen("household/members")
     data object Paywall : Screen("paywall")
+
     /** US-216: read-only security audit log, matching the iOS view. */
     data object SecurityAuditLog : Screen("security/audit-log")
 }
@@ -70,6 +90,7 @@ val bottomNavItems = listOf(
 
 @Composable
 fun LociateNavHost(
+    launchViewModel: LaunchViewModel,
     navController: NavHostController = rememberNavController()
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -77,6 +98,15 @@ fun LociateNavHost(
 
     val showBottomBar = currentDestination?.route in listOf(
         Screen.Map.route, Screen.LocusList.route, Screen.Settings.route
+    )
+
+    val emailLinkResult by launchViewModel.emailLinkResult.collectAsState()
+    EmailLinkOutcome(
+        result = emailLinkResult,
+        onChooseNewPassword = {
+            navController.navigate(Screen.NewPassword.route) { launchSingleTop = true }
+        },
+        onHandled = launchViewModel::onEmailLinkHandled
     )
 
     Scaffold(
@@ -92,7 +122,9 @@ fun LociateNavHost(
                             } == true,
                             onClick = {
                                 navController.navigate(item.screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
+                                    // Not the graph's start destination: on the first launch that
+                                    // is onboarding, which is no longer on the back stack.
+                                    popUpTo(Screen.Map.route) {
                                         saveState = true
                                     }
                                     launchSingleTop = true
@@ -107,27 +139,56 @@ fun LociateNavHost(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Map.route,
+            startDestination = launchViewModel.startRoute,
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(Screen.Onboarding.route) {
-                OnboardingScreen(
-                    onComplete = {
-                        navController.navigate(Screen.Map.route) {
-                            popUpTo(Screen.Onboarding.route) { inclusive = true }
-                        }
+                fun finishOnboarding() {
+                    launchViewModel.completeOnboarding()
+                    navController.navigate(Screen.Map.route) {
+                        popUpTo(Screen.Onboarding.route) { inclusive = true }
                     }
+                }
+                OnboardingScreen(
+                    onComplete = ::finishOnboarding,
+                    onRecordFirstNote = {
+                        finishOnboarding()
+                        navController.navigate(Screen.Recording.route)
+                    },
+                    onLocationGranted = launchViewModel::onLocationGranted
                 )
             }
 
             composable(Screen.SignIn.route) {
                 SignInScreen(
-                    onSignInSuccess = {
-                        navController.navigate(Screen.Map.route) {
-                            popUpTo(Screen.SignIn.route) { inclusive = true }
-                        }
-                    }
+                    onSignInSuccess = { navController.popBackStack() },
+                    onSignUpClick = { navController.navigate(Screen.SignUp.route) },
+                    onForgotPasswordClick = {
+                        navController.navigate(Screen.ForgotPassword.route)
+                    },
+                    onBack = { navController.popBackStack() }
                 )
+            }
+
+            composable(Screen.SignUp.route) {
+                SignUpScreen(
+                    onSignedUp = {
+                        navController.popBackStack(Screen.SignIn.route, inclusive = true)
+                    },
+                    onSignInClick = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.ForgotPassword.route) {
+                ForgotPasswordScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Screen.NewPassword.route) {
+                NewPasswordScreen(onDone = { navController.popBackStack() })
+            }
+
+            composable(Screen.Reminders.route) {
+                RemindersScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Screen.Map.route) {
@@ -148,6 +209,7 @@ fun LociateNavHost(
             composable(Screen.Settings.route) {
                 SettingsScreen(
                     onSignInClick = { navController.navigate(Screen.SignIn.route) },
+                    onRemindersClick = { navController.navigate(Screen.Reminders.route) },
                     onCreateHouseholdClick = { navController.navigate(Screen.CreateHousehold.route) },
                     onJoinHouseholdClick = { navController.navigate(Screen.JoinHousehold.route) },
                     onHouseholdMembersClick = { navController.navigate(Screen.HouseholdMembers.route) },
@@ -165,7 +227,12 @@ fun LociateNavHost(
             composable(Screen.Recording.route) {
                 RecordingScreen(
                     onDismiss = { navController.popBackStack() },
-                    onSaved = { navController.popBackStack() }
+                    onSaved = {
+                        navController.popBackStack()
+                        if (launchViewModel.shouldOfferReminders()) {
+                            navController.navigate(Screen.Reminders.route)
+                        }
+                    }
                 )
             }
 
@@ -214,4 +281,35 @@ fun LociateNavHost(
             }
         }
     }
+}
+
+/** Shows what came of an e-mail link, on whichever screen the app happens to be. */
+@Composable
+private fun EmailLinkOutcome(
+    result: EmailLinkResult?,
+    onChooseNewPassword: () -> Unit,
+    onHandled: () -> Unit
+) {
+    val message = when (result) {
+        null -> return
+        is EmailLinkResult.Completed -> {
+            if (result.link == EmailLink.PASSWORD_RESET) {
+                // In an effect, which runs after the NavHost below has set its graph.
+                LaunchedEffect(result) {
+                    onChooseNewPassword()
+                    onHandled()
+                }
+                return
+            }
+            R.string.email_confirmed_title to R.string.email_confirmed_body
+        }
+        is EmailLinkResult.Failed ->
+            R.string.email_link_failed_title to AuthMessage.textFor(result.reason)
+    }
+    AlertDialog(
+        onDismissRequest = onHandled,
+        title = { Text(stringResource(message.first)) },
+        text = { Text(stringResource(message.second)) },
+        confirmButton = { TextButton(onClick = onHandled) { Text(stringResource(R.string.ok)) } }
+    )
 }

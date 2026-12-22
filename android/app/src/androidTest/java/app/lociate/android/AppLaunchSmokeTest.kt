@@ -36,6 +36,9 @@ class AppLaunchSmokeTest {
     )
 
     @get:Rule(order = 2)
+    val onboardingRule = OnboardingCompletedRule()
+
+    @get:Rule(order = 3)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
