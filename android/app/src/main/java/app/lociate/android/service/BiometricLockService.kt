@@ -5,14 +5,14 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
 import app.lociate.android.util.SecurePreferences
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.coroutines.resume
 
 /**
  * Biometric app lock (US-212).
@@ -26,7 +26,8 @@ import kotlin.coroutines.resume
  */
 @Singleton
 class BiometricLockService @Inject constructor(
-    private val securePreferences: SecurePreferences
+    private val securePreferences: SecurePreferences,
+    private val securityAuditLogger: SecurityAuditLogger
 ) {
 
     private val _isLocked = MutableStateFlow(false)
@@ -85,7 +86,19 @@ class BiometricLockService @Inject constructor(
      * Returns false on failure or cancellation rather than throwing: a failed
      * unlock is an expected outcome, not an error condition.
      */
-    suspend fun authenticate(activity: FragmentActivity): Boolean =
+    suspend fun authenticate(activity: FragmentActivity): Boolean {
+        val unlocked = showPrompt(activity)
+        securityAuditLogger.log(
+            if (unlocked) {
+                SecurityAuditEvent.BIOMETRIC_UNLOCK
+            } else {
+                SecurityAuditEvent.BIOMETRIC_FAILURE
+            }
+        )
+        return unlocked
+    }
+
+    private suspend fun showPrompt(activity: FragmentActivity): Boolean =
         suspendCancellableCoroutine { continuation ->
             val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
 

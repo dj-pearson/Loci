@@ -1,5 +1,7 @@
 package app.lociate.android.di
 
+import app.lociate.android.data.remote.api.AuthGateway
+import app.lociate.android.data.remote.api.SupabaseAuthGateway
 import app.lociate.android.data.repository.LocusRepositoryImpl
 import app.lociate.android.domain.repository.LocusRepository
 import app.lociate.android.service.AndroidDeviceInfoProvider
@@ -17,6 +19,11 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindLocusRepository(impl: LocusRepositoryImpl): LocusRepository
+
+    /** US-312: behind an interface so the sign-in rules are testable without a server. */
+    @Binds
+    @Singleton
+    abstract fun bindAuthGateway(impl: SupabaseAuthGateway): AuthGateway
 
     /**
      * US-216: behind an interface so SecurityAuditLogger is testable on the JVM —

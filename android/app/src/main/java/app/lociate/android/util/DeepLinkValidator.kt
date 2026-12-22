@@ -86,6 +86,34 @@ object DeepLinkValidator {
     }
 
     /**
+     * Reads the redirect GoTrue sends after an e-mail link (US-312).
+     *
+     * Returns null when the URI is not an auth callback. Failures can arrive in the
+     * query or in the fragment depending on where GoTrue gave up, so anything without a
+     * well-formed code is reported as [AuthCallback.Failed].
+     */
+    fun parseAuthCallback(uri: Uri?): AuthCallback? {
+        if (uri?.scheme != AppConstants.AUTH_CALLBACK_SCHEME ||
+            uri.host != AppConstants.AUTH_CALLBACK_HOST
+        ) {
+            return null
+        }
+        val code = uri.getQueryParameter("code")
+        return if (code != null && AUTH_CODE.matches(code)) {
+            AuthCallback.Code(code)
+        } else {
+            AuthCallback.Failed
+        }
+    }
+
+    sealed interface AuthCallback {
+        class Code(val value: String) : AuthCallback
+        data object Failed : AuthCallback
+    }
+
+    private val AUTH_CODE = Regex("^[A-Za-z0-9_-]{8,128}$")
+
+    /**
      * Validates that a string is a valid UUID format.
      * Prevents path traversal and injection via malformed IDs.
      */
