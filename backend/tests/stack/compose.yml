@@ -1,0 +1,33 @@
+# Laid over docker-compose.prod.yml by stack_test.py: a mail catcher, an S3 server for
+# the backups, and ports on this machine. Never deploy it.
+services:
+  auth:
+    depends_on:
+      mail:
+        condition: service_started
+
+  mail:
+    image: ghcr.io/axllent/mailpit:v1.21
+    ports: ["127.0.0.1:18025:8025"]
+    networks: [supabase]
+
+  s3:
+    build:
+      # Relative to backend/, like every path in these files.
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: backup
+    entrypoint: ["sh", "-c"]
+    command: ["mkdir -p /data/bucket && exec rclone serve s3 --addr :9000 --auth-key test,testsecret /data"]
+    networks: [supabase]
+
+  backup:
+    depends_on:
+      s3:
+        condition: service_started
+
+  kong:
+    ports: ["127.0.0.1:18000:8000"]
+
+  edge-functions:
+    ports: ["127.0.0.1:18100:3000"]

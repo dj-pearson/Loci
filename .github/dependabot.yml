@@ -47,8 +47,9 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
 
+  # A new image tag also needs a line in BINARIES in backend/tests/compose_test.py.
   - package-ecosystem: docker
-    directory: /edge-functions
+    directories: [/edge-functions, /backend]
     schedule:
       interval: weekly
       day: monday

@@ -47,7 +47,8 @@ jobs:
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
 
       - name: shellcheck
-        run: shellcheck .github/scripts/*.sh scripts/generate-secrets.sh
+        run: |
+          shellcheck -x .github/scripts/*.sh scripts/*.sh backend/kong-start.sh backend/tests/9[67]_*.sh
 
   xcode-project:
     name: Xcode Project Up To Date
@@ -179,18 +180,39 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install psql client
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+      - name: Install psql and age
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client age
+
+      # US-248 to US-251: health checks the images can run, no missing or undocumented
+      # variable, Kong keys that come from the environment, and a runbook that agrees.
+      - name: Check the compose files, the Kong config and the runbook
+        run: python3 backend/tests/compose_test.py
 
       # US-207: applies every migration to a scratch database, then asserts that
       # one household cannot read, write, or delete another's loci, profiles,
-      # membership, or audio objects.
+      # membership, or audio objects. It also backs up the seeded database, restores it and
+      # compares the two (US-250).
       - name: Apply migrations and run the RLS isolation suite
         env:
           PGHOST: localhost
           PGPORT: '5432'
           PGUSER: postgres
         run: bash scripts/run-backend-tests.sh
+
+  backend-stack:
+    name: Backend - Production Stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # US-248: boots docker-compose.prod.yml from nothing, signs up through a real email
+      # link, syncs a note with its recording, then destroys the data and restores it.
+      - name: Boot and use the production stack
+        run: python3 backend/tests/stack/stack_test.py
 
   web-build:
     name: Build Marketing Site
