@@ -85,7 +85,11 @@ class ServerRequestTest {
     private val profiles = SupabaseProfileRemote(provider)
 
     @Before
-    fun signIn() = runBlocking { client.auth.importAuthToken("user-token") }
+    fun signIn() = runBlocking {
+        // It looks for a stored session first, and finding none would undo the sign-in.
+        client.auth.awaitInitialization()
+        client.auth.importAuthToken("user-token")
+    }
 
     @After
     fun tearDown() = runBlocking { client.close() }
