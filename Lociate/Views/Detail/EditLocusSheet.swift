@@ -141,7 +141,9 @@ struct EditLocusSheet: View {
                         onSave: { audioURL, transcription in
                             guard viewModel.replaceAudio(
                                 newFileURL: audioURL,
-                                newTranscription: transcription
+                                newTranscription: transcription,
+                                category: selectedCategory,
+                                sharing: chosenSharing
                             ) else {
                                 // The re-record screen on top reports it.
                                 viewModel.clearError()
@@ -173,19 +175,20 @@ struct EditLocusSheet: View {
             || isShared != viewModel.locus.isShared
     }
 
+    private var chosenSharing: LocusRepository.Sharing {
+        guard isShared != viewModel.locus.isShared else { return .unchanged }
+        return LocusRepository.Sharing(
+            isShared: isShared,
+            household: households.first,
+            author: authService.currentUser
+        ) ?? .unchanged
+    }
+
     private func save() {
-        var sharing = LocusRepository.Sharing.unchanged
-        if isShared != viewModel.locus.isShared {
-            sharing = LocusRepository.Sharing(
-                isShared: isShared,
-                household: households.first,
-                author: authService.currentUser
-            ) ?? .unchanged
-        }
         let edit = LocusRepository.Edit(
             category: selectedCategory,
             transcription: editedTranscription,
-            sharing: sharing
+            sharing: chosenSharing
         )
         if viewModel.applyEdits(edit) {
             dismiss()

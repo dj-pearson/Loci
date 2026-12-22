@@ -18,20 +18,26 @@ struct LocusRepository {
     private let modelContext: ModelContext
     private let documentsDirectory: URL
     private let currentUserId: UUID?
+    private let authorId: UUID?
     private let editedTranscriptions: EditedTranscriptions
     /// Injected so tests can make a save fail.
     private let save: @MainActor (ModelContext) throws -> Void
 
+    /// - Parameters:
+    ///   - currentUserId: Whose notes can be changed. Still the last user after signing out.
+    ///   - authorId: Who new notes belong to. Nil when nobody is signed in.
     init(
         modelContext: ModelContext,
         documentsDirectory: URL = .documentsDirectory,
         currentUserId: @MainActor () -> UUID? = { ProfileService.shared.currentUserId },
+        authorId: @MainActor () -> UUID? = { ProfileService.shared.signedInUserId },
         defaults: UserDefaults = .standard,
         save: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() }
     ) {
         self.modelContext = modelContext
         self.documentsDirectory = documentsDirectory
         self.currentUserId = currentUserId()
+        self.authorId = authorId()
         editedTranscriptions = EditedTranscriptions(defaults: defaults)
         self.save = save
     }
@@ -98,6 +104,8 @@ struct LocusRepository {
 
     func create(_ locus: Locus, sharing: Sharing = .off) throws {
         set(sharing, on: locus)
+        // Another account that signs in on this phone must not take it for its own.
+        locus.ownerUserId = authorId
         locus.needsSync = true
         modelContext.insert(locus)
         try commit()
@@ -158,11 +166,24 @@ struct LocusRepository {
     }
 
     /// Swaps in a new recording. The old file goes only after the note points at the new one.
-    func replaceAudio(of locus: Locus, with newFileURL: URL, transcription: String) throws {
+    ///
+    /// The category and sharing chosen in the same sheet are saved with it, so that the
+    /// new recording is never shared with someone the user has just taken it from.
+    func replaceAudio(
+        of locus: Locus,
+        with newFileURL: URL,
+        transcription: String,
+        category: LocusCategory? = nil,
+        sharing: Sharing = .unchanged
+    ) throws {
         let oldURL = audioURL(for: locus)
         try change([locus]) {
             locus.audioFileURL = newFileURL.lastPathComponent
             setTranscription(transcription, on: locus)
+            if let category {
+                locus.category = category
+            }
+            set(sharing, on: locus)
             // The uploaded object is the old recording.
             locus.remoteAudioPath = nil
             locus.markChangedLocally()

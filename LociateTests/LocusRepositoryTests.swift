@@ -150,6 +150,29 @@ final class LocusRepositoryTests: XCTestCase {
         XCTAssertNil(locus.remoteAudioPath, "The uploaded recording is the old one")
     }
 
+    /// Choices made in the edit sheet before re-recording are saved with the recording.
+    @MainActor
+    func testReplacingTheAudioKeepsTheOtherEdits() throws {
+        let fixture = try Fixture()
+        let locus = try fixture.makeLocus()
+        let household = UUID()
+        let newURL = fixture.directory.appendingPathComponent("new.m4a")
+        try Data("new".utf8).write(to: newURL)
+
+        XCTAssertTrue(fixture.viewModel(for: locus).replaceAudio(
+            newFileURL: newURL, newTranscription: "after",
+            category: .parking, sharing: .on(householdId: household, createdByName: "Ann")
+        ))
+        XCTAssertEqual(locus.category, .parking)
+        XCTAssertTrue(locus.isShared)
+        XCTAssertEqual(locus.householdId, household)
+
+        XCTAssertTrue(fixture.viewModel(for: locus).replaceAudio(
+            newFileURL: newURL, newTranscription: "again", category: .parking, sharing: .off
+        ))
+        XCTAssertFalse(locus.isShared, "The new recording must not reach the family")
+    }
+
     // MARK: - Archive
 
     @MainActor

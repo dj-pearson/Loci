@@ -72,50 +72,77 @@ final class AudioSyncService {
     // MARK: - Download
 
     /// Downloads recordings that exist remotely but not locally, or that were replaced.
-    func downloadMissingAudio(userId: UUID) async throws {
+    func downloadMissingAudio(userId: UUID, includingArchived: Bool = false) async throws {
         let staleAudio = states.load(userId: userId).staleAudio
         var downloadedCount = 0
         defer {
             if downloadedCount > 0 {
-                NotificationCenter.default.post(
-                    name: .lociDidChange, object: nil, userInfo: [Notification.isFromSyncKey: true]
-                )
+                announceDownload()
             }
         }
 
-        for audio in try await store.remoteAudio() {
+        for audio in try await store.remoteAudio(includingArchived: includingArchived) {
             try Task.checkCancellation()
-            guard let remotePath = audio.remotePath else { continue }
-            if !staleAudio.contains(audio.locusId),
-               let url = LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory),
-               FileManager.default.fileExists(atPath: url.path) { continue }
-
-            let fileName = "\(audio.locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
-            let destination = documentsDirectory.appendingPathComponent(fileName)
+            if !staleAudio.contains(audio.locusId), localFile(of: audio) != nil { continue }
             do {
-                let data = try await remote.downloadAudio(from: remotePath)
-                try await Self.writeEncryptedAudio(data, to: destination)
+                if try await download(audio, userId: userId) != nil {
+                    downloadedCount += 1
+                }
             } catch let rejection as SyncRejection {
                 // The next pass tries again. Often the author's upload is still under way.
                 logger.error("Audio download refused: \(rejection.code ?? "none", privacy: .public)")
-                continue
             }
-
-            switch try await store.didDownloadAudio(
-                for: audio.locusId, remotePath: remotePath, fileName: fileName
-            ) {
-            case .unwanted:
-                try? FileManager.default.removeItem(at: destination)
-            case .saved(let oldName):
-                downloadedCount += 1
-                if let old = oldName.flatMap({ LocusRepository.audioURL(for: $0, in: documentsDirectory) }) {
-                    try? FileManager.default.removeItem(at: old)
-                }
-            }
-            var state = states.load(userId: userId)
-            state.staleAudio.remove(audio.locusId)
-            states.save(state)
         }
+    }
+
+    /// Fetches one note's recording because the user wants to hear it.
+    ///
+    /// - Returns: The file, or nil if the note has no recording on the server.
+    func downloadAudio(ofNoteWithID id: UUID, userId: UUID) async throws -> URL? {
+        guard let audio = try await store.remoteAudio(ofNoteWithID: id) else { return nil }
+        // A pass may have brought it in the meantime.
+        if let file = localFile(of: audio) { return file }
+        let file = try await download(audio, userId: userId)
+        if file != nil {
+            announceDownload()
+        }
+        return file
+    }
+
+    private func localFile(of audio: LocusAudio) -> URL? {
+        LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory)
+            .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+    }
+
+    private func announceDownload() {
+        NotificationCenter.default.post(
+            name: .lociDidChange, object: nil, userInfo: [Notification.isFromSyncKey: true]
+        )
+    }
+
+    /// - Returns: Nil if the note is gone or has other audio by now.
+    private func download(_ audio: LocusAudio, userId: UUID) async throws -> URL? {
+        guard let remotePath = audio.remotePath else { return nil }
+        let fileName = "\(audio.locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
+        let destination = documentsDirectory.appendingPathComponent(fileName)
+        let data = try await remote.downloadAudio(from: remotePath)
+        try await Self.writeEncryptedAudio(data, to: destination)
+
+        let result = try await store.didDownloadAudio(
+            for: audio.locusId, remotePath: remotePath, fileName: fileName
+        )
+        switch result {
+        case .unwanted:
+            try? FileManager.default.removeItem(at: destination)
+        case .saved(let oldName):
+            if let old = oldName.flatMap({ LocusRepository.audioURL(for: $0, in: documentsDirectory) }) {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
+        var state = states.load(userId: userId)
+        state.staleAudio.remove(audio.locusId)
+        states.save(state)
+        return result == .unwanted ? nil : destination
     }
 
     // MARK: - Files

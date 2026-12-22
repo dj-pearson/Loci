@@ -46,9 +46,13 @@ final class AppServices {
     /// Who tells whom about what. The services themselves do not know each other.
     private func connect() {
         syncManager.restoreSession = { [authService] in await authService.restoreSession() }
+        let confirmPlan = { [subscriptionService] in await subscriptionService.confirmRefusedPlan() }
+        syncManager.confirmPlan = confirmPlan
+        householdViewModel.confirmPlan = confirmPlan
         householdViewModel.signedInAccount = { [authService] in
             if case .signedIn(let authId) = authService.accountState { authId } else { nil }
         }
+        ProfileService.shared.signedInAccount = householdViewModel.signedInAccount
         householdViewModel.applyMembership = { [syncManager] userId, householdIds in
             try await syncManager.applyMembership(userId: userId, householdIds: householdIds)
         }
@@ -70,6 +74,7 @@ final class AppServices {
             AnalyticsService.shared.clearUser()
         case .signedIn(let authId):
             AnalyticsService.shared.setUser(id: authId.uuidString)
+            ProfileService.shared.claimNotes(for: authId)
         }
         syncManager.accountDidChange()
     }

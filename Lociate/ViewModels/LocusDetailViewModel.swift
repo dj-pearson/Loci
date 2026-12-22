@@ -60,11 +60,20 @@ final class LocusDetailViewModel {
         attempt { try repository.apply(edit, to: locus) }
     }
 
-    /// Replaces the locus audio file and transcription after a re-record.
-    func replaceAudio(newFileURL: URL, newTranscription: String) -> Bool {
+    /// Replaces the locus audio file and transcription after a re-record, together with
+    /// whatever else was changed in the edit sheet.
+    func replaceAudio(
+        newFileURL: URL,
+        newTranscription: String,
+        category: LocusCategory? = nil,
+        sharing: LocusRepository.Sharing = .unchanged
+    ) -> Bool {
         playerService.stop()
         return attempt {
-            try repository.replaceAudio(of: locus, with: newFileURL, transcription: newTranscription)
+            try repository.replaceAudio(
+                of: locus, with: newFileURL, transcription: newTranscription,
+                category: category, sharing: sharing
+            )
         }
     }
 

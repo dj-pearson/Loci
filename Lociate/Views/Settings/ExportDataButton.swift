@@ -6,6 +6,7 @@ struct ExportDataButton: View {
     let biometricService: BiometricLockService
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(BackgroundSyncManager.self) private var syncManager
     @State private var isExporting = false
     /// Finished, but the user has to be told what is not in it first.
     @State private var incomplete: DataExportService.Export?
@@ -73,11 +74,14 @@ struct ExportDataButton: View {
                 reason: String(localized: "Confirm it's you to export your notes")
             ) else { return }
 
-            let loci = try modelContext.fetch(FetchDescriptor<Locus>(
+            await syncManager.downloadAllRecordings()
+            // Its own context, because the screen's can be a moment behind the download.
+            let context = ModelContext(modelContext.container)
+            let loci = try context.fetch(FetchDescriptor<Locus>(
                 predicate: #Predicate { $0.deletedAt == nil },
                 sortBy: [SortDescriptor(\.createdAt)]
             ))
-            let profile = try modelContext.fetch(FetchDescriptor<UserProfile>()).first.map {
+            let profile = try context.fetch(FetchDescriptor<UserProfile>()).first.map {
                 DataExportService.Profile(displayName: $0.displayName, subscriptionTier: $0.subscriptionTierRawValue)
             }
             let result = try await service.export(loci.map(DataExportService.Source.init), profile: profile)

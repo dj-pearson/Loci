@@ -101,6 +101,12 @@ final class ProfileService {
     /// The last user signed in on this phone. Kept after signing out, when the notes on
     /// the phone are still theirs.
     private(set) var currentUserId: UUID?
+    /// The auth uid of whoever is signed in now.
+    @ObservationIgnored var signedInAccount: () -> UUID? = { nil }
+    /// Nil when nobody is signed in, or their id has never been fetched.
+    var signedInUserId: UUID? {
+        signedInAccount().flatMap(knownUserId(for:))
+    }
     private(set) var isDigestEnabled: Bool
 
     private let backend: any ProfileBackend
@@ -166,6 +172,7 @@ final class ProfileService {
             defaults.set(data, forKey: Keys.knownUser)
         }
         currentUserId = profile.id
+        claimNotes(for: authId)
 
         // Something changed while this was loading wins; it is sent next time.
         let pending = pendingUpdate(for: authId)
@@ -193,6 +200,24 @@ final class ProfileService {
         } catch {
             modelContext.rollback()
             CrashReportingService.capture(error, context: ["operation": "save_profile"])
+        }
+    }
+
+    /// Makes notes that belong to nobody the user's: those recorded before signing in, or
+    /// before their id was known. Once claimed, a note stays with its author when somebody
+    /// else signs in on this phone.
+    func claimNotes(for authId: UUID) {
+        guard let modelContext, let userId = knownUserId(for: authId) else { return }
+        do {
+            let unclaimed = try modelContext.fetch(
+                FetchDescriptor<Locus>(predicate: #Predicate { $0.ownerUserId == nil })
+            )
+            guard !unclaimed.isEmpty else { return }
+            unclaimed.forEach { $0.ownerUserId = userId }
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            CrashReportingService.capture(error, context: ["operation": "claim_notes"])
         }
     }
 

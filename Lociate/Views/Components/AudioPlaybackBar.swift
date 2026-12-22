@@ -4,9 +4,19 @@ import UIKit
 struct AudioPlaybackBar: View {
     @Bindable var playerService: AudioPlayerService
     let audioURL: URL?
-    /// The server has the recording, so a missing file is still to be downloaded.
-    var isInCloud = false
+    /// Set when the server has the recording, for when it is not on this phone.
+    var cloud: CloudRecording?
 
+    /// A recording that can be fetched.
+    struct CloudRecording {
+        /// Signed out, there is a recording but no way to get it.
+        let canDownload: Bool
+        /// Returns the downloaded file, or nil if the recording is gone.
+        let download: @MainActor () async throws -> URL?
+    }
+
+    @State private var isDownloading = false
+    @State private var downloadFailed = false
     @State private var isSeeking = false
     @State private var seekValue: Double = 0
 
@@ -22,18 +32,26 @@ struct AudioPlaybackBar: View {
             if let error = playerService.playbackError {
                 Label(
                     message(for: error),
-                    systemImage: isWaitingForDownload(error) ? "icloud.and.arrow.down" : "exclamationmark.triangle.fill"
+                    systemImage: isOnlyInCloud && !downloadFailed ? "icloud.and.arrow.down" : "exclamationmark.triangle.fill"
                 )
                 .font(.subheadline)
                 .foregroundStyle(Palette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            if isOnlyInCloud, cloud?.canDownload == true {
+                downloadButton
+            }
+
             // Controls
             HStack(spacing: Space.md) {
                 // Play/Pause button
                 Button {
-                    togglePlayback()
+                    if isOnlyInCloud, cloud?.canDownload == true {
+                        Task { await download(thenPlay: true) }
+                    } else {
+                        togglePlayback()
+                    }
                 } label: {
                     Image(systemName: playerService.isPlaying ? "pause.fill" : "play.fill")
                         .font(.title3)
@@ -42,6 +60,7 @@ struct AudioPlaybackBar: View {
                         .frame(width: 52, height: 52)
                         .background(Palette.brand, in: Circle())
                 }
+                .disabled(isDownloading)
                 .accessibilityLabel(playerService.isPlaying
                                     ? String(localized: "Pause recording")
                                     : String(localized: "Play recording, \(formatTime(playerService.duration))"))
@@ -96,14 +115,62 @@ struct AudioPlaybackBar: View {
         }
     }
 
-    private func isWaitingForDownload(_ error: AudioPlayerService.PlaybackError) -> Bool {
-        error == .missing && isInCloud
+    // MARK: - Download
+
+    private var isOnlyInCloud: Bool {
+        playerService.playbackError == .missing && cloud != nil
+    }
+
+    private var downloadButton: some View {
+        Button {
+            Task { await download(thenPlay: false) }
+        } label: {
+            if isDownloading {
+                HStack(spacing: Space.xs) {
+                    ProgressView()
+                    Text(String(localized: "Downloading..."))
+                }
+            } else {
+                Text(String(localized: "Download Recording"))
+            }
+        }
+        .buttonStyle(.secondary)
+        .disabled(isDownloading)
+    }
+
+    private func download(thenPlay: Bool) async {
+        guard let cloud, !isDownloading else { return }
+        isDownloading = true
+        downloadFailed = false
+        defer { isDownloading = false }
+        do {
+            // Loaded here as well as through `audioURL`, which does not change when the
+            // file gets the name it had before.
+            guard let file = try await cloud.download() else { throw URLError(.fileDoesNotExist) }
+            if thenPlay {
+                playerService.play(url: file)
+            } else {
+                playerService.load(url: file)
+            }
+        } catch {
+            downloadFailed = true
+            announceError()
+        }
     }
 
     private func message(for error: AudioPlayerService.PlaybackError) -> String {
-        isWaitingForDownload(error)
-            ? String(localized: "This recording hasn't downloaded yet. It arrives with the next sync.")
-            : error.message
+        guard isOnlyInCloud, let cloud else { return error.message }
+        if downloadFailed {
+            return String(localized: "The recording couldn't be downloaded. Check your connection and try again.")
+        }
+        return cloud.canDownload
+            ? String(localized: "This recording is not on this iPhone yet.")
+            : String(localized: "This recording is not on this iPhone. Sign in to download it.")
+    }
+
+    private func announceError() {
+        guard let error = playerService.playbackError else { return }
+        UIAccessibility.post(notification: .announcement, argument: message(for: error))
     }
 
     // MARK: - Position
@@ -142,9 +209,7 @@ struct AudioPlaybackBar: View {
         } else {
             playerService.play(url: audioURL)
         }
-        if let error = playerService.playbackError {
-            UIAccessibility.post(notification: .announcement, argument: message(for: error))
-        }
+        announceError()
     }
 
     private func formatTime(_ time: TimeInterval) -> String {

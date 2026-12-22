@@ -26,6 +26,7 @@ final class FakeSyncServer: SyncRemote {
     private(set) var pushCount = 0
     private(set) var pageCount = 0
     private(set) var audioUploads: [String] = []
+    private(set) var audioDownloads: [String] = []
     private(set) var removedAudio: [String] = []
     private(set) var announced: [UUID] = []
 
@@ -54,6 +55,7 @@ final class FakeSyncServer: SyncRemote {
         text: String = "note",
         latitude: Double? = 1,
         audioPath: String? = nil,
+        isArchived: Bool = false,
         deletedAt: String? = nil
     ) -> UUID {
         rows[id] = LocusRemotePayload(
@@ -68,7 +70,7 @@ final class FakeSyncServer: SyncRemote {
             category: "general",
             isShared: household != nil,
             createdByName: "Ann",
-            isArchived: false,
+            isArchived: isArchived,
             createdAt: "2026-01-02T03:04:05Z",
             updatedAt: tick(),
             deletedAt: deletedAt
@@ -162,6 +164,7 @@ final class FakeSyncServer: SyncRemote {
 
     func downloadAudio(from path: String) async throws -> Data {
         try request()
+        audioDownloads.append(path)
         guard let data = audio[path] else { throw SyncRejection(code: "not_found") }
         return data
     }

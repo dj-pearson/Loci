@@ -54,6 +54,7 @@ struct LocusDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(NavigationRouter.self) private var router
     @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(BackgroundSyncManager.self) private var syncManager
     @State private var showEditSheet = false
     @State private var showDeleteConfirmation = false
     // US-182: Share sheet state.
@@ -63,6 +64,14 @@ struct LocusDetailView: View {
     @State private var shareDecryptedAudioURL: URL?
 
     private var locus: Locus { viewModel.locus }
+
+    private var cloudRecording: AudioPlaybackBar.CloudRecording? {
+        guard locus.remoteAudioPath != nil else { return nil }
+        let id = locus.id
+        return .init(canDownload: syncManager.canDownloadRecordings) { [syncManager] in
+            try await syncManager.downloadRecording(ofNoteWithID: id)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -75,7 +84,7 @@ struct LocusDetailView: View {
                 AudioPlaybackBar(
                     playerService: viewModel.playerService,
                     audioURL: viewModel.audioURL,
-                    isInCloud: locus.remoteAudioPath != nil
+                    cloud: cloudRecording
                 )
 
                 placeSection

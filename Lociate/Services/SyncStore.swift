@@ -136,7 +136,7 @@ actor SyncStore {
         } else if saved.deletedAt != nil {
             remove(locus, into: &result)
         } else {
-            apply(saved, to: locus, into: &result)
+            apply(saved, to: locus, isAnswer: true, into: &result)
             if upload.remoteAudioPath != nil, saved.remoteAudioPath == nil {
                 // Someone else's newer edit won before the server knew about the recording.
                 locus.markChangedLocally()
@@ -188,7 +188,12 @@ actor SyncStore {
         locus.modelContext?.delete(locus)
     }
 
-    private func apply(_ remote: RemoteLocus, to locus: Locus, into result: inout MergeResult) {
+    /// - Parameter isAnswer: `remote` is what the server returned for an upload of this
+    ///   very note. It is newer than what was here and otherwise the same, which says
+    ///   nothing about the recording.
+    private func apply(
+        _ remote: RemoteLocus, to locus: Locus, isAnswer: Bool = false, into result: inout MergeResult
+    ) {
         let isVisiblyDifferent = locus.latitude != remote.latitude
             || locus.longitude != remote.longitude
             || locus.locationName != remote.locationName
@@ -200,10 +205,11 @@ actor SyncStore {
             || locus.isArchived != remote.isArchived
             || locus.deletedAt != nil
         // A new recording comes with a new text. If nothing at all looks different, the
-        // recording is what changed.
+        // recording is what changed. In an answer, only a different text means that an
+        // edit from elsewhere won.
         let isUpdate = locus.serverUpdatedAt.map { $0 < remote.updatedAt } ?? false
         if isUpdate, locus.remoteAudioPath != nil, remote.remoteAudioPath != nil,
-           locus.transcription != remote.transcription || !isVisiblyDifferent {
+           locus.transcription != remote.transcription || (!isAnswer && !isVisiblyDifferent) {
             result.staleAudio.insert(locus.id)
         }
         if isVisiblyDifferent || locus.remoteAudioPath != remote.remoteAudioPath {
@@ -267,7 +273,9 @@ actor SyncStore {
             } else if householdIds.isEmpty || locus.householdId != nil {
                 // Other people's notes are read-only, so one with unsent changes was
                 // written on this phone by an account that signed out. Keep those.
-                guard !locus.needsSync else { continue }
+                // The same goes for a recording the server never got.
+                let hasUnsentAudio = locus.remoteAudioPath == nil && !locus.audioFileURL.isEmpty
+                guard !locus.needsSync, !hasUnsentAudio else { continue }
                 remove(locus, into: &result)
             }
         }
@@ -327,21 +335,34 @@ actor SyncStore {
         return try modelContext.fetch(descriptor)
             // The row has to exist on the server before its audio is worth sending.
             .filter {
-                $0.ownerUserId == currentUserId && !$0.audioFileURL.isEmpty
+                $0.ownerUserId == currentUserId && $0.serverUpdatedAt != nil && !$0.audioFileURL.isEmpty
                     && (scope == .everything || (scope == .shared && $0.isShared))
             }
             .map { LocusAudio(locusId: $0.id, fileName: $0.audioFileURL, remotePath: nil) }
     }
 
-    /// Recordings the server has and this device may not. Archived notes are left out:
-    /// theirs are what `AudioCacheManager` evicts to stay under its limit.
-    func remoteAudio() throws -> [LocusAudio] {
+    /// Recordings the server has and this device may not.
+    ///
+    /// - Parameter includingArchived: Left out by a normal pass, because archived recordings
+    ///   are what `AudioCacheManager` evicts to stay under its limit. They are downloaded
+    ///   when the note is played or the notes are exported.
+    func remoteAudio(includingArchived: Bool = false) throws -> [LocusAudio] {
         let modelContext = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate { $0.remoteAudioPath != nil && $0.deletedAt == nil && !$0.isArchived }
+            predicate: #Predicate {
+                $0.remoteAudioPath != nil && $0.deletedAt == nil && (includingArchived || !$0.isArchived)
+            }
         )
         return try modelContext.fetch(descriptor)
             .map { LocusAudio(locusId: $0.id, fileName: $0.audioFileURL, remotePath: $0.remoteAudioPath) }
+    }
+
+    /// The server's copy of one note's recording. Nil when it has none.
+    func remoteAudio(ofNoteWithID id: UUID) throws -> LocusAudio? {
+        let modelContext = ModelContext(modelContainer)
+        guard let locus = try Self.locus(withID: id, in: modelContext), locus.remoteAudioPath != nil,
+              locus.deletedAt == nil else { return nil }
+        return LocusAudio(locusId: locus.id, fileName: locus.audioFileURL, remotePath: locus.remoteAudioPath)
     }
 
     /// Records an uploaded recording. The path is part of the row, so the row syncs again,

@@ -8,8 +8,8 @@ import XCTest
 /// does it. Only the server is fake.
 @MainActor
 private final class Phone {
-    let account = UUID()
-    let me = UUID()
+    private(set) var account = UUID()
+    private(set) var me = UUID()
     let container: ModelContainer
     let defaults: UserDefaults
     let documents: URL
@@ -21,7 +21,7 @@ private final class Phone {
     var tier = SubscriptionTier.premium
     private(set) var household: HouseholdViewModel!
     private(set) var manager: BackgroundSyncManager!
-    private var profile: ProfileService!
+    private(set) var profile: ProfileService!
 
     init(server: FakeSyncServer? = nil, localChangeDelay: Duration = .seconds(60)) throws {
         container = try TestSupport.makeContainer()
@@ -38,6 +38,10 @@ private final class Phone {
 
     func relaunch(localChangeDelay: Duration = .seconds(60)) {
         profile = ProfileService(backend: profileBackend, defaults: defaults) { "Europe/Berlin" }
+        profile.attach(container.mainContext)
+        profile.signedInAccount = { [unowned self] in
+            if case .signedIn(let authId) = self.state { authId } else { nil }
+        }
         household = HouseholdViewModel(backend: householdBackend, profile: profile)
         household.attach(container.mainContext)
         manager = BackgroundSyncManager(
@@ -57,11 +61,23 @@ private final class Phone {
         manager.attach(container)
     }
 
+    /// Hands the phone to somebody else, who signs in.
+    func signInAsSomeoneElse() async throws {
+        account = UUID()
+        me = UUID()
+        state = .signedIn(account)
+        profileBackend.profile = RemoteProfile(
+            id: me, displayName: "Ben", subscriptionTier: "premium", digestEnabled: true, timezone: "Europe/Berlin"
+        )
+        try await profile.refresh(authId: account)
+    }
+
     var repository: LocusRepository {
         let me = profile.currentUserId
+        let author = profile.signedInUserId
         return LocusRepository(
             modelContext: container.mainContext, documentsDirectory: documents,
-            currentUserId: { me }, defaults: defaults
+            currentUserId: { me }, authorId: { author }, defaults: defaults
         )
     }
 
@@ -163,6 +179,52 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try phone.loci().count, 0)
     }
 
+    // MARK: - Two accounts on one phone
+
+    /// Free accounts never sync, so nothing but the phone knows whose their notes are.
+    @MainActor
+    func testNotesStayWithTheAccountThatMadeThem() async throws {
+        let phone = try Phone()
+        phone.tier = .free
+        let early = try phone.record("before the id was known")
+        try await phone.profile.refresh(authId: phone.account)
+        let ann = phone.me
+        XCTAssertEqual(early.ownerUserId, ann)
+        let hers = try phone.record("Ann's, with a recording", audio: true)
+
+        phone.state = .signedOut
+        let loose = try phone.record("made while signed out")
+        XCTAssertNil(loose.ownerUserId)
+
+        phone.tier = .premium
+        try await phone.signInAsSomeoneElse()
+        await phone.manager.performFullSync()
+
+        XCTAssertEqual(Set(phone.server.rows.keys), [loose.id])
+        XCTAssertEqual(phone.server.rows[loose.id]?.userId, phone.me)
+        XCTAssertTrue(phone.server.audioUploads.isEmpty)
+        XCTAssertEqual(try phone.locus(hers.id)?.ownerUserId, ann, "Still here for when Ann is back")
+        XCTAssertThrowsError(try phone.repository.delete([hers]))
+    }
+
+    /// The note went up, the connection broke, and the recording exists only here.
+    @MainActor
+    func testARecordingThatWasNeverUploadedOutlivesASwitchOfAccounts() async throws {
+        let phone = try Phone()
+        let locus = try phone.record("half sent", audio: true)
+        await phone.manager.performFullSync()
+        let context = ModelContext(phone.container)
+        try XCTUnwrap(try context.fetch(FetchDescriptor<Locus>()).first).remoteAudioPath = nil
+        try context.save()
+        let file = phone.documents.appendingPathComponent(locus.audioFileURL)
+
+        try await phone.signInAsSomeoneElse()
+        await phone.manager.performFullSync()
+
+        XCTAssertNotNil(try phone.locus(locus.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
     // MARK: - Up
 
     @MainActor
@@ -249,6 +311,30 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(phone.server.pushCount, pushes)
     }
 
+    /// Bought before signing in: the server still counts the account as free.
+    @MainActor
+    func testAPaidPlanTheServerDoesNotKnowIsLookedUpAndTheNoteSentAgain() async throws {
+        let phone = try Phone()
+        let refusal = SyncRejection(code: "P0001", hint: "tier_limit")
+        var questions = 0
+        phone.manager.confirmPlan = {
+            questions += 1
+            return questions > 1
+        }
+        try phone.record("eleventh")
+
+        phone.server.pushErrors = [refusal, refusal]
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.manager.problem, .planPending)
+        XCTAssertEqual(questions, 1)
+        XCTAssertTrue(phone.server.rows.isEmpty)
+
+        phone.server.pushErrors = [refusal, refusal]
+        await phone.manager.performFullSync()
+        XCTAssertNil(phone.manager.problem)
+        XCTAssertEqual(phone.server.rows.count, 1)
+    }
+
     @MainActor
     func testARefusedHouseholdUnsharesTheNote() async throws {
         let phone = try Phone()
@@ -331,6 +417,76 @@ final class SyncTests: XCTestCase {
 
         await phone.manager.performFullSync()
         XCTAssertEqual(phone.server.audioUploads.count, 1)
+    }
+
+    /// The server's answer is newer than what was sent and otherwise the same, which is
+    /// also how a recording replaced on another device looks.
+    @MainActor
+    func testOwnUploadsAndEditsDownloadNothing() async throws {
+        let phone = try Phone()
+        let locus = try phone.record("mine", audio: true)
+        let fileName = locus.audioFileURL
+        await phone.manager.performFullSync()
+        try phone.repository.apply(.init(category: .food, transcription: "mine", sharing: .off), to: locus)
+        await phone.manager.performFullSync()
+        try phone.repository.apply(.init(category: .food, transcription: "edited", sharing: .off), to: locus)
+        try phone.repository.setLocationName("Cafe", forLocusWithID: locus.id)
+        await phone.manager.performFullSync()
+
+        XCTAssertEqual(phone.server.audioDownloads, [])
+        XCTAssertEqual(try phone.locus(locus.id)?.audioFileURL, fileName)
+    }
+
+    @MainActor
+    func testARecordingReplacedElsewhereIsDownloadedAgain() async throws {
+        let phone = try Phone()
+        let locus = try phone.record("old", audio: true)
+        await phone.manager.performFullSync()
+
+        let path = AudioSyncService.remotePath(userId: phone.me, locusId: locus.id)
+        let replaced = Phone.recording + Data([9])
+        phone.server.audio[path] = replaced
+        phone.server.add(id: locus.id, text: "new", audioPath: path)
+        await phone.manager.performFullSync()
+
+        XCTAssertEqual(phone.server.audioDownloads, [path])
+        let file = phone.documents.appendingPathComponent(try XCTUnwrap(try phone.locus(locus.id)).audioFileURL)
+        XCTAssertEqual(try AudioEncryptionService.decrypt(data: Data(contentsOf: file)), replaced)
+    }
+
+    @MainActor
+    func testArchivedRecordingsComeWhenAskedFor() async throws {
+        let phone = try Phone()
+        let ids = [UUID(), UUID()]
+        for id in ids {
+            let path = AudioSyncService.remotePath(userId: phone.me, locusId: id)
+            phone.server.audio[path] = Phone.recording
+            phone.server.add(id: id, audioPath: path, isArchived: true)
+        }
+        await phone.manager.performFullSync()
+        XCTAssertEqual(phone.server.audioDownloads, [], "Passes leave these out to save space")
+
+        let played = try await phone.manager.downloadRecording(ofNoteWithID: ids[0])
+        let file = try XCTUnwrap(played)
+        XCTAssertEqual(try AudioEncryptionService.decrypt(data: Data(contentsOf: file)), Phone.recording)
+        XCTAssertEqual(phone.server.audioDownloads.count, 1)
+
+        // An export wants the rest.
+        await phone.manager.downloadAllRecordings()
+        XCTAssertEqual(phone.server.audioDownloads.count, 2)
+        let stored = try ModelContext(phone.container).fetch(FetchDescriptor<Locus>())
+        for locus in stored {
+            let url = phone.documents.appendingPathComponent(locus.audioFileURL)
+            XCTAssertFalse(locus.audioFileURL.isEmpty)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        }
+
+        phone.server.isOffline = true
+        try FileManager.default.removeItem(at: file)
+        do {
+            _ = try await phone.manager.downloadRecording(ofNoteWithID: ids[0])
+            XCTFail("The user has to be told that it did not work")
+        } catch {}
     }
 
     @MainActor

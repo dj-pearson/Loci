@@ -40,6 +40,10 @@ final class BackgroundSyncManager {
     /// server says the session is over.
     @ObservationIgnored var restoreSession: () async -> Void = {}
 
+    /// Called when the server refuses what the plan allows. Returns whether it is worth
+    /// another try.
+    @ObservationIgnored var confirmPlan: () async -> Bool = { false }
+
     /// Exists once the notes are open.
     @ObservationIgnored private var services: Services?
 
@@ -327,10 +331,17 @@ final class BackgroundSyncManager {
         lastPassStart = Date()
         do {
             var remainingPasses = 3
+            var hasConfirmedPlan = false
             repeat {
                 remainingPasses -= 1
                 needsAnotherPass = false
                 try await runPass(services, authId: authId)
+                if services.notes.problem == .planPending, !hasConfirmedPlan {
+                    hasConfirmedPlan = true
+                    if await confirmPlan() {
+                        needsAnotherPass = true
+                    }
+                }
                 // A refused household means this pass worked with an old list of them.
             } while (needsAnotherPass || services.notes.isMembershipStale) && remainingPasses > 0
         } catch {
@@ -372,6 +383,32 @@ final class BackgroundSyncManager {
             try await audio.downloadMissingAudio(userId: userId)
         }
         audioCacheManager.cleanupIfNeeded(modelContext: services.container.mainContext)
+    }
+
+    // MARK: - Recordings on demand
+
+    /// Whether a recording that is only on the server can be asked for.
+    var canDownloadRecordings: Bool { signedInAccount != nil }
+
+    /// Fetches the recording of a note the user wants to hear.
+    ///
+    /// - Returns: The file, or nil if there is nothing to fetch.
+    func downloadRecording(ofNoteWithID id: UUID) async throws -> URL? {
+        guard let services, let authId = signedInAccount else { return nil }
+        let userId = try await profile.userId(for: authId)
+        return try await services.audio.downloadAudio(ofNoteWithID: id, userId: userId)
+    }
+
+    /// Fetches every recording that is not on this phone, archived notes included, so an
+    /// export can be complete. Whatever cannot be fetched stays missing.
+    func downloadAllRecordings() async {
+        guard let services, let authId = signedInAccount else { return }
+        do {
+            let userId = try await profile.userId(for: authId)
+            try await services.audio.downloadMissingAudio(userId: userId, includingArchived: true)
+        } catch {
+            // The export names the notes whose recording it could not include.
+        }
     }
 
     // MARK: - Problems
