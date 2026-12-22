@@ -16,9 +16,10 @@ struct ArchivedNotesView: View {
     @State private var showDeleteConfirmation = false
     @State private var showSaveFailure = false
 
-    /// Leaves out notes that someone else archived.
+    /// Leaves out notes that someone else archived. Reading a note that was just deleted
+    /// would crash, and the query can hold one for another moment.
     private var loci: [Locus] {
-        archived.filter(\.isMine)
+        archived.filter { !$0.isDeleted && $0.modelContext != nil && $0.isMine }
     }
 
     var body: some View {
