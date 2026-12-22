@@ -14,6 +14,7 @@ import SwiftUI
 enum DemoMode {
     enum Screen: String {
         case map, emptyMap, list, emptyList, detail, sharedDetail, archive, settings
+        case otherAccountDetail
         case paywall, record, recording, review, placePin, edit
         case account, household, createHousehold, joinHousehold, alertSettings, securityLog
         case signIn, signUp, checkEmail, onboarding, onboardingLocation, onboardingEnd, locked, recovery
@@ -45,6 +46,9 @@ enum DemoMode {
         context.insert(household)
         members.forEach(context.insert)
         if screen != .emptyMap, screen != .emptyList {
+            if screen == .otherAccountDetail {
+                notes[0].ownerUserId = UUID()
+            }
             notes.forEach(context.insert)
             context.insert(archivedNote)
         }
@@ -161,6 +165,11 @@ enum DemoMode {
 
     static let auth = AuthService(backend: DemoAuthBackend(isSignedIn: screen != .signIn && screen != .signUp))
 
+    /// Knows what the sample user's plan covers. It has no notes to sync, so it asks no server.
+    static let syncManager = BackgroundSyncManager(
+        account: { auth.accountState }, tier: { user.subscriptionTier }, household: householdViewModel
+    )
+
     /// Example prices. The app itself only ever shows the ones the App Store sends.
     static let plans: [SubscriptionService.Plan] = [
         plan(RevenueCatConfiguration.OfferingID.premiumMonthly, "3.99", .init(value: 1, unit: .month)),
@@ -217,6 +226,7 @@ struct DemoRootView: View {
         ZStack { content }
             .environment(DemoMode.auth)
             .environment(DemoMode.householdViewModel)
+            .environment(DemoMode.syncManager)
             .task {
                 await open()
                 DemoMode.markReady(screen)
@@ -226,7 +236,8 @@ struct DemoRootView: View {
     @ViewBuilder
     private var content: some View {
         switch screen {
-        case .map, .emptyMap, .list, .emptyList, .detail, .sharedDetail, .archive, .settings, .paywall:
+        case .map, .emptyMap, .list, .emptyList, .detail, .sharedDetail, .otherAccountDetail,
+             .archive, .settings, .paywall:
             ContentView()
         case .record, .recording, .review:
             if let recorder {
@@ -285,7 +296,7 @@ struct DemoRootView: View {
         case .archive:
             router.selectedTab = .settings
             router.settingsPath = [.archivedNotes]
-        case .detail:
+        case .detail, .otherAccountDetail:
             router.openNote(idString: DemoMode.notes[0].id.uuidString)
         case .sharedDetail:
             router.openNote(idString: DemoMode.sharedNote.id.uuidString)

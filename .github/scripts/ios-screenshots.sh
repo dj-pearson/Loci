@@ -12,13 +12,13 @@ app="$2"
 out="$3"
 bundle_id=app.lociate.ios
 
-all=(map emptyMap list emptyList detail sharedDetail archive settings paywall
+all=(map emptyMap list emptyList detail sharedDetail otherAccountDetail archive settings paywall
   record recording review placePin edit account household createHousehold joinHousehold
   alertSettings securityLog signIn signUp checkEmail onboarding onboardingLocation
   onboardingEnd locked recovery)
 dark=(map list emptyList detail settings paywall recording review edit account household
   signIn onboarding locked)
-largest=(map list detail settings paywall record recording review edit account household
+largest=(map list detail otherAccountDetail settings paywall record recording review edit account household
   createHousehold joinHousehold signIn signUp checkEmail alertSettings onboarding
   onboardingLocation onboardingEnd locked recovery)
 
