@@ -1,7 +1,7 @@
 package app.lociate.android.ui
 
 import android.content.Context
-import android.net.Uri
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lociate.android.data.remote.api.AuthFailure
@@ -59,10 +59,27 @@ class LaunchViewModel @Inject constructor(
         return true
     }
 
-    /** Handles `lociate://auth-callback`. Anything else is ignored. */
-    fun handleLink(uri: Uri?) {
-        when (val callback = DeepLinkValidator.parseAuthCallback(uri)) {
-            null -> Unit
+    private val _destination = MutableStateFlow<DeepLinkValidator.Destination?>(null)
+
+    /**
+     * US-322: where the last tapped notification, widget row or link leads. It waits here
+     * until the nav graph is on screen, which it isn't while the app is locked.
+     */
+    val destination: StateFlow<DeepLinkValidator.Destination?> = _destination.asStateFlow()
+
+    fun onDestinationHandled() {
+        _destination.value = null
+    }
+
+    /**
+     * US-323: set across a configuration change, which stops and starts the activity
+     * without the user having gone anywhere.
+     */
+    var isRecreating = false
+
+    fun handleIntent(intent: Intent) {
+        when (val callback = DeepLinkValidator.parseAuthCallback(intent.data)) {
+            null -> DeepLinkValidator.resolve(intent)?.let { _destination.value = it }
             DeepLinkValidator.AuthCallback.Failed ->
                 _emailLinkResult.value = EmailLinkResult.Failed(AuthFailure.LINK_INVALID)
             is DeepLinkValidator.AuthCallback.Code -> viewModelScope.launch {

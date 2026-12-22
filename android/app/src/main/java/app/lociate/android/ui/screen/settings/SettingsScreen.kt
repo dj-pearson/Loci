@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
@@ -44,12 +45,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.lociate.android.R
 import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.ui.component.findActivity
+import app.lociate.android.ui.component.openScreenLockSettings
 import app.lociate.android.ui.screen.settings.SettingsViewModel.AccountState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,21 +187,34 @@ fun SettingsScreen(
 
         // Security Section
         SettingsSection(title = "Security") {
+            val context = LocalContext.current
             val security by viewModel.securityState.collectAsState()
 
-            // Only shown when the device can actually authenticate — a toggle that
-            // silently does nothing is worse than no toggle.
-            if (security.isBiometricSupported) {
-                SettingsToggle(
-                    icon = Icons.Default.Fingerprint,
-                    title = stringResource(R.string.biometric_lock),
-                    subtitle = if (security.isBiometricEnrolled) {
-                        stringResource(R.string.biometric_lock_description)
+            // Without a screen lock on the phone the switch could not work either way, so it
+            // is disabled and the next row leads to where one is set up.
+            SettingsToggle(
+                icon = Icons.Default.Fingerprint,
+                title = stringResource(R.string.biometric_lock),
+                subtitle = stringResource(
+                    if (security.canAuthenticate) {
+                        R.string.biometric_lock_description
                     } else {
-                        stringResource(R.string.biometric_not_enrolled)
-                    },
-                    checked = security.isBiometricEnabled,
-                    onCheckedChange = viewModel::setBiometricLockEnabled
+                        R.string.biometric_not_enrolled
+                    }
+                ),
+                checked = security.isLockEnabled,
+                enabled = security.canAuthenticate,
+                onCheckedChange = { enabled ->
+                    (context.findActivity() as? FragmentActivity)
+                        ?.let { viewModel.setBiometricLockEnabled(it, enabled) }
+                }
+            )
+            if (!security.canAuthenticate) {
+                SettingsItem(
+                    icon = Icons.Default.Lock,
+                    title = stringResource(R.string.set_up_screen_lock),
+                    subtitle = stringResource(R.string.set_up_screen_lock_subtitle),
+                    onClick = { context.openScreenLockSettings() }
                 )
             }
 
@@ -293,6 +311,7 @@ private fun SettingsToggle(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -315,7 +334,7 @@ private fun SettingsToggle(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

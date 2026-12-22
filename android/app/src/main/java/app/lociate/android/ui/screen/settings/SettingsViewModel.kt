@@ -1,7 +1,8 @@
 package app.lociate.android.ui.screen.settings
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import app.lociate.android.data.remote.api.AuthRepository
 import app.lociate.android.data.remote.api.AuthState
@@ -28,12 +29,11 @@ import kotlinx.coroutines.launch
  */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    application: Application,
     private val biometricLockService: BiometricLockService,
     private val authRepository: AuthRepository,
     profileRepository: ProfileRepository,
     private val appPermissions: AppPermissions
-) : AndroidViewModel(application) {
+) : ViewModel() {
 
     /** US-312: who is signed in, from the live auth state and the cached profile. */
     sealed interface AccountState {
@@ -74,19 +74,25 @@ class SettingsViewModel @Inject constructor(
     val remindersOn: StateFlow<Boolean> = _remindersOn.asStateFlow()
 
     data class SecurityState(
-        /** False hides the toggle entirely — no usable hardware or screen lock. */
-        val isBiometricSupported: Boolean = false,
-        /** False means the user must enrol a credential in system settings first. */
-        val isBiometricEnrolled: Boolean = false,
-        val isBiometricEnabled: Boolean = false,
+        /** False means a fingerprint, face or screen lock has to be set up first. */
+        val canAuthenticate: Boolean = false,
+        val isLockEnabled: Boolean = false,
     )
 
     private val _securityState = MutableStateFlow(readSecurityState())
     val securityState: StateFlow<SecurityState> = _securityState.asStateFlow()
 
-    fun setBiometricLockEnabled(enabled: Boolean) {
-        biometricLockService.isEnabled = enabled
-        _securityState.value = readSecurityState()
+    /**
+     * US-323: asks the user to authenticate first; see [BiometricLockService.setEnabled].
+     *
+     * On the activity's scope, not this model's: a prompt belongs to the activity showing
+     * it, and one left over from before a rotation would never answer.
+     */
+    fun setBiometricLockEnabled(activity: FragmentActivity, enabled: Boolean) {
+        activity.lifecycleScope.launch {
+            biometricLockService.setEnabled(activity, enabled)
+            _securityState.value = readSecurityState()
+        }
     }
 
     /** Re-reads what system settings can change while the app is backgrounded. */
@@ -95,13 +101,8 @@ class SettingsViewModel @Inject constructor(
         _remindersOn.value = appPermissions.canDeliverReminders
     }
 
-    private fun readSecurityState(): SecurityState {
-        val context = getApplication<Application>()
-        val capability = biometricLockService.capability(context)
-        return SecurityState(
-            isBiometricSupported = capability != BiometricLockService.Capability.UNAVAILABLE,
-            isBiometricEnrolled = capability == BiometricLockService.Capability.AVAILABLE,
-            isBiometricEnabled = biometricLockService.isEnabled,
-        )
-    }
+    private fun readSecurityState() = SecurityState(
+        canAuthenticate = biometricLockService.canAuthenticate(),
+        isLockEnabled = biometricLockService.isEnabled.value
+    )
 }

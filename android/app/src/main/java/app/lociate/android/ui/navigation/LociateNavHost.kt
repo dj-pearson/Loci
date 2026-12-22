@@ -49,6 +49,7 @@ import app.lociate.android.ui.screen.reminders.RemindersScreen
 import app.lociate.android.ui.screen.search.SearchScreen
 import app.lociate.android.ui.screen.settings.SecurityAuditLogScreen
 import app.lociate.android.ui.screen.settings.SettingsScreen
+import app.lociate.android.util.DeepLinkValidator
 
 sealed class Screen(val route: String) {
     data object Onboarding : Screen("onboarding")
@@ -108,6 +109,18 @@ fun LociateNavHost(
         },
         onHandled = launchViewModel::onEmailLinkHandled
     )
+
+    val destination by launchViewModel.destination.collectAsState()
+    val currentRoute = currentDestination?.route
+    LaunchedEffect(destination, currentRoute) {
+        // No route yet means the graph is not set. Onboarding goes first on a new install.
+        if (currentRoute != null && currentRoute != Screen.Onboarding.route) {
+            destination?.let {
+                navController.open(it)
+                launchViewModel.onDestinationHandled()
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -282,6 +295,29 @@ fun LociateNavHost(
         }
     }
 }
+
+/**
+ * Opens a deep link on top of whatever is showing, so Back returns there and a recording in
+ * progress is not lost.
+ */
+private fun NavHostController.open(destination: DeepLinkValidator.Destination) {
+    val route = when (destination) {
+        is DeepLinkValidator.Destination.Locus -> Screen.Detail.createRoute(destination.id)
+        DeepLinkValidator.Destination.UnknownLocus -> Screen.Detail.createRoute(UNKNOWN_LOCUS_ID)
+        DeepLinkValidator.Destination.Paywall -> Screen.Paywall.route
+    }
+    val current = currentBackStackEntry
+    val isAlreadyOpen = when (destination) {
+        is DeepLinkValidator.Destination.Locus ->
+            current?.destination?.route == Screen.Detail.route &&
+                current.arguments?.getString("locusId").equals(destination.id, ignoreCase = true)
+        else -> current?.destination?.route == route
+    }
+    if (!isAlreadyOpen) navigate(route)
+}
+
+/** Matches no note, so the detail screen shows its not-found state. */
+private const val UNKNOWN_LOCUS_ID = "unknown"
 
 /** Shows what came of an e-mail link, on whichever screen the app happens to be. */
 @Composable

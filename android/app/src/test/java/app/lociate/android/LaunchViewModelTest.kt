@@ -3,6 +3,7 @@ package app.lociate.android
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +35,9 @@ import org.robolectric.annotation.Config
 class LaunchViewModelTest {
 
     @get:Rule
+    val resetWorkManager = ResetWorkManagerRule()
+
+    @get:Rule
     val mainDispatcher = MainDispatcherRule()
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
@@ -46,6 +50,8 @@ class LaunchViewModelTest {
     private fun launch() = LaunchViewModel(
         fixture.preferences, fixture.repository, AppPermissions(context), context
     )
+
+    private fun LaunchViewModel.open(uri: Uri) = handleIntent(Intent(Intent.ACTION_VIEW, uri))
 
     private fun geofenceJobs(): List<WorkInfo> = WorkManager.getInstance(context)
         .getWorkInfosForUniqueWork("loci_geofence_registration").get()
@@ -71,22 +77,23 @@ class LaunchViewModelTest {
     fun anAuthCallbackCompletesTheLinkThatWasRequested() {
         runBlocking { fixture.repository.requestPasswordReset("a@b.co") }
         val viewModel = launch()
-        viewModel.handleLink(Uri.parse("lociate://auth-callback?code=4b1c9f1e-0a4d-4a53"))
+        viewModel.open(Uri.parse("lociate://auth-callback?code=4b1c9f1e-0a4d-4a53"))
         assertThat(viewModel.emailLinkResult.value)
             .isEqualTo(EmailLinkResult.Completed(EmailLink.PASSWORD_RESET))
         viewModel.onEmailLinkHandled()
         assertThat(viewModel.emailLinkResult.value).isNull()
+        assertThat(viewModel.destination.value).isNull()
     }
 
     @Test
     fun anExpiredLinkIsExplainedAndOtherLinksAreIgnored() {
         val viewModel = launch()
-        viewModel.handleLink(Uri.parse("lociate://locus/8d1f7c1e-3f0b-4a52-9d55-0c6d2a9f1b11"))
-        viewModel.handleLink(Uri.parse("https://auth-callback/?code=4b1c9f1e-0a4d-4a53"))
-        viewModel.handleLink(null)
+        viewModel.open(Uri.parse("lociate://locus/8d1f7c1e-3f0b-4a52-9d55-0c6d2a9f1b11"))
+        viewModel.open(Uri.parse("https://auth-callback/?code=4b1c9f1e-0a4d-4a53"))
+        viewModel.handleIntent(Intent())
         assertThat(viewModel.emailLinkResult.value).isNull()
 
-        viewModel.handleLink(Uri.parse("lociate://auth-callback#error_code=otp_expired"))
+        viewModel.open(Uri.parse("lociate://auth-callback#error_code=otp_expired"))
         assertThat(viewModel.emailLinkResult.value)
             .isEqualTo(EmailLinkResult.Failed(AuthFailure.LINK_INVALID))
     }

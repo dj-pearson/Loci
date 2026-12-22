@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -24,10 +25,18 @@ class LocusDetailViewModel @Inject constructor(
     val audioPlayer: AudioPlayerService
 ) : ViewModel() {
 
-    private val locusId: String = savedStateHandle["locusId"] ?: ""
+    private val locusId: String = savedStateHandle.get<String>("locusId").orEmpty().lowercase()
 
     val locus: StateFlow<Locus?> = locusRepository.observeById(locusId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Deleting this note empties [locus] too, on the way out, and that is no surprise. */
+    private var isDeleting = false
+
+    /** US-322: there is no such note. False until the database has answered. */
+    val isMissing: StateFlow<Boolean> = locusRepository.observeById(locusId)
+        .map { it == null && !isDeleting }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val isPlaying = audioPlayer.isPlaying
     val playbackProgress = audioPlayer.progress
@@ -75,6 +84,7 @@ class LocusDetailViewModel @Inject constructor(
     }
 
     fun delete() {
+        isDeleting = true
         viewModelScope.launch {
             locusRepository.delete(locusId)
         }
