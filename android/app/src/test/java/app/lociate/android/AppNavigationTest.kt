@@ -337,6 +337,27 @@ class AppNavigationTest {
         back()
     }
 
+    /** The JVM's copy of RecordToListSmokeTest, which needs a phone. */
+    @Test
+    fun aReviewedRecordingIsSavedAndAppearsInTheList() {
+        val audio = File(AudioRecorderService.audioDirectory(context), "kept.m4a")
+        audio.writeText("audio")
+        val draft = RecordingDraft(audio.path, transcript = "the spare key", latitude = 1.0, longitude = 1.0)
+        drafts.save(draft)
+        launch()
+        compose.onNodeWithContentDescription(text(R.string.record_button_label)).performClick()
+        awaitText(text(R.string.review_title))
+        compose.onNodeWithText(text(R.string.save_note)).performScrollTo().performClick()
+
+        // Nothing is granted here, so this is when setting up reminders is offered.
+        awaitText(text(R.string.not_now))
+        compose.onNodeWithText(text(R.string.not_now)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.nav_list)).performClick()
+        awaitText("the spare key")
+        assertThat(runBlocking { locusDao.getById(draft.id) }!!.audioFilePath).isEqualTo(audio.path)
+        assertThat(runBlocking { drafts.load() }).isNull()
+    }
+
     @Test
     fun anUnsavedRecordingSurvivesTheLockAndAskingToLeave() {
         val audio = File(AudioRecorderService.audioDirectory(context), "kept.m4a")

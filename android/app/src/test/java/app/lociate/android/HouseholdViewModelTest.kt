@@ -3,7 +3,6 @@ package app.lociate.android
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
-import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lociate.android.data.remote.api.ApiException
 import app.lociate.android.data.remote.api.ApiFailure
@@ -20,7 +19,6 @@ import app.lociate.android.ui.screen.household.text
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -53,7 +51,7 @@ class HouseholdViewModelTest {
 
     @After
     fun tearDown() {
-        models.forEach { it.viewModelScope.cancel() }
+        models.forEach { it.stop() }
         f.close()
     }
 

@@ -2,7 +2,6 @@ package app.lociate.android
 
 import android.app.Application
 import android.net.Uri
-import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.lociate.android.data.local.entity.LocusEntity
@@ -33,7 +32,6 @@ import java.util.TimeZone
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -102,7 +100,7 @@ class AccountDataTest {
 
     @After
     fun tearDown() {
-        models.forEach { it.viewModelScope.cancel() }
+        models.forEach { it.stop() }
         f.close()
     }
 
