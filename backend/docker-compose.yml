@@ -121,7 +121,7 @@ services:
 
   # Supabase Storage
   storage:
-    image: supabase/storage-api:v1.112.31
+    image: supabase/storage-api:v1.112.36
     container_name: lociate-storage
     depends_on:
       postgres:
