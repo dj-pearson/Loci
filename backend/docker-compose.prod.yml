@@ -150,7 +150,7 @@ services:
         aliases: [lociate-rest]
 
   storage:
-    image: supabase/storage-api:v1.112.31
+    image: supabase/storage-api:v1.112.36
     depends_on:
       postgres:
         condition: service_healthy
