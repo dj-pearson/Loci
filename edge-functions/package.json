@@ -18,7 +18,7 @@
     "@hono/node-server": "^2.1.13",
     "@sentry/node": "^10.78.2",
     "@supabase/supabase-js": "^2.121.0",
-    "hono": "^4.13.27",
+    "hono": "^5.0.5",
     "ioredis": "^5.11.1",
     "node-cron": "^4.6.0"
   },
