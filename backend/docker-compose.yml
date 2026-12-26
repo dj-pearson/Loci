@@ -93,7 +93,7 @@ services:
 
   # Supabase PostgREST
   rest:
-    image: postgrest/postgrest:v14.18
+    image: postgrest/postgrest:v16.8
     container_name: lociate-rest
     depends_on:
       postgres:

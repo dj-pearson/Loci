@@ -125,7 +125,7 @@ services:
         aliases: [lociate-auth]
 
   rest:
-    image: postgrest/postgrest:v14.18
+    image: postgrest/postgrest:v16.8
     depends_on:
       postgres:
         condition: service_healthy
