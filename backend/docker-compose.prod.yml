@@ -245,7 +245,7 @@ services:
       - "traefik.http.services.lociate-kong.loadbalancer.server.port=8000"
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
