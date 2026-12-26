@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 struct HomeMapView: View {
-    @Query(filter: #Predicate<Locus> { !$0.isArchived },
+    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil },
            sort: \Locus.createdAt, order: .reverse)
     private var allLoci: [Locus]
 
@@ -14,6 +14,8 @@ struct HomeMapView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
     @Environment(NetworkMonitor.self) private var networkMonitor
+    @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(AuthService.self) private var authService
 
     @Bindable var viewModel: HomeMapViewModel
     let navigationRouter: NavigationRouter
@@ -21,20 +23,17 @@ struct HomeMapView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedLocus: Locus?
-    @State private var showRecordingView = false
     @State private var mapCameraPosition: MapCameraPosition = .automatic
     @State private var locusToDelete: Locus?
     @State private var showDeleteConfirmation = false
-    @State private var archivedLocus: Locus?
-    @State private var showUndoSnackbar = false
+    @State private var undoableChange: UndoableChange?
+    @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
+    /// Set while the recording sheet is open.
     @State private var recordViewModel: RecordViewModel?
-    @State private var showMapStylePicker = false
-    /// US-180: Coordinate captured by the long-press gesture. When set,
-    /// the recording sheet opens pinned to this location instead of the
-    /// user's current GPS position.
-    @State private var pinnedCoordinate: CLLocationCoordinate2D?
-    /// US-180: Drives a brief highlight pulse at the long-pressed point.
+    @State private var recoveredDraft: RecordingDraft?
+    @State private var geocodingService = ReverseGeocodingService()
+    /// US-180: The long-pressed point, marked until the recorder closes.
     @State private var longPressHighlight: CLLocationCoordinate2D?
 
     @AppStorage("loci_map_type") private var mapTypeRaw: Int = 0
@@ -50,8 +49,7 @@ struct HomeMapView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            MapReader { proxy in
+        MapReader { proxy in
             Map(position: $mapCameraPosition, selection: $selectedLocus) {
                 UserAnnotation()
 
@@ -63,16 +61,20 @@ struct HomeMapView: View {
                 ForEach(clustered.singles) { locus in
                     Annotation(
                         locus.locationName ?? "",
-                        coordinate: locus.coordinate
+                        coordinate: locus.coordinate,
+                        anchor: .bottom
                     ) {
                         CategoryPinView(
                             category: locus.category,
-                            isShared: locus.isShared,
+                            isShared: locus.showsSharing,
                             isSelected: selectedLocus?.id == locus.id
                         ) {
                             selectedLocus = locus
                         }
-                        .accessibilityConfigured(locationName: locus.locationName)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(spokenName(of: locus))
+                        .accessibilityHint(String(localized: "Shows the note"))
+                        .accessibilityAddTraits(.isButton)
                     }
                     .tag(locus)
                     .annotationTitles(.hidden)
@@ -83,10 +85,7 @@ struct HomeMapView: View {
                         "",
                         coordinate: cluster.coordinate
                     ) {
-                        ClusterAnnotationView(
-                            count: cluster.loci.count,
-                            dominantCategory: cluster.dominantCategory
-                        ) {
+                        ClusterAnnotationView(count: cluster.loci.count) {
                             if reduceMotion {
                                 mapCameraPosition = .region(cluster.boundingRegion)
                             } else {
@@ -96,28 +95,20 @@ struct HomeMapView: View {
                             }
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(String(localized: "\(cluster.loci.count) notes clustered"))
-                        .accessibilityHint(String(localized: "Double tap to zoom in"))
+                        .accessibilityLabel(String(localized: "notes_here_count", count: cluster.loci.count))
+                        .accessibilityHint(String(localized: "Zooms in"))
                         .accessibilityAddTraits(.isButton)
                     }
                     .annotationTitles(.hidden)
                 }
 
                 // US-180: Highlight the long-pressed point while the
-                // recording sheet is being prepared. A simple pulsing
-                // ring so the user confirms they're pinning the right spot.
+                // recording sheet is being prepared, so the user can tell
+                // they're pinning the right spot.
                 if let highlight = longPressHighlight {
-                    Annotation("", coordinate: highlight) {
-                        ZStack {
-                            Circle()
-                                .stroke(Color.accentColor, lineWidth: 3)
-                                .frame(width: 44, height: 44)
-                                .opacity(0.8)
-                            Image(systemName: "mappin.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(.white, Color.accentColor)
-                        }
-                        .accessibilityHidden(true)
+                    Annotation("", coordinate: highlight, anchor: .bottom) {
+                        PinView(color: Palette.signal, systemImage: nil, height: CategoryPinView.height)
+                            .accessibilityHidden(true)
                     }
                     .annotationTitles(.hidden)
                 }
@@ -126,11 +117,6 @@ struct HomeMapView: View {
             .mapControls {
                 MapCompass()
                 MapScaleView()
-            }
-            .safeAreaInset(edge: .trailing) {
-                mapControlButtons
-                    .padding(.trailing, 8)
-                    .padding(.bottom, 100) // Clear record button
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(String(localized: "Voice notes map"))
@@ -150,150 +136,66 @@ struct HomeMapView: View {
                         handleLongPress(at: coord)
                     }
             )
-            } // MapReader
-
-            // Selected locus callout
-            if let locus = selectedLocus {
-                LocusCalloutView(locus: locus) {
-                    navigationRouter.selectedLocusId = locus.id
-                    selectedLocus = nil
-                } onDismiss: {
-                    selectedLocus = nil
-                }
-                .locusContextMenu(
-                    locus: locus,
-                    hasHousehold: hasHousehold,
-                    onViewDetails: {
-                        navigationRouter.selectedLocusId = locus.id
-                        selectedLocus = nil
-                    },
-                    onEdit: {
-                        locusToEdit = locus
-                        selectedLocus = nil
-                    },
-                    onArchive: {
-                        LocusActions.archive(locus, modelContext: modelContext) { _ in
-                            archivedLocus = locus
-                            withAnimation {
-                                showUndoSnackbar = true
-                            }
-                        }
-                        selectedLocus = nil
-                    },
-                    onDelete: {
-                        locusToDelete = locus
-                        showDeleteConfirmation = true
-                        selectedLocus = nil
-                    }
-                )
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                .padding(.bottom, 80)
-                .padding(.horizontal, 16)
-            }
-
-            // Offline indicator
-            if !networkMonitor.isConnected {
-                HStack(spacing: 6) {
-                    Image(systemName: "wifi.slash")
-                        .font(.caption2)
-                    Text(String(localized: "Offline — notes saved locally"))
-                        .font(.caption2)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, 96) // Above record button
-            }
-
-            // Record button
-            Button {
-                showRecordingView = true
-            } label: {
-                Image(systemName: "mic.circle.fill")
-                    .font(.system(size: 64))
-                    .foregroundStyle(.white, Color.accentColor)
-                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-            }
-            .accessibilityLabel(String(localized: "Record voice note"))
-            .accessibilityHint(String(localized: "Double tap to start recording"))
-            .padding(.bottom, 24)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedLocus?.id)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !allLoci.isEmpty {
+                CategoryFilterBar(
+                    selectedCategories: $viewModel.selectedCategories,
+                    lociCounts: lociCounts,
+                    authors: hasHousehold ? $viewModel.authors : nil
+                )
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomArea
+        }
+        .animation(reduceMotion ? nil : Motion.smooth, value: selectedLocus?.id)
         .onAppear {
-            navigationRouter.consumePendingDeepLink()
             centerOnUserIfNeeded()
         }
-        .sheet(isPresented: $showRecordingView, onDismiss: {
-            recordViewModel = nil
-            // US-180: clear the pin state once the sheet is dismissed so
-            // subsequent (non-long-press) record taps return to live
-            // GPS-pinning behaviour.
-            pinnedCoordinate = nil
-            longPressHighlight = nil
-        }) {
-            if let vm = recordViewModel {
-                RecordingView(
-                    viewModel: vm,
-                    geocodingService: ReverseGeocodingService(),
-                    householdName: currentHousehold?.name,
-                    householdId: currentHousehold?.id,
-                    pinnedCoordinate: pinnedCoordinate,
-                    onDismiss: {
-                        showRecordingView = false
-                    }
-                )
-                .onAppear {
-                    vm.modelContext = modelContext
-                }
-            }
+        .onChange(of: hasHousehold) { _, hasHousehold in
+            // The menu to change it back goes away with the household.
+            if !hasHousehold { viewModel.authors = .everyone }
         }
-        .onChange(of: showRecordingView) { _, show in
-            if show {
-                recordViewModel = RecordViewModel(
-                    locationService: locationService,
-                    audioService: AudioService(),
-                    transcriptionService: TranscriptionService()
-                )
-            }
+        .onChange(of: navigationRouter.recordRequest, initial: true) { _, request in
+            guard let request else { return }
+            navigationRouter.finishRecordRequest()
+            openRecorder(for: request)
+        }
+        .sheet(item: $recordViewModel, onDismiss: {
+            longPressHighlight = nil
+            recoveredDraft = nil
+        }, content: { recorder in
+            RecordingView(
+                viewModel: recorder,
+                geocodingService: geocodingService,
+                household: currentHousehold,
+                author: authService.currentUser,
+                recoveredDraft: recoveredDraft,
+                onDismiss: {
+                    recordViewModel = nil
+                }
+            )
+            .makesWayForLinks(hasUnsavedWork: recorder.hasUnsavedWork)
+        })
+        .offersRecordingRecovery { draft in
+            recoveredDraft = draft
+            // Already recorded, so the free limit has nothing to say about it.
+            presentRecorder()
         }
         .sheet(item: $locusToEdit) { locus in
-            let editViewModel = LocusDetailViewModel(locus: locus)
-            EditLocusSheet(viewModel: editViewModel)
-                .onAppear {
-                    editViewModel.modelContext = modelContext
-                }
+            EditLocusScreen(locus: locus, modelContext: modelContext)
         }
-        .overlay(alignment: .bottom) {
-            if showUndoSnackbar, let locus = archivedLocus {
-                UndoSnackbar(
-                    message: String(localized: "Voice note archived"),
-                    onUndo: {
-                        locus.isArchived = false
-                        locus.updatedAt = Date()
-                        try? modelContext.save()
-                        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-                        let generator = UINotificationFeedbackGenerator()
-                        generator.notificationOccurred(.success)
-                        withAnimation {
-                            showUndoSnackbar = false
-                            archivedLocus = nil
-                        }
-                    },
-                    onDismiss: {
-                        showUndoSnackbar = false
-                        archivedLocus = nil
-                    }
-                )
-                .padding(.bottom, Theme.Spacing.lg)
-            }
-        }
+        .undoSnackbar($undoableChange)
         .alert(
             String(localized: "Delete Voice Note"),
             isPresented: $showDeleteConfirmation,
             presenting: locusToDelete
         ) { locus in
             Button(String(localized: "Delete"), role: .destructive) {
-                LocusActions.delete(locus, modelContext: modelContext)
+                if attempt({ try repository.delete([locus]) }) {
+                    HapticManager.delete()
+                }
                 locusToDelete = nil
             }
             Button(String(localized: "Cancel"), role: .cancel) {
@@ -302,6 +204,122 @@ struct HomeMapView: View {
         } message: { _ in
             Text(String(localized: "This will permanently delete the voice note and its audio recording."))
         }
+        .saveFailureAlert(isPresented: $showSaveFailure)
+    }
+
+    // MARK: - Over the Map
+
+    private var lociCounts: [LocusCategory: Int] {
+        Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +)
+    }
+
+    private func spokenName(of locus: Locus) -> String {
+        let place = locus.locationName ?? String(localized: "Unknown location")
+        return locus.showsSharing
+            ? String(localized: "\(locus.category.displayName) note at \(place), shared")
+            : String(localized: "\(locus.category.displayName) note at \(place)")
+    }
+
+    /// Everything at the bottom, stacked, so nothing covers anything else at any text size.
+    private var bottomArea: some View {
+        VStack(spacing: Space.sm) {
+            // A callout for a selected note uses the same space as the notices.
+            if let locus = selectedLocus {
+                callout(for: locus)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            } else {
+                if allLoci.isEmpty {
+                    EmptyStateView.map { openRecorder() }
+                        .floatingCard()
+                }
+                LocationAccessNotice()
+                if !networkMonitor.isConnected {
+                    Notice(systemImage: "wifi.slash", text: String(localized: "You're offline. Your notes still work."))
+                        .floatingCard()
+                }
+            }
+
+            RecordButton(isRecording: false) {
+                openRecorder()
+            }
+            .background(Circle().fill(Palette.card).padding(-3))
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .bottomTrailing) {
+                mapControlButtons
+            }
+        }
+        .padding(.horizontal, Space.md)
+        .padding(.bottom, Space.md)
+    }
+
+    private func callout(for locus: Locus) -> some View {
+        LocusCalloutView(locus: locus, userLocation: locationService.currentLocation) {
+            open(locus)
+        } onDismiss: {
+            selectedLocus = nil
+        }
+        .modifier(LocusContextMenu(
+            locus: locus,
+            hasHousehold: hasHousehold,
+            onViewDetails: { open(locus) },
+            onEdit: {
+                locusToEdit = locus
+                selectedLocus = nil
+            },
+            onToggleSharing: {
+                toggleSharing(locus)
+            },
+            onArchive: {
+                archive(locus)
+                selectedLocus = nil
+            },
+            onDelete: {
+                locusToDelete = locus
+                showDeleteConfirmation = true
+                selectedLocus = nil
+            }
+        ))
+    }
+
+    private func open(_ locus: Locus) {
+        navigationRouter.mapPath.append(.note(locus.id))
+        selectedLocus = nil
+    }
+
+    // MARK: - Note Actions
+
+    private var repository: LocusRepository {
+        LocusRepository(modelContext: modelContext)
+    }
+
+    /// Runs a change and shows an alert if it could not be saved.
+    private func attempt(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            showSaveFailure = true
+            return false
+        }
+    }
+
+    private func archive(_ locus: Locus) {
+        guard attempt({ try repository.setArchived(true, for: [locus]) }) else { return }
+        HapticManager.archive()
+        undoableChange = UndoableChange(message: String(localized: "Voice note archived")) {
+            if attempt({ try repository.setArchived(false, for: [locus]) }) {
+                HapticManager.saveSuccess()
+            }
+        }
+    }
+
+    private func toggleSharing(_ locus: Locus) {
+        guard let sharing = LocusRepository.Sharing(
+            isShared: !locus.isShared,
+            household: currentHousehold,
+            author: authService.currentUser
+        ) else { return }
+        _ = attempt { try repository.setSharing(sharing, for: locus) }
     }
 
     // MARK: - Map Style
@@ -331,21 +349,18 @@ struct HomeMapView: View {
     // MARK: - Map Control Buttons
 
     private var mapControlButtons: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.xs) {
             // Re-center on user location
             Button {
                 if reduceMotion {
                     centerOnUserIfNeeded()
                 } else {
-                    withAnimation(.easeInOut(duration: 0.3)) {
+                    withAnimation(Motion.smooth) {
                         centerOnUserIfNeeded()
                     }
                 }
             } label: {
-                Image(systemName: "location.fill")
-                    .font(.body)
-                    .frame(width: 36, height: 36)
-                    .background(.ultraThinMaterial, in: Circle())
+                MapButtonLabel(systemImage: "location.fill")
             }
             .accessibilityLabel(String(localized: "Center on current location"))
 
@@ -369,10 +384,7 @@ struct HomeMapView: View {
                     Label(String(localized: "Hybrid"), systemImage: "square.stack.3d.up.fill")
                 }
             } label: {
-                Image(systemName: mapStyleIcon)
-                    .font(.body)
-                    .frame(width: 36, height: 36)
-                    .background(.ultraThinMaterial, in: Circle())
+                MapButtonLabel(systemImage: mapStyleIcon)
             }
             .accessibilityLabel(String(localized: "Map style"))
         }
@@ -385,76 +397,80 @@ struct HomeMapView: View {
 
     // MARK: - US-180: Long-Press Pinning
 
-    /// Captures the long-pressed coordinate and opens the recording sheet.
-    /// The `RecordingView` then saves the locus at this coordinate instead
-    /// of the user's current GPS position.
+    /// Opens the recording sheet for a note at the long-pressed place instead of at the
+    /// user's own position.
     private func handleLongPress(at coordinate: CLLocationCoordinate2D) {
         longPressHighlight = coordinate
-        pinnedCoordinate = coordinate
-
-        // Match the existing record-button code path: construct the VM if
-        // we don't already have one (the .onChange(of: showRecordingView)
-        // handler will cover the normal path, but we want the sheet to
-        // open immediately on long-press).
-        if recordViewModel == nil {
-            recordViewModel = RecordViewModel(
-                locationService: locationService,
-                audioService: AudioService(),
-                transcriptionService: TranscriptionService()
-            )
-        }
 
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
 
-        showRecordingView = true
+        openRecorder(at: coordinate)
+    }
+
+    private func openRecorder(for request: NavigationRouter.RecordRequest) {
+        switch request {
+        case .here:
+            openRecorder()
+        case .atNote(let id):
+            // Without the note this pins to where the user is, which is close to it:
+            // the request comes from an alert about being there.
+            openRecorder(at: allLoci.first { $0.id == id }?.coordinate)
+        }
+    }
+
+    /// Opens the recorder, or the plans when the free limit has been reached.
+    private func openRecorder(at coordinate: CLLocationCoordinate2D? = nil) {
+        guard TierEnforcement.canCreateLocus(tier: subscriptionService.currentTier, modelContext: modelContext) else {
+            longPressHighlight = nil
+            navigationRouter.openPaywall(for: .lociLimit)
+            return
+        }
+        presentRecorder(at: coordinate)
+    }
+
+    private func presentRecorder(at coordinate: CLLocationCoordinate2D? = nil) {
+        recordViewModel = RecordViewModel(
+            modelContext: modelContext,
+            subscriptionService: subscriptionService,
+            locationService: locationService,
+            pinnedCoordinate: coordinate
+        )
     }
 }
 
 // MARK: - Locus Callout
 
+/// The selected note, above the record button.
 private struct LocusCalloutView: View {
     let locus: Locus
-    let onNavigate: () -> Void
+    let userLocation: CLLocation?
+    let onOpen: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(locus.category.color)
-                .frame(width: 40, height: 40)
-                .overlay(
-                    Image(systemName: locus.category.systemImageName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                )
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(locus.locationName ?? String(localized: "Unknown Location"))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-
-                Text(locus.transcription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+        HStack(alignment: .top, spacing: 0) {
+            Button(action: onOpen) {
+                LocusRowView(locus: locus, userLocation: userLocation)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(String(localized: "Opens the note"))
 
-            Spacer()
-
-            Button {
-                onNavigate()
-            } label: {
-                Image(systemName: "chevron.right.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .frame(width: TapTarget.minimum, height: TapTarget.minimum)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(String(localized: "Dismiss"))
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .onTapGesture {
-            onNavigate()
-        }
+        .padding(.leading, Space.sm)
+        .padding(.vertical, Space.xs)
+        // The map behind it has to stay in sight.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .floatingCard()
         .gesture(
             DragGesture(minimumDistance: 20)
                 .onEnded { _ in onDismiss() }

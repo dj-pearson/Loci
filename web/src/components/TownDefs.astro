@@ -1,0 +1,44 @@
+---
+import { buildTown, type Box } from '../lib/town';
+
+interface Props {
+  /** The crops this page shows; buildings outside them are not emitted. */
+  areas: Box[];
+}
+
+const town = buildTown(Astro.props.areas);
+---
+
+<svg class="town-defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <clipPath id="town-land"><path d={town.land} /></clipPath>
+    <clipPath id="town-north"><path d={town.northSide} /></clipPath>
+    <clipPath id="town-south"><path d={town.southSide} /></clipPath>
+    <symbol id="town" viewBox="0 0 2400 1500" overflow="visible">
+      <rect class="t-water" x="-400" y="-60" width="3200" height="1620" />
+      <g class="t-depth" fill="none">
+        {town.depth.map((d) => <path d={d} />)}
+      </g>
+      <path class="t-land" d={town.land} />
+      <g clip-path="url(#town-land)">
+        <path class="t-park" d={town.park} />
+        <path class="t-building" d={town.buildings} />
+        <g fill="none" class="t-road">
+          <g clip-path="url(#town-north)">
+            <path stroke-width="8" d={town.north.minor} />
+            <path stroke-width="14" d={town.north.major} />
+          </g>
+          <g clip-path="url(#town-south)">
+            <path stroke-width="8" d={town.south.minor} />
+            <path stroke-width="14" d={town.south.major} />
+          </g>
+          <path stroke-width="22" d={town.avenue} />
+          <path stroke-width="12" d={town.esplanade} />
+        </g>
+        <path class="t-park" d={town.park} />
+        <path class="t-shore" fill="none" d={town.shore} />
+      </g>
+      <g class="t-pier"><path d="M1236 548l-70 12 2 9 70-12z" /></g>
+    </symbol>
+  </defs>
+</svg>

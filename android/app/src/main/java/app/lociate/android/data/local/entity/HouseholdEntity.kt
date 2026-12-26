@@ -65,5 +65,9 @@ data class UserProfileEntity(
     val subscriptionTier: String = "FREE",
 
     @ColumnInfo(name = "fcm_token")
-    val fcmToken: String? = null
+    val fcmToken: String? = null,
+
+    /** The weekly summary, on unless the user turned it off (US-245). */
+    @ColumnInfo(name = "digest_enabled", defaultValue = "1")
+    val digestEnabled: Boolean = true
 )

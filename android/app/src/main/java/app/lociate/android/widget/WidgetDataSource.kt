@@ -1,16 +1,18 @@
 package app.lociate.android.widget
 
-import app.lociate.android.data.local.dao.HouseholdDao
+import android.content.Context
 import app.lociate.android.data.local.dao.LocusDao
-import app.lociate.android.domain.model.SubscriptionTier
+import app.lociate.android.data.repository.EntitlementRepository
+import app.lociate.android.domain.model.LocusCategory
 import app.lociate.android.util.HaversineDistance
 import app.lociate.android.util.SecurePreferences
+import app.lociate.android.util.formatDistance
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.roundToInt
 
 /** One row in the widget. Flattened so the Glance layer touches no domain types. */
 data class WidgetLocus(
@@ -19,13 +21,7 @@ data class WidgetLocus(
     val transcription: String,
     val distanceMeters: Double,
 ) {
-    /** Mirrors the iOS `NearbyLocusData.formattedDistance`. */
-    val formattedDistance: String
-        get() = if (distanceMeters < 1000) {
-            "${distanceMeters.roundToInt()}m"
-        } else {
-            String.format("%.1fkm", distanceMeters / 1000)
-        }
+    val formattedDistance: String get() = formatDistance(distanceMeters)
 }
 
 data class WidgetSnapshot(
@@ -42,20 +38,15 @@ data class WidgetSnapshot(
  */
 @Singleton
 class WidgetDataSource @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val locusDao: LocusDao,
-    private val householdDao: HouseholdDao,
+    private val entitlements: EntitlementRepository,
     private val securePreferences: SecurePreferences,
 ) {
     suspend fun load(limit: Int = MAX_ROWS): WidgetSnapshot {
-        val tier = runCatching {
-            SubscriptionTier.valueOf(
-                householdDao.getUserProfile()?.subscriptionTier ?: SubscriptionTier.FREE.name
-            )
-        }.getOrDefault(SubscriptionTier.FREE)
-
         // Gate before reading any loci: a free-tier widget shows an upgrade prompt,
         // so loading content would be wasted work and a needless data exposure.
-        if (tier == SubscriptionTier.FREE) {
+        if (!entitlements.tier.value.hasWidget) {
             return WidgetSnapshot(isPremium = false, loci = emptyList())
         }
 
@@ -68,6 +59,9 @@ class WidgetDataSource @Inject constructor(
         // getNearby orders by squared-degree distance, which is a good enough
         // prefilter; the exact Haversine ordering is applied to the shortlist so the
         // displayed distances and the ordering agree.
+        // The home screen is not behind the app lock, so with the lock on the widget says
+        // only what kind of note is near.
+        val isLocked = securePreferences.getBoolean(SecurePreferences.KEY_BIOMETRIC_ENABLED)
         val candidates = locusDao.getNearby(latitude, longitude, limit = limit * 5)
 
         return WidgetSnapshot(
@@ -79,9 +73,9 @@ class WidgetDataSource @Inject constructor(
                     )
                     WidgetLocus(
                         id = entity.id,
-                        title = entity.locationName?.takeIf { it.isNotBlank() }
-                            ?: entity.category,
-                        transcription = entity.transcription,
+                        title = entity.locationName?.takeIf { it.isNotBlank() && !isLocked }
+                            ?: context.getString(LocusCategory.fromString(entity.category).label),
+                        transcription = if (isLocked) "" else entity.transcription,
                         distanceMeters = distance,
                     )
                 }
@@ -112,4 +106,5 @@ class WidgetDataSource @Inject constructor(
 @InstallIn(SingletonComponent::class)
 interface WidgetEntryPoint {
     fun widgetDataSource(): WidgetDataSource
+    fun widgetUpdater(): WidgetUpdater
 }

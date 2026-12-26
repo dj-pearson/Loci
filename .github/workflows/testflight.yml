@@ -1,37 +1,90 @@
-name: TestFlight — Beta Release
+name: TestFlight
 
+# One workflow for every TestFlight build, so there is one source of build numbers:
+#   - master, after iOS CI and CI have both passed for that commit
+#   - a v1.2.3-beta4 style tag, which sets the marketing version to 1.2.3
+#   - by hand
 on:
+  workflow_run:
+    workflows: ['iOS CI']
+    types: [completed]
+    branches: [master]
   push:
     tags:
       - 'v*-beta*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Marketing version such as 1.1.0 (empty: the one in the project)"
+        required: false
+        type: string
 
-concurrency:
-  group: deploy-testflight-beta
-  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   beta:
-    name: Build & Upload Beta to TestFlight
-    runs-on: macos-14
-    timeout-minutes: 45
+    name: Build & Upload to TestFlight
+    # A workflow_run event also fires for runs that a fork's pull request starts, and
+    # this job holds signing secrets. Accept only a successful push to this repository.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'master' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    # On the job, not the workflow: a run whose job is skipped must not push a waiting
+    # release out of the queue. Shared with release.yml because the next build number is
+    # read from App Store Connect, so two uploads at once would claim the same one.
+    concurrency:
+      group: ios-distribution
+      cancel-in-progress: false
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/Lociate/fastlane/Gemfile
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+      FASTLANE_OPT_OUT_USAGE: '1'
+      BUNDLE_FROZEN: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
-
-      - name: Cache SPM Dependencies
-        uses: actions/cache@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-            ~/Library/Caches/org.swift.swiftpm
-          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: |
-            spm-${{ runner.os }}-
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Generate BuildSecrets
+      - name: Resolve the marketing version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="$INPUT_VERSION"
+          if [ "$EVENT" = push ]; then
+            version="${TAG#v}"
+            version="${version%%-beta*}"
+          fi
+          if [ -n "$version" ]; then
+            .github/scripts/validate-version.sh "$version"
+            echo "marketing=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Require green CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: .github/scripts/require-green-ci.sh "$COMMIT" ci.yml ios-ci.yml
+
+      # App Store Connect accepts only uploads built with the iOS 26 SDK or later.
+      - name: Select an Xcode with the iOS 26 SDK
+        run: .github/scripts/select-xcode.sh 26
+
+      - name: Verify the Swift toolchain
+        run: .github/scripts/check-swift-version.sh
+
+      - name: Generate BuildSecrets.swift
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -39,16 +92,30 @@ jobs:
           TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
           CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
           CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
-          chmod +x scripts/generate-secrets.sh
-          ./scripts/generate-secrets.sh
+          # generate-secrets.sh allows an empty pin so CI can build. A build that
+          # leaves this repository must have pinning on.
+          if [ -z "$CERT_PIN_HASH" ]; then
+            echo "::error::CERT_PIN_HASH is not set. A shipped build must have certificate pinning on."
+            exit 1
+          fi
+          if [ -z "$SENTRY_DSN" ]; then
+            echo "::warning::SENTRY_DSN is not set. This build will not report crashes."
+          fi
+          bash scripts/generate-secrets.sh --ios
 
-      - name: Install Fastlane
-        run: |
-          gem install fastlane --no-document
-          fastlane --version
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.4'
 
-      - name: Run Fastlane Beta Lane
+      # Nothing in this job is restored from a cache: a cache is writable by other
+      # workflows, and this job signs.
+      - name: Install fastlane
+        run: bundle install
+
+      - name: Archive and upload
         env:
           MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
@@ -57,29 +124,22 @@ jobs:
           APP_STORE_CONNECT_API_KEY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_KEY: ${{ secrets.ASC_API_KEY }}
-          CI_BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          cd Lociate
-          fastlane beta
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+        working-directory: Lociate
+        run: bundle exec fastlane beta
 
-      - name: Notify on Success
-        if: success()
+      - name: Keep the debug symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-dsyms
+          path: Lociate/build/*.dSYM.zip
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Notify Slack
+        if: always()
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: |
-          if [ -n "$SLACK_WEBHOOK_URL" ]; then
-            curl -s -X POST "$SLACK_WEBHOOK_URL" \
-              -H 'Content-Type: application/json' \
-              -d "{\"text\":\"Lociate beta build #${{ github.run_number }} (${{ github.ref_name }}) uploaded to TestFlight.\"}"
-          fi
-
-      - name: Notify on Failure
-        if: failure()
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: |
-          if [ -n "$SLACK_WEBHOOK_URL" ]; then
-            curl -s -X POST "$SLACK_WEBHOOK_URL" \
-              -H 'Content-Type: application/json' \
-              -d "{\"text\":\"Lociate beta build #${{ github.run_number }} (${{ github.ref_name }}) FAILED. Check: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}"
-          fi
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/notify-slack.sh "Lociate iOS TestFlight build $JOB_STATUS. $RUN_URL"

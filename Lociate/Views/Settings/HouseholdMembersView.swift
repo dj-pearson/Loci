@@ -1,8 +1,6 @@
-import SwiftData
 import SwiftUI
 
 struct HouseholdMembersView: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
     @Bindable var viewModel: HouseholdViewModel
@@ -13,8 +11,7 @@ struct HouseholdMembersView: View {
     @State private var showDeleteConfirmation = false
 
     var body: some View {
-        List {
-            memberCountSection
+        PaperForm {
             membersSection
             inviteCodeSection
             dangerSection
@@ -22,7 +19,7 @@ struct HouseholdMembersView: View {
         .navigationTitle(viewModel.currentHousehold?.name ?? String(localized: "Family"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
-            await viewModel.refreshMembers(modelContext: modelContext)
+            await viewModel.refreshMembers()
         }
         .alert(
             String(localized: "Remove Member"),
@@ -72,30 +69,10 @@ struct HouseholdMembersView: View {
         }
     }
 
-    // MARK: - Member Count
-
-    private var memberCountSection: some View {
-        Section {
-            HStack {
-                Label(
-                    String(localized: "\(viewModel.memberCount) of \(AppConstants.maxHouseholdMembers) members"),
-                    systemImage: "person.2"
-                )
-                .font(Theme.Typography.headline)
-
-                Spacer()
-
-                if viewModel.isLoading {
-                    ProgressView()
-                }
-            }
-        }
-    }
-
     // MARK: - Members List
 
     private var membersSection: some View {
-        Section(String(localized: "Members")) {
+        Section {
             ForEach(sortedMembers, id: \.id) { member in
                 memberRow(member)
             }
@@ -109,29 +86,30 @@ struct HouseholdMembersView: View {
                 }
             }
             .deleteDisabled(!viewModel.isOwner)
+        } header: {
+            Text(String(localized: "Members"))
+        } footer: {
+            Text(String(localized: "\(viewModel.memberCount.formatted()) of \(AppConstants.maxHouseholdMembers.formatted()) places taken"))
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 
     private func memberRow(_ member: HouseholdMember) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: member.role == .owner ? "crown.fill" : "person.fill")
-                .foregroundStyle(member.role == .owner ? Theme.warning : Theme.textSecondary)
-                .frame(width: 24)
-
+        Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.displayName)
-                    .font(Theme.Typography.body)
-
+                    .font(.body)
                 Text(member.role == .owner
                     ? String(localized: "Owner")
                     : String(localized: "Member"))
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.textSecondary)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
             }
-
-            Spacer()
+        } icon: {
+            Image(systemName: "person.crop.circle.fill")
+                .foregroundStyle(member.role == .owner ? Palette.brand : Palette.inkSecondary)
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Invite Code Section
@@ -142,9 +120,8 @@ struct HouseholdMembersView: View {
             Section(String(localized: "Invite Code")) {
                 if let code = viewModel.inviteCode {
                     HStack {
-                        Text(code)
-                            .font(.system(size: 20, weight: .bold, design: .monospaced))
-                            .tracking(4)
+                        InviteCodeText(code: code)
+                            .font(.title3.monospaced().weight(.bold))
 
                         Spacer()
 
@@ -153,7 +130,10 @@ struct HouseholdMembersView: View {
                             subject: Text(String(localized: "Join my family on Lociate"))
                         ) {
                             Image(systemName: "square.and.arrow.up")
+                                .frame(width: TapTarget.minimum, height: TapTarget.minimum)
                         }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(String(localized: "Share Invite Code"))
                     }
 
                     Button {
@@ -183,12 +163,14 @@ struct HouseholdMembersView: View {
                     showDeleteConfirmation = true
                 } label: {
                     Label(String(localized: "Delete Family"), systemImage: "trash")
+                        .rowAction(Palette.signal)
                 }
             } else {
                 Button(role: .destructive) {
                     showLeaveConfirmation = true
                 } label: {
                     Label(String(localized: "Leave Family"), systemImage: "rectangle.portrait.and.arrow.right")
+                        .rowAction(Palette.signal)
                 }
             }
         }
@@ -197,10 +179,10 @@ struct HouseholdMembersView: View {
     // MARK: - Sorted Members
 
     private var sortedMembers: [HouseholdMember] {
-        viewModel.members.sorted { a, b in
-            if a.role == .owner && b.role != .owner { return true }
-            if a.role != .owner && b.role == .owner { return false }
-            return a.displayName < b.displayName
+        viewModel.members.sorted { lhs, rhs in
+            if lhs.role == .owner && rhs.role != .owner { return true }
+            if lhs.role != .owner && rhs.role == .owner { return false }
+            return lhs.displayName < rhs.displayName
         }
     }
 
@@ -209,7 +191,7 @@ struct HouseholdMembersView: View {
     private func removeMember(_ member: HouseholdMember) {
         Task {
             do {
-                try await viewModel.removeMember(member, modelContext: modelContext)
+                try await viewModel.removeMember(member)
                 let generator = UINotificationFeedbackGenerator()
                 generator.notificationOccurred(.success)
             } catch {
@@ -222,7 +204,7 @@ struct HouseholdMembersView: View {
     private func leaveHousehold() {
         Task {
             do {
-                try await viewModel.leaveHousehold(modelContext: modelContext)
+                try await viewModel.leaveHousehold()
                 await MainActor.run { dismiss() }
             } catch {
                 let generator = UINotificationFeedbackGenerator()
@@ -234,7 +216,7 @@ struct HouseholdMembersView: View {
     private func deleteHousehold() {
         Task {
             do {
-                try await viewModel.deleteHousehold(modelContext: modelContext)
+                try await viewModel.deleteHousehold()
                 await MainActor.run { dismiss() }
             } catch {
                 let generator = UINotificationFeedbackGenerator()
@@ -246,7 +228,7 @@ struct HouseholdMembersView: View {
     private func regenerateCode() {
         Task {
             do {
-                try await viewModel.generateInviteCode(modelContext: modelContext)
+                try await viewModel.generateInviteCode()
                 let generator = UINotificationFeedbackGenerator()
                 generator.notificationOccurred(.success)
             } catch {

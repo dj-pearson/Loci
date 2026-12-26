@@ -1,141 +1,160 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+import LegalPage from '../components/LegalPage.astro';
+import { CONTACT_EMAIL, LIMITS, PRICES } from '../config';
 ---
 
-<BaseLayout title="Terms of Service — Lociate" description="Lociate terms of service. Read the terms governing your use of the Lociate app and services.">
-  <section class="py-16 sm:py-24">
-    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-      <h1 class="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">Terms of Service</h1>
-      <p class="text-sm text-gray-500 mb-12">Effective Date: March 25, 2026 &middot; Last Updated: March 25, 2026</p>
+<LegalPage
+  title="Terms of service | Lociate"
+  description="The agreement between you and Pearson Media when you use Lociate on iPhone or Android, including subscriptions and refunds."
+  heading="Terms of service"
+  updated="December 22, 2026"
+>
+  <p class="text-lg">
+    These terms are an agreement between you and Pearson Media ("we", "us") about using
+    Lociate, our app for iPhone and Android, and the services behind it. By using Lociate
+    you agree to them. If you don't agree, please don't use the app.
+  </p>
 
-      <div class="prose prose-gray max-w-none space-y-10 text-gray-700 leading-relaxed">
+  <h2>1. Acceptable use</h2>
+  <p>You agree to follow the law when you use Lociate. You may not:</p>
+  <ul>
+    <li>Use Lociate for anything unlawful, or record people without their consent where the law requires it</li>
+    <li>Try to reverse-engineer the app, except where the law allows it</li>
+    <li>Disrupt our servers, or try to reach other people's data</li>
+    <li>Send malicious code or spam through sync or sharing</li>
+    <li>Create accounts with false information, or let others use your account</li>
+  </ul>
+  <p>We may suspend or end your access to our services if you break these terms.</p>
 
-        <!-- Introduction -->
-        <div>
-          <p>
-            These Terms of Service ("Terms") govern your use of Lociate, a mobile application provided by Pearson Media ("we," "our," or "us"). By downloading, installing, or using Lociate, you agree to these Terms. If you do not agree, do not use the app.
-          </p>
-        </div>
+  <h2>2. Your content</h2>
+  <p>
+    <strong>You own what you make.</strong> The recordings, transcripts and
+    location-tagged notes ("loci") you create belong to you. We claim no ownership of them.
+  </p>
+  <p>
+    If you use sync or sharing, you give us permission to store and transmit your loci for
+    the sole purpose of providing those features to you. That permission ends when you
+    delete the content or your account.
+  </p>
+  <p>
+    You're responsible for what you record and share. Don't record anything illegal or
+    harmful, or anything that infringes someone else's rights.
+  </p>
 
-        <!-- 1. Acceptable Use -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">1. Acceptable Use</h2>
-          <p>You agree to use Lociate in compliance with all applicable laws. You may not:</p>
-          <ul class="list-disc pl-5 space-y-1 mt-3">
-            <li>Use Lociate for any unlawful purpose or to record without the consent of parties where required by law</li>
-            <li>Attempt to reverse-engineer, decompile, or extract the source code of the app</li>
-            <li>Interfere with or disrupt Lociate's services, servers, or infrastructure</li>
-            <li>Transmit malicious code, spam, or unauthorized data through Lociate's sync services</li>
-            <li>Create accounts using false or misleading information</li>
-            <li>Share your account credentials with others or allow unauthorized access</li>
-          </ul>
-          <p class="mt-3">We reserve the right to suspend or terminate your access if you violate these Terms.</p>
-        </div>
+  <h2>3. Plans and payment</h2>
+  <h3>Free</h3>
+  <p>
+    The Free plan allows up to {LIMITS.freeNotes} active loci. It doesn't include search,
+    sync, suggested categories, the widget or family sharing.
+  </p>
+  <h3>Premium and Family</h3>
+  <ul>
+    <li><strong>Premium:</strong> ${PRICES.premium.month} a month or ${PRICES.premium.year} a year</li>
+    <li><strong>Family:</strong> ${PRICES.family.month} a month or ${PRICES.family.year} a year. It covers sharing in one household of up to {LIMITS.householdMembers} people</li>
+  </ul>
+  <p>
+    These are US prices. The store shows the price in your currency, with any tax, before
+    you confirm. Where a one-time purchase is offered, its price is shown in the app and it
+    doesn't renew.
+  </p>
+  <h3>Billing and renewal</h3>
+  <p>
+    You pay through the store you got the app from: Apple's App Store or Google Play. The
+    store charges your account when you confirm. A subscription renews at the end of each
+    month or year until you cancel it.
+  </p>
+  <ul>
+    <li><strong>App Store:</strong> cancel at least 24 hours before the period ends, in Settings, your name, Subscriptions.</li>
+    <li><strong>Google Play:</strong> cancel before the renewal date, in Google Play, Payments &amp; subscriptions, Subscriptions.</li>
+  </ul>
+  <p>
+    You keep the plan until the end of the period you've paid for. Deleting the app or your
+    Lociate account doesn't cancel a subscription.
+  </p>
+  <h3>Free trials</h3>
+  <p>
+    If the store offers you a free trial, it shows the length and the date of the first
+    charge before you confirm. You'll be charged unless you cancel before the trial ends.
+  </p>
+  <h3>Refunds</h3>
+  <p>
+    The stores handle refunds under their own policies. For Apple, use
+    <a href="https://reportaproblem.apple.com" rel="noopener noreferrer">reportaproblem.apple.com</a>.
+    For Google Play, use
+    <a href="https://support.google.com/googleplay/answer/2479637" rel="noopener noreferrer">Google's refund page</a>.
+  </p>
 
-        <!-- 2. Your Content -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">2. Your Content</h2>
-          <p><strong>You own your data.</strong> All voice recordings, transcriptions, and location-tagged notes ("Lociate") you create remain your property. We do not claim any ownership or license over your content.</p>
-          <p class="mt-3">When you use cloud sync (Premium or Family plan), you grant us a limited license to store and transmit your content solely for the purpose of providing the sync service to you. This license terminates when you delete your data or your account.</p>
-          <p class="mt-3">You are responsible for the content you create. Do not record content that is illegal, harmful, or infringes on the rights of others.</p>
-        </div>
+  <h2>4. Store terms</h2>
+  <p>
+    If you got Lociate from the App Store, Apple's
+    <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" rel="noopener noreferrer">standard end user license agreement</a>
+    also applies, and wins where it conflicts with these terms. If you got it from Google
+    Play, the
+    <a href="https://play.google.com/about/play-terms/" rel="noopener noreferrer">Google Play terms of service</a>
+    also apply.
+  </p>
+  <p>
+    These terms are between you and Pearson Media, not Apple or Google. We alone are
+    responsible for Lociate and its content. Neither store has to provide support for it or
+    is responsible for claims about it. Apple and its subsidiaries may enforce these terms
+    as third-party beneficiaries for the iPhone app.
+  </p>
 
-        <!-- 3. Subscriptions & Payments -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">3. Subscriptions &amp; Payments</h2>
+  <h2>5. Alerts and availability</h2>
+  <p>
+    Alerts depend on your phone's location system and can be late or missed. Don't rely on
+    Lociate for medication, safety or anything else where a missed reminder could cause harm.
+  </p>
+  <p>
+    Recording, playback and alerts work without a connection. Sync, accounts and sharing
+    need one, and depend on our server. We try to keep it running but don't promise it will
+    always be available, and we may pause it for maintenance.
+  </p>
+  <p>
+    We may change or stop parts of the service with reasonable notice. If we end sync, we'll
+    give you a way to export what's stored with us.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Free Tier</h3>
-          <p>Lociate offers a free tier with limited features (up to 10 loci, no cloud sync). The free tier is available without any payment or subscription.</p>
+  <h2>6. Limits on our liability</h2>
+  <p>As far as the law allows:</p>
+  <ul>
+    <li>Lociate is provided <strong>"as is"</strong> and <strong>"as available"</strong>, without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose and non-infringement.</li>
+    <li>We don't promise the app will be free of errors or interruptions.</li>
+    <li>Pearson Media isn't liable for indirect, incidental, special, consequential or punitive damages, including lost data, revenue or profits, that come from using or being unable to use Lociate.</li>
+    <li>Our total liability for any claim is limited to what you paid us in the twelve months before it, or $50, whichever is more.</li>
+  </ul>
+  <p>
+    Some places don't allow these limits, so parts of this section may not apply to you.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Premium &amp; Family Plans</h3>
-          <p>Paid subscriptions are available for additional features. Pricing is as follows:</p>
-          <ul class="list-disc pl-5 space-y-1 mt-2">
-            <li><strong>Premium:</strong> $3.99/month or $29.99/year</li>
-            <li><strong>Family:</strong> $5.99/month or $44.99/year (up to 6 household members)</li>
-            <li><strong>Lifetime:</strong> One-time purchase options available</li>
-          </ul>
+  <h2>7. Indemnification</h2>
+  <p>
+    You agree to cover Pearson Media for claims, damages and costs, including reasonable
+    attorney's fees, that result from your use of Lociate, your content, or your breaking
+    these terms.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Billing &amp; Renewal</h3>
-          <p>All subscriptions are processed through Apple's App Store. By subscribing, you agree to Apple's terms of payment. Subscriptions automatically renew unless you cancel at least 24 hours before the end of the current billing period.</p>
+  <h2>8. Ending this agreement</h2>
+  <p>
+    You can stop using Lociate at any time by removing the app. You can delete your account
+    in Settings, or by email as described on the
+    <a href="/support/#delete-account">support page</a>.
+  </p>
+  <p>
+    If we end your access to our services, loci already on your phone stay there.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Free Trial</h3>
-          <p>Premium plans include a 7-day free trial. You will not be charged during the trial period. If you do not cancel before the trial ends, your subscription will begin and you will be charged.</p>
+  <h2>9. Governing law</h2>
+  <p>
+    These terms are governed by the laws of the United States. Disputes will be settled in
+    the courts that have jurisdiction. If you're a consumer, this doesn't take away rights
+    you have where you live.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Refunds</h3>
-          <p>All purchases are handled through the Apple App Store. Refund requests must be submitted directly to Apple. We do not process refunds ourselves. To request a refund, visit <a href="https://reportaproblem.apple.com" class="text-brand-600 hover:text-brand-700 underline" target="_blank" rel="noopener noreferrer">reportaproblem.apple.com</a>.</p>
-        </div>
-
-        <!-- 4. Apple App Store EULA -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">4. Apple App Store Terms</h2>
-          <p>Lociate is distributed through the Apple App Store. Your use of the app is also subject to Apple's <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" class="text-brand-600 hover:text-brand-700 underline" target="_blank" rel="noopener noreferrer">Licensed Application End User License Agreement</a> (Standard EULA). In the event of a conflict between these Terms and Apple's EULA, Apple's EULA shall prevail to the extent required.</p>
-          <p class="mt-3">You acknowledge that:</p>
-          <ul class="list-disc pl-5 space-y-1 mt-2">
-            <li>These Terms are between you and Pearson Media, not Apple</li>
-            <li>Pearson Media, not Apple, is solely responsible for Lociate and its content</li>
-            <li>Apple has no obligation to provide maintenance or support for Lociate</li>
-            <li>Apple is not responsible for any claims related to your use of Lociate</li>
-          </ul>
-        </div>
-
-        <!-- 5. Service Availability -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">5. Service Availability</h2>
-          <p>Lociate is designed as an offline-first application. Core features — recording, playback, transcription, and proximity notifications — work without an internet connection.</p>
-          <p class="mt-3">Cloud sync, account management, and household sharing features require an internet connection and depend on our backend services. We strive for high availability but do not guarantee uninterrupted access. We may temporarily suspend services for maintenance, updates, or circumstances beyond our control.</p>
-          <p class="mt-3">We reserve the right to modify, suspend, or discontinue any part of Lociate's services with reasonable notice. If we discontinue the sync service, we will provide a way for you to export your cloud-stored data.</p>
-        </div>
-
-        <!-- 6. Limitation of Liability -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">6. Limitation of Liability</h2>
-          <p>To the maximum extent permitted by applicable law:</p>
-          <ul class="list-disc pl-5 space-y-2 mt-3">
-            <li>Lociate is provided <strong>"as is"</strong> and <strong>"as available"</strong> without warranties of any kind, whether express or implied, including but not limited to implied warranties of merchantability, fitness for a particular purpose, and non-infringement.</li>
-            <li>We do not warrant that the app will be error-free, uninterrupted, or free of harmful components.</li>
-            <li>In no event shall Pearson Media be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of data, revenue, or profits, arising out of your use of or inability to use Lociate.</li>
-            <li>Our total liability for any claim arising from these Terms or your use of Lociate shall not exceed the amount you paid us in the twelve (12) months preceding the claim, or $50, whichever is greater.</li>
-          </ul>
-          <p class="mt-3">Some jurisdictions do not allow the exclusion of certain warranties or limitation of liability. In such jurisdictions, our liability is limited to the greatest extent permitted by law.</p>
-        </div>
-
-        <!-- 7. Indemnification -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">7. Indemnification</h2>
-          <p>You agree to indemnify and hold harmless Pearson Media from any claims, damages, losses, or expenses (including reasonable attorney's fees) arising from your use of Lociate, your content, or your violation of these Terms.</p>
-        </div>
-
-        <!-- 8. Termination -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">8. Termination</h2>
-          <p>You may stop using Lociate at any time by deleting the app. To cancel a subscription, manage it through your Apple ID settings.</p>
-          <p class="mt-3">We may terminate or suspend your access to Lociate's services if you violate these Terms. Upon termination, your right to use cloud services ceases, but your locally stored data remains on your device.</p>
-          <p class="mt-3">To request account and data deletion, contact us at <a href="mailto:hello@lociate.app" class="text-brand-600 hover:text-brand-700 underline">hello@lociate.app</a>.</p>
-        </div>
-
-        <!-- 9. Governing Law -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">9. Governing Law</h2>
-          <p>These Terms are governed by and construed in accordance with the laws of the United States. Any disputes arising from these Terms shall be resolved in the courts of competent jurisdiction.</p>
-        </div>
-
-        <!-- 10. Changes to These Terms -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">10. Changes to These Terms</h2>
-          <p>We may update these Terms from time to time. When we make material changes, we will notify you through the app or by updating the "Last Updated" date at the top of this page. Your continued use of Lociate after changes constitutes acceptance of the updated Terms.</p>
-        </div>
-
-        <!-- 11. Contact Us -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">11. Contact Us</h2>
-          <p>If you have questions about these Terms, contact us:</p>
-          <ul class="list-none pl-0 space-y-1 mt-3">
-            <li><strong>Email:</strong> <a href="mailto:hello@lociate.app" class="text-brand-600 hover:text-brand-700 underline">hello@lociate.app</a></li>
-            <li><strong>Website:</strong> <a href="/support" class="text-brand-600 hover:text-brand-700 underline">lociate.app/support</a></li>
-          </ul>
-        </div>
-
-      </div>
-    </div>
-  </section>
-</BaseLayout>
+  <h2>10. Changes and contact</h2>
+  <p>
+    If these terms change in a way that matters, we'll say so in the app and update the date
+    at the top. If you keep using Lociate after that, you accept the new terms. Questions go
+    to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+  </p>
+</LegalPage>

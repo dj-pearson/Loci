@@ -6,6 +6,7 @@ struct LocusContextMenu: ViewModifier {
     let hasHousehold: Bool
     let onViewDetails: () -> Void
     let onEdit: () -> Void
+    let onToggleSharing: () -> Void
     let onArchive: () -> Void
     let onDelete: () -> Void
 
@@ -17,10 +18,13 @@ struct LocusContextMenu: ViewModifier {
                 Label(String(localized: "View Details"), systemImage: "eye")
             }
 
-            Button {
-                onEdit()
-            } label: {
-                Label(String(localized: "Edit"), systemImage: "pencil")
+            // Notes other people share are read-only.
+            if !locus.isReadOnly {
+                Button {
+                    onEdit()
+                } label: {
+                    Label(String(localized: "Edit"), systemImage: "pencil")
+                }
             }
 
             Button {
@@ -30,10 +34,9 @@ struct LocusContextMenu: ViewModifier {
             }
             .disabled(locus.transcription.isEmpty)
 
-            if hasHousehold {
+            if locus.isMine && hasHousehold {
                 Button {
-                    locus.isShared.toggle()
-                    locus.updatedAt = Date()
+                    onToggleSharing()
                 } label: {
                     Label(
                         locus.isShared
@@ -44,39 +47,21 @@ struct LocusContextMenu: ViewModifier {
                 }
             }
 
-            Divider()
+            if !locus.isReadOnly {
+                Divider()
 
-            Button(role: .destructive) {
-                onArchive()
-            } label: {
-                Label(String(localized: "Archive"), systemImage: "archivebox")
-            }
+                Button(role: .destructive) {
+                    onArchive()
+                } label: {
+                    Label(String(localized: "Archive"), systemImage: "archivebox")
+                }
 
-            Button(role: .destructive) {
-                onDelete()
-            } label: {
-                Label(String(localized: "Delete"), systemImage: "trash")
+                Button(role: .destructive) {
+                    onDelete()
+                } label: {
+                    Label(String(localized: "Delete"), systemImage: "trash")
+                }
             }
         }
-    }
-}
-
-extension View {
-    func locusContextMenu(
-        locus: Locus,
-        hasHousehold: Bool,
-        onViewDetails: @escaping () -> Void,
-        onEdit: @escaping () -> Void,
-        onArchive: @escaping () -> Void,
-        onDelete: @escaping () -> Void
-    ) -> some View {
-        modifier(LocusContextMenu(
-            locus: locus,
-            hasHousehold: hasHousehold,
-            onViewDetails: onViewDetails,
-            onEdit: onEdit,
-            onArchive: onArchive,
-            onDelete: onDelete
-        ))
     }
 }

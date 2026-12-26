@@ -1,7 +1,7 @@
 package app.lociate.android.util
 
-import timber.log.Timber
 import java.time.Instant
+import timber.log.Timber
 
 /**
  * Tracks login attempts and enforces exponential backoff lockout policy.
@@ -25,6 +25,18 @@ class LoginAttemptTracker(private val securePreferences: SecurePreferences) {
         val key = keyForEmail(email)
         val failures = securePreferences.getInt("${key}_failures", 0)
         val lockoutUntil = securePreferences.getLong("${key}_lockout_until", 0)
+
+        // US-313: the counters went with the encrypted store, so wait once for everyone
+        // rather than handing out a fresh set of guesses.
+        val resetAt = securePreferences.getLong(SecurePreferences.KEY_STORE_RESET_AT, 0)
+        val resetWait = resetAt / 1000 + RESET_COOLDOWN_SECONDS - Instant.now().epochSecond
+        if (resetAt > 0 && resetWait > 0) {
+            return LockoutState(
+                isLockedOut = true,
+                remainingSeconds = resetWait.coerceAtMost(RESET_COOLDOWN_SECONDS),
+                failureCount = failures
+            )
+        }
 
         if (lockoutUntil == 0L || failures < 3) {
             return LockoutState(isLockedOut = false, remainingSeconds = 0, failureCount = failures)
@@ -82,5 +94,9 @@ class LoginAttemptTracker(private val securePreferences: SecurePreferences) {
             "*".repeat(local.length)
         }
         return "$masked@${parts[1]}"
+    }
+
+    private companion object {
+        const val RESET_COOLDOWN_SECONDS = 120L
     }
 }

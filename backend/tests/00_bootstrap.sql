@@ -1,33 +1,14 @@
--- Test bootstrap: the minimum Supabase-provided surface the migrations depend on.
+-- Test bootstrap: stand-ins for the tables GoTrue and storage-api create.
 --
--- US-207: the migrations in backend/migrations/ reference auth.users, auth.uid(),
--- storage.buckets, storage.objects, storage.foldername(), and the anon /
--- authenticated / service_role roles. On a real deployment GoTrue and
--- storage-api create those. This file recreates just enough of them that the
--- migrations apply *verbatim* — no test-only edits to the migrations themselves,
--- because a policy that only passes against a modified schema proves nothing.
+-- US-207: the migrations refer to auth.users, auth.uid(), storage.buckets,
+-- storage.objects and storage.foldername(). This file recreates just enough of them that
+-- the migrations apply verbatim.
+--
+-- US-248: roles, schemas and grants are NOT here. backend/init/ makes those in
+-- production, run-backend-tests.sh runs the same files first, and a copy in this file
+-- would hide anything missing there. backend/tests/stack/ tests the real services.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS postgis;
-
-CREATE SCHEMA IF NOT EXISTS auth;
-CREATE SCHEMA IF NOT EXISTS storage;
 CREATE SCHEMA IF NOT EXISTS tests;
-
--- Roles PostgREST switches into. NOLOGIN: they are only ever reached via SET ROLE.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-        CREATE ROLE anon NOLOGIN NOINHERIT;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-        CREATE ROLE authenticated NOLOGIN NOINHERIT;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
-    END IF;
-END
-$$;
 
 -- ============================================================
 -- auth schema
@@ -38,6 +19,14 @@ CREATE TABLE IF NOT EXISTS auth.users (
     email TEXT,
     raw_user_meta_data JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- payload is JSON, not JSONB, as in GoTrue's own migration.
+CREATE TABLE IF NOT EXISTS auth.audit_log_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payload JSON,
+    created_at TIMESTAMPTZ,
+    ip_address VARCHAR(64) NOT NULL DEFAULT ''
 );
 
 -- Mirrors Supabase's implementation: reads the JWT subject out of the request
@@ -85,6 +74,7 @@ CREATE TABLE IF NOT EXISTS storage.objects (
     name TEXT NOT NULL,
     owner UUID,
     metadata JSONB,
+    version TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (bucket_id, name)
 );
@@ -105,20 +95,6 @@ BEGIN
     RETURN parts[1:array_length(parts, 1) - 1];
 END
 $$;
-
--- ============================================================
--- Grants
--- ============================================================
-
-GRANT USAGE ON SCHEMA public, auth, storage TO anon, authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA storage
-    TO authenticated, service_role;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated, service_role;
-
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
 
 -- ============================================================
 -- Assertion helpers
@@ -167,6 +143,40 @@ BEGIN
 END
 $$;
 
+/**
+ * Asserts `statement` fails with a specific SQLSTATE and, when given, a specific HINT.
+ * assert_raises accepts any error, so a typo in the statement would pass it.
+ */
+CREATE OR REPLACE FUNCTION tests.assert_error(
+    statement TEXT, expected_state TEXT, label TEXT, expected_hint TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    actual_state TEXT;
+    actual_hint TEXT;
+    actual_message TEXT;
+BEGIN
+    BEGIN
+        EXECUTE statement;
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS
+            actual_state = RETURNED_SQLSTATE,
+            actual_hint = PG_EXCEPTION_HINT,
+            actual_message = MESSAGE_TEXT;
+        IF actual_state <> expected_state
+            OR (expected_hint IS NOT NULL AND actual_hint IS DISTINCT FROM expected_hint) THEN
+            PERFORM tests.fail(label, format('expected %s/%s, got %s/%s: %s',
+                expected_state, expected_hint, actual_state, actual_hint, actual_message));
+        END IF;
+        RAISE NOTICE '  ok: % (%)', label, actual_message;
+        RETURN;
+    END;
+    PERFORM tests.fail(label, 'statement succeeded but should have been rejected');
+END
+$$;
+
 /** Switches the session to an authenticated request for `p_auth_id`. */
 CREATE OR REPLACE FUNCTION tests.act_as(p_auth_id UUID)
 RETURNS VOID
@@ -180,5 +190,31 @@ BEGIN
 END
 $$;
 
-GRANT USAGE ON SCHEMA tests TO authenticated, service_role;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA tests TO authenticated, service_role;
+/** Creates an account through the real sign-up trigger. Returns public.users.id. */
+CREATE OR REPLACE FUNCTION tests.make_user(p_name TEXT, p_tier TEXT DEFAULT 'free')
+RETURNS UUID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_auth_id UUID := gen_random_uuid();
+    v_id UUID;
+BEGIN
+    INSERT INTO auth.users (id, email, raw_user_meta_data)
+    VALUES (v_auth_id, lower(p_name) || '@example.com', jsonb_build_object('display_name', p_name));
+    UPDATE public.users SET subscription_tier = p_tier WHERE auth_id = v_auth_id RETURNING id INTO v_id;
+    RETURN v_id;
+END
+$$;
+
+/** act_as() for a public.users.id. Call it before SET ROLE. */
+CREATE OR REPLACE FUNCTION tests.act_as_user(p_user_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM tests.act_as((SELECT auth_id FROM public.users WHERE id = p_user_id));
+END
+$$;
+
+GRANT USAGE ON SCHEMA tests TO anon, authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA tests TO anon, authenticated, service_role;

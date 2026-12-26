@@ -1,0 +1,27 @@
+# Read by ktlint (see the ktlint block in app/build.gradle.kts).
+root = true
+
+[*.{kt,kts}]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+max_line_length = 120
+ktlint_code_style = android_studio
+# Composable functions are PascalCase by convention.
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# Diffs stay smaller without a repo-wide trailing comma sweep.
+ktlint_standard_trailing-comma-on-call-site = disabled
+ktlint_standard_trailing-comma-on-declaration-site = disabled
+# Rules that only prefer one correct layout over another. The code was not written to
+# them, and a baseline keyed by line number would go stale on every edit.
+ktlint_standard_function-signature = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-expression-body = disabled
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_multiline-if-else = disabled
+ktlint_standard_statement-wrapping = disabled
+ktlint_standard_condition-wrapping = disabled
+ktlint_standard_binary-expression-wrapping = disabled
+ktlint_standard_no-multi-spaces = disabled

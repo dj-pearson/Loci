@@ -1,4 +1,5 @@
-_format_version: "2.1"
+# A template. backend/kong-start.sh fills in the two keys when the container starts.
+_format_version: "3.0"
 _transform: true
 
 consumers:
@@ -18,7 +19,7 @@ acls:
 services:
   # PostgREST
   - name: rest-v1
-    url: http://rest:3000/
+    url: http://lociate-rest:3000/
     routes:
       - name: rest-v1-all
         strip_path: true
@@ -59,13 +60,22 @@ services:
 
   # Auth (GoTrue)
   - name: auth-v1
-    url: http://auth:9999/
+    url: http://lociate-auth:9999/
     routes:
       - name: auth-v1-all
         strip_path: true
         paths:
           - /auth/v1/
     plugins:
+      # GoTrue builds the links in its emails from these two headers when they are
+      # present, and Kong always sends them: http, because TLS ends at Traefik, and
+      # without the port. Without them it uses API_EXTERNAL_URL.
+      - name: pre-function
+        config:
+          access:
+            - |
+              ngx.var.upstream_x_forwarded_host = ""
+              ngx.var.upstream_x_forwarded_proto = ""
       - name: cors
         config:
           origins:
@@ -88,7 +98,7 @@ services:
 
   # Storage
   - name: storage-v1
-    url: http://storage:5000/
+    url: http://lociate-storage:5000/
     routes:
       - name: storage-v1-all
         strip_path: true
@@ -118,34 +128,9 @@ services:
           credentials: true
           max_age: 3600
 
-  # Realtime
-  - name: realtime-v1
-    url: http://realtime:4000/socket/
-    routes:
-      - name: realtime-v1-all
-        strip_path: true
-        paths:
-          - /realtime/v1/
-    plugins:
-      - name: cors
-        config:
-          origins:
-            - https://lociate.app
-            - https://www.lociate.app
-          methods:
-            - GET
-            - OPTIONS
-          headers:
-            - Authorization
-            - Content-Type
-            - apikey
-            - X-Client-Info
-          credentials: true
-          max_age: 3600
-
   # Edge Functions
   - name: edge-functions
-    url: http://edge-functions:3000/
+    url: http://lociate-edge-functions:3000/
     routes:
       - name: edge-functions-all
         strip_path: true

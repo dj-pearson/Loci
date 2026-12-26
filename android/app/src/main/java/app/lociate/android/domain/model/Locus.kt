@@ -17,7 +17,15 @@ data class Locus(
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now(),
     val isArchived: Boolean = false,
-    val syncStatus: SyncStatus = SyncStatus.PENDING
+    val syncStatus: SyncStatus = SyncStatus.PENDING,
+    /** `public.users.id` of the author; null while the note belongs to no account yet. */
+    val ownerUserId: UUID? = null,
+    val deletedAt: Instant? = null,
+    val serverUpdatedAt: Instant? = null,
+    val remoteAudioPath: String? = null,
+    val needsSync: Boolean = true,
+    val isFromHousehold: Boolean = false,
+    val isAudioStale: Boolean = false
 )
 
 enum class SyncStatus {

@@ -1,20 +1,18 @@
-version: "3.8"
-
+# Runs the sidecar alone against a Supabase stack that is already up on the external
+# `supabase` network. backend/docker-compose.yml runs the whole backend.
 services:
   edge-functions:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    build: .
+    init: true
+    stop_grace_period: 30s
     ports:
       - "3000:3000"
-    environment:
-      - SUPABASE_URL=${SUPABASE_URL:-http://supabase-kong:8000}
-      - SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_KEY}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - PORT=3000
+    env_file: .env
     restart: unless-stopped
     networks:
-      - supabase
+      supabase:
+        # The name Kong forwards to.
+        aliases: [lociate-edge-functions]
 
 networks:
   supabase:

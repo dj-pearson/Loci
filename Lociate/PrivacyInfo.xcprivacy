@@ -32,27 +32,24 @@ behaviour, so all three have to be changed together.
 			</array>
 		</dict>
 
-		<!-- Disk space: DataManagementView shows audio storage usage to the user
-		     (E174.1), and AudioCacheManager checks free space before writing a
-		     recording and when trimming the cache (85F4.1). -->
+		<!-- Disk space: SettingsView warns the user when it is low. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
-				<string>E174.1</string>
 				<string>85F4.1</string>
 			</array>
 		</dict>
 
-		<!-- File timestamps: AudioCacheManager reads attributesOfItem(atPath:) on
-		     recordings inside the app and App Group containers for LRU eviction. -->
+		<!-- File timestamps: AudioCacheManager and StoreFiles read the dates of
+		     recordings in the app's own container, to find the ones to remove. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
-				<string>3B52.1</string>
+				<string>C617.1</string>
 			</array>
 		</dict>
 	</array>
@@ -158,13 +155,14 @@ behaviour, so all three have to be changed together.
 			</array>
 		</dict>
 
-		<!-- TelemetryDeck signals. The user identifier is a SHA-256 hash, and no
-		     coordinates, transcriptions, or audio are ever sent. -->
+		<!-- TelemetryDeck signals. The user identifier is a SHA-256 hash of the
+		     account id, which counts as linked. No coordinates, transcriptions, or
+		     audio are ever sent. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeProductInteraction</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
+			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
@@ -173,11 +171,13 @@ behaviour, so all three have to be changed together.
 			</array>
 		</dict>
 
+		<!-- Sentry. CrashReportingService attaches the same hash of the account id
+		     as TelemetryDeck gets, so reports are linked too. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeCrashData</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
+			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>

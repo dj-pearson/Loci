@@ -1,7 +1,9 @@
 import Foundation
-import Supabase
 import SwiftData
 
+/// The household the user belongs to. The server decides who is in it; what is stored
+/// here is a copy, so the screens work offline.
+@MainActor
 @Observable
 final class HouseholdViewModel {
     // MARK: - Published State
@@ -12,502 +14,262 @@ final class HouseholdViewModel {
     private(set) var isLoading = false
     private(set) var errorMessage: String?
 
-    private let supabase = SupabaseClientProvider.shared
+    /// The auth uid of the signed-in account, or nil.
+    @ObservationIgnored var signedInAccount: () -> UUID? = { nil }
+    /// Brings the notes on this phone in line with the households the user is in.
+    /// Gets the user's id and the ids of those households.
+    @ObservationIgnored var applyMembership: (UUID, [UUID]) async throws -> Void = { _, _ in }
 
-    // MARK: - Create Household
+    /// Called after the user changed something about the household, so notes can sync.
+    @ObservationIgnored var householdDidChange: () -> Void = {}
 
-    /// Creates a new household with the current user as owner.
-    func createHousehold(name: String, modelContext: ModelContext) async throws {
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw HouseholdError.invalidName
-        }
+    /// Called when the server says the plan does not cover this. Returns whether it is
+    /// worth another try.
+    @ObservationIgnored var confirmPlan: () async -> Bool = { false }
 
-        guard let userId = await currentUserId() else {
-            throw HouseholdError.notAuthenticated
-        }
+    private let backend: any HouseholdBackend
+    private let profile: ProfileService
+    @ObservationIgnored private var modelContext: ModelContext?
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+    init(backend: (any HouseholdBackend)? = nil, profile: ProfileService? = nil) {
+        self.backend = backend ?? SupabaseHouseholdBackend()
+        self.profile = profile ?? .shared
+    }
 
-        do {
-            struct CreatePayload: Encodable {
-                let name: String
-                let owner_id: String
+    /// Connects the store and shows what it has. Needs no connection.
+    func attach(_ modelContext: ModelContext) {
+        self.modelContext = modelContext
+        loadLocalHousehold()
+    }
+
+    // MARK: - Create
+
+    func createHousehold(name: String) async throws {
+        try await perform { userId in
+            let name = InputSanitizer.sanitizeHouseholdName(name)
+            guard !name.isEmpty else { throw HouseholdError.invalidName }
+            do {
+                _ = try await self.createOnServer(name: name)
+            } catch let error where HouseholdError(error) == .alreadyInHousehold {
+                // Joined on another device, or an earlier answer got lost. Show it.
+                try await self.refresh(userId: userId)
+                throw error
             }
-
-            struct HouseholdRow: Decodable {
-                let id: String
-                let name: String
-                let owner_id: String
-                let invite_code: String?
-                let invite_expires_at: String?
-            }
-
-            let sanitizedName = InputSanitizer.sanitizeHouseholdName(name)
-            guard !sanitizedName.isEmpty else {
-                throw HouseholdError.createFailed
-            }
-
-            let rows: [HouseholdRow] = try await supabase
-                .from("households")
-                .insert(CreatePayload(name: sanitizedName, owner_id: userId))
-                .select()
-                .execute()
-                .value
-
-            guard let row = rows.first, let householdId = UUID(uuidString: row.id) else {
-                throw HouseholdError.createFailed
-            }
-
-            // Add owner as first member
-            struct MemberPayload: Encodable {
-                let household_id: String
-                let user_id: String
-                let display_name: String
-                let role: String
-            }
-
-            let displayName = InputSanitizer.sanitizeDisplayName(
-                await currentDisplayName(modelContext: modelContext) ?? String(localized: "Owner")
-            )
-
-            try await supabase
-                .from("household_members")
-                .insert(MemberPayload(
-                    household_id: row.id,
-                    user_id: userId,
-                    display_name: displayName,
-                    role: MemberRole.owner.rawValue
-                ))
-                .execute()
-
-            // Save to SwiftData
-            let household = Household(
-                id: householdId,
-                name: row.name,
-                ownerId: UUID(uuidString: row.owner_id) ?? UUID(),
-                inviteCode: row.invite_code ?? "",
-                inviteExpiresAt: row.invite_expires_at.flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date.distantPast
-            )
-
-            let member = HouseholdMember(
-                householdId: householdId,
-                userId: UUID(uuidString: userId) ?? UUID(),
-                displayName: displayName,
-                role: .owner
-            )
-
-            await MainActor.run {
-                modelContext.insert(household)
-                modelContext.insert(member)
-                try? modelContext.save()
-                self.currentHousehold = household
-                self.members = [member]
-                self.errorMessage = nil
-            }
-        } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
-            throw error
-        } catch {
-            await setError(String(localized: "Failed to create household. Please try again."))
-            throw HouseholdError.createFailed
+            AnalyticsService.shared.trackHouseholdCreated()
         }
     }
 
-    // MARK: - Join Household
-
-    /// Joins a household via invite code using the edge function.
-    func joinHousehold(code: String, modelContext: ModelContext) async throws {
-        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !trimmedCode.isEmpty else {
-            throw HouseholdError.invalidCode
-        }
-
-        guard let userId = await currentUserId() else {
-            throw HouseholdError.notAuthenticated
-        }
-
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
-
+    private func createOnServer(name: String) async throws -> RemoteHousehold {
         do {
-            // Validate the code first
-            struct ValidateRequest: Encodable {
-                let code: String
-            }
-
-            struct ValidateResponse: Decodable {
-                let valid: Bool
-                let householdId: String
-                let householdName: String
-                let memberCount: Int
-            }
-
-            let validateResult: ValidateResponse = try await supabase.functions
-                .invoke(
-                    "household-invite/validate",
-                    options: .init(body: ValidateRequest(code: trimmedCode))
-                )
-
-            // Accept the invite
-            struct AcceptRequest: Encodable {
-                let code: String
-            }
-
-            struct AcceptResponse: Decodable {
-                let householdId: String
-                let householdName: String
-                let role: String
-            }
-
-            let acceptResult: AcceptResponse = try await supabase.functions
-                .invoke(
-                    "household-invite/accept",
-                    options: .init(body: AcceptRequest(code: trimmedCode))
-                )
-
-            guard let householdId = UUID(uuidString: acceptResult.householdId) else {
-                throw HouseholdError.joinFailed
-            }
-
-            let displayName = InputSanitizer.sanitizeDisplayName(
-                await currentDisplayName(modelContext: modelContext) ?? String(localized: "Member")
-            )
-
-            // Save to SwiftData
-            let household = Household(
-                id: householdId,
-                name: acceptResult.householdName,
-                ownerId: UUID(), // Will be populated on refresh
-                inviteCode: "",
-                inviteExpiresAt: Date.distantPast
-            )
-
-            let member = HouseholdMember(
-                householdId: householdId,
-                userId: UUID(uuidString: userId) ?? UUID(),
-                displayName: displayName,
-                role: MemberRole(rawValue: acceptResult.role) ?? .member
-            )
-
-            await MainActor.run {
-                modelContext.insert(household)
-                modelContext.insert(member)
-                try? modelContext.save()
-                self.currentHousehold = household
-                self.members.append(member)
-                self.errorMessage = nil
-            }
-
-            // Refresh to get full member list
-            await refreshMembers(modelContext: modelContext)
-        } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
-            throw error
-        } catch {
-            let message = error.localizedDescription.lowercased()
-            if message.contains("expired") {
-                await setError(String(localized: "This invite code has expired."))
-                throw HouseholdError.codeExpired
-            } else if message.contains("full") {
-                await setError(String(localized: "This household is full (maximum 6 members)."))
-                throw HouseholdError.householdFull
-            } else if message.contains("already") {
-                await setError(String(localized: "You are already a member of this household."))
-                throw HouseholdError.alreadyMember
-            }
-            await setError(String(localized: "Failed to join household. Please check the code and try again."))
-            throw HouseholdError.joinFailed
+            return try await backend.create(name: name)
+        } catch let error where HouseholdError(error) == .familyPlanRequired {
+            // Bought before signing in, for example.
+            guard await confirmPlan() else { throw error }
+            return try await backend.create(name: name)
         }
     }
 
-    // MARK: - Leave Household
+    // MARK: - Join
 
-    /// Removes the current user from the household. Owners cannot leave; they must delete.
-    func leaveHousehold(modelContext: ModelContext) async throws {
-        guard let household = currentHousehold else {
-            throw HouseholdError.noHousehold
+    /// Joins with an invite code. Free accounts can, because the owner's plan covers them.
+    func joinHousehold(code: String) async throws {
+        try await perform { userId in
+            let code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !code.isEmpty else { throw HouseholdError.invalidCode }
+            do {
+                try await self.backend.join(code: code)
+            } catch let error where HouseholdError(error) == .alreadyInHousehold {
+                try await self.refresh(userId: userId)
+                throw error
+            }
+            AnalyticsService.shared.trackHouseholdJoined()
         }
+    }
 
-        guard let userId = await currentUserId() else {
-            throw HouseholdError.notAuthenticated
+    // MARK: - Leave & Delete
+
+    /// Owners cannot leave; they delete the household.
+    func leaveHousehold() async throws {
+        try await perform(refreshingAfter: false) { userId in
+            guard let household = self.currentHousehold else { throw HouseholdError.noHousehold }
+            guard household.ownerId != userId else { throw HouseholdError.ownerCannotLeave }
+            try await self.backend.leave(householdId: household.id, userId: userId)
+            try await self.didLeave(userId: userId)
         }
+    }
 
-        // Owners must delete, not leave
-        let userUUID = UUID(uuidString: userId)
-        if household.ownerId == userUUID {
-            throw HouseholdError.ownerCannotLeave
+    func deleteHousehold() async throws {
+        try await perform(refreshingAfter: false) { userId in
+            guard let household = self.currentHousehold else { throw HouseholdError.noHousehold }
+            guard household.ownerId == userId else { throw HouseholdError.notOwner }
+            try await self.backend.delete(householdId: household.id)
+            try await self.didLeave(userId: userId)
         }
+    }
 
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
+    /// The server has let go of the household, so other people's notes go now and not at
+    /// the next refresh, which could be a while without a connection.
+    private func didLeave(userId: UUID) async throws {
+        try store([], members: [])
+        loadLocalHousehold()
+        try await applyMembership(userId, [])
+    }
 
+    // MARK: - Members
+
+    func removeMember(_ member: HouseholdMember) async throws {
+        let memberId = member.id
+        let isOwnerRow = member.role == .owner
+        try await perform { userId in
+            guard let household = self.currentHousehold else { throw HouseholdError.noHousehold }
+            guard household.ownerId == userId else { throw HouseholdError.notOwner }
+            guard !isOwnerRow else { throw HouseholdError.ownerCannotLeave }
+            try await self.backend.remove(memberId: memberId, householdId: household.id)
+        }
+    }
+
+    // MARK: - Invites
+
+    func generateInviteCode() async throws {
+        try await perform(refreshingAfter: false) { _ in
+            guard let household = self.currentHousehold else { throw HouseholdError.noHousehold }
+            let invite = try await self.backend.generateInvite(householdId: household.id)
+            guard let expiresAt = ServerTimestamp.date(from: invite.expiresAt) else {
+                throw HouseholdError.failed
+            }
+            household.inviteCode = invite.code
+            household.inviteExpiresAt = expiresAt
+            self.inviteCode = invite.code
+            try? self.modelContext?.save()
+        }
+    }
+
+    // MARK: - Refresh
+
+    /// Asks the server which households the user is in, stores the answer, and drops notes
+    /// from households they are no longer in.
+    ///
+    /// - Returns: The ids of those households.
+    @discardableResult
+    func refresh(userId: UUID) async throws -> [UUID] {
+        // Without an answer, what is stored stays.
+        let remote = try await RetryHelper.withRetry(shouldRetry: RetryHelper.isTransientError) {
+            try await self.backend.fetch()
+        }
+        let myHouseholdIds = Set(remote.members.filter { $0.userId == userId }.map(\.householdId))
+        let households = remote.households.filter { myHouseholdIds.contains($0.id) }
+        // Both requests have to agree before anything is removed.
+        guard households.count == myHouseholdIds.count else { throw HouseholdError.failed }
+
+        try store(households, members: remote.members.filter { myHouseholdIds.contains($0.householdId) })
+        loadLocalHousehold()
+        let ids = Array(myHouseholdIds)
+        try await applyMembership(userId, ids)
+        return ids
+    }
+
+    /// Pull to refresh.
+    func refreshMembers() async {
         do {
-            // Remove from Supabase
-            try await supabase
-                .from("household_members")
-                .delete()
-                .eq("household_id", value: household.id.uuidString)
-                .eq("user_id", value: userId)
-                .execute()
+            guard let account = signedInAccount() else { throw HouseholdError.notAuthenticated }
+            try await refresh(userId: try await profile.userId(for: account))
+            householdDidChange()
+        } catch {
+            errorMessage = HouseholdError(error).localizedDescription
+        }
+    }
 
-            // Remove local data
-            let householdIdString = household.id.uuidString
-            let memberDescriptor = FetchDescriptor<HouseholdMember>(
-                predicate: #Predicate { $0.householdId.uuidString == householdIdString && $0.userId.uuidString == userId }
-            )
+    /// Updates rows in place, because a screen may be showing them.
+    private func store(_ households: [RemoteHousehold], members: [RemoteMember]) throws {
+        guard let modelContext else { return }
+        do {
+            for local in try modelContext.fetch(FetchDescriptor<Household>())
+            where !households.contains(where: { $0.id == local.id }) {
+                modelContext.delete(local)
+            }
+            for local in try modelContext.fetch(FetchDescriptor<HouseholdMember>())
+            where !members.contains(where: { $0.id == local.id }) {
+                modelContext.delete(local)
+            }
 
-            await MainActor.run {
-                if let localMember = try? modelContext.fetch(memberDescriptor).first {
-                    modelContext.delete(localMember)
+            for remote in households {
+                let expiresAt = remote.inviteExpiresAt.flatMap(ServerTimestamp.date(from:)) ?? .distantPast
+                let id = remote.id
+                if let local = try modelContext.fetch(
+                    FetchDescriptor<Household>(predicate: #Predicate { $0.id == id })
+                ).first {
+                    local.name = remote.name
+                    local.ownerId = remote.ownerId
+                    local.inviteCode = remote.inviteCode ?? ""
+                    local.inviteExpiresAt = expiresAt
+                } else {
+                    modelContext.insert(Household(
+                        id: remote.id,
+                        name: remote.name,
+                        ownerId: remote.ownerId,
+                        inviteCode: remote.inviteCode ?? "",
+                        inviteExpiresAt: expiresAt
+                    ))
                 }
-                modelContext.delete(household)
-                try? modelContext.save()
-                self.currentHousehold = nil
-                self.members = []
-                self.inviteCode = nil
-                self.errorMessage = nil
             }
-        } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
+            for remote in members {
+                let role = MemberRole(rawValue: remote.role) ?? .member
+                let id = remote.id
+                if let local = try modelContext.fetch(
+                    FetchDescriptor<HouseholdMember>(predicate: #Predicate { $0.id == id })
+                ).first {
+                    local.displayName = remote.displayName
+                    local.role = role
+                } else {
+                    modelContext.insert(HouseholdMember(
+                        id: remote.id,
+                        householdId: remote.householdId,
+                        userId: remote.userId,
+                        displayName: remote.displayName,
+                        role: role
+                    ))
+                }
+            }
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            CrashReportingService.capture(error, context: ["operation": "save_household"])
             throw error
-        } catch {
-            await setError(String(localized: "Failed to leave household. Please try again."))
-            throw HouseholdError.leaveFailed
         }
     }
 
-    // MARK: - Delete Household
-
-    /// Deletes the household. Only the owner can delete.
-    func deleteHousehold(modelContext: ModelContext) async throws {
-        guard let household = currentHousehold else {
-            throw HouseholdError.noHousehold
+    private func loadLocalHousehold() {
+        guard let modelContext else { return }
+        // Only the user's own households are ever stored.
+        let household = try? modelContext.fetch(FetchDescriptor<Household>()).first
+        currentHousehold = household
+        guard let household else {
+            members = []
+            inviteCode = nil
+            return
         }
-
-        guard let userId = await currentUserId() else {
-            throw HouseholdError.notAuthenticated
-        }
-
-        guard household.ownerId == UUID(uuidString: userId) else {
-            throw HouseholdError.notOwner
-        }
-
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
-
-        do {
-            // Delete from Supabase (cascade removes members)
-            try await supabase
-                .from("households")
-                .delete()
-                .eq("id", value: household.id.uuidString)
-                .execute()
-
-            // Delete local data
-            let householdIdString = household.id.uuidString
-            let memberDescriptor = FetchDescriptor<HouseholdMember>(
-                predicate: #Predicate { $0.householdId.uuidString == householdIdString }
-            )
-
-            await MainActor.run {
-                if let localMembers = try? modelContext.fetch(memberDescriptor) {
-                    for member in localMembers {
-                        modelContext.delete(member)
-                    }
-                }
-                modelContext.delete(household)
-                try? modelContext.save()
-                self.currentHousehold = nil
-                self.members = []
-                self.inviteCode = nil
-                self.errorMessage = nil
-            }
-        } catch let error as HouseholdError {
-            await setError(error.localizedDescription)
-            throw error
-        } catch {
-            await setError(String(localized: "Failed to delete household. Please try again."))
-            throw HouseholdError.deleteFailed
-        }
+        let householdId = household.id
+        members = (try? modelContext.fetch(
+            FetchDescriptor<HouseholdMember>(predicate: #Predicate { $0.householdId == householdId })
+        )) ?? []
+        inviteCode = household.inviteCode.isEmpty || household.isInviteExpired ? nil : household.inviteCode
     }
 
-    // MARK: - Refresh Members
-
-    /// Fetches the current member list from Supabase.
-    func refreshMembers(modelContext: ModelContext) async {
-        guard let household = currentHousehold else { return }
-
-        do {
-            struct MemberRow: Decodable {
-                let id: String
-                let household_id: String
-                let user_id: String
-                let display_name: String
-                let role: String
-            }
-
-            let rows: [MemberRow] = try await supabase
-                .from("household_members")
-                .select()
-                .eq("household_id", value: household.id.uuidString)
-                .execute()
-                .value
-
-            let refreshedMembers = rows.compactMap { row -> HouseholdMember? in
-                guard let id = UUID(uuidString: row.id),
-                      let householdId = UUID(uuidString: row.household_id),
-                      let userId = UUID(uuidString: row.user_id) else { return nil }
-                return HouseholdMember(
-                    id: id,
-                    householdId: householdId,
-                    userId: userId,
-                    displayName: row.display_name,
-                    role: MemberRole(rawValue: row.role) ?? .member
-                )
-            }
-
-            // Update local SwiftData
-            let householdIdString = household.id.uuidString
-            let existingDescriptor = FetchDescriptor<HouseholdMember>(
-                predicate: #Predicate { $0.householdId.uuidString == householdIdString }
-            )
-
-            await MainActor.run {
-                // Remove stale local members
-                if let existing = try? modelContext.fetch(existingDescriptor) {
-                    for member in existing {
-                        modelContext.delete(member)
-                    }
-                }
-                // Insert fresh data
-                for member in refreshedMembers {
-                    modelContext.insert(member)
-                }
-                try? modelContext.save()
-                self.members = refreshedMembers
-            }
-        } catch {
-            // Network failure — keep existing local data
-        }
-    }
-
-    // MARK: - Load Local Household
-
-    /// Loads the user's household from local SwiftData on app launch.
-    func loadLocalHousehold(modelContext: ModelContext) async {
-        guard let userId = await currentUserId() else { return }
-
-        let userIdString = userId
-        let memberDescriptor = FetchDescriptor<HouseholdMember>(
-            predicate: #Predicate { $0.userId.uuidString == userIdString }
-        )
-
-        await MainActor.run {
-            guard let membership = try? modelContext.fetch(memberDescriptor).first else { return }
-
-            let householdIdString = membership.householdId.uuidString
-            let householdDescriptor = FetchDescriptor<Household>(
-                predicate: #Predicate { $0.id.uuidString == householdIdString }
-            )
-
-            if let household = try? modelContext.fetch(householdDescriptor).first {
-                self.currentHousehold = household
-                self.inviteCode = household.isInviteExpired ? nil : household.inviteCode
-
-                let allMembersDescriptor = FetchDescriptor<HouseholdMember>(
-                    predicate: #Predicate { $0.householdId.uuidString == householdIdString }
-                )
-                self.members = (try? modelContext.fetch(allMembersDescriptor)) ?? []
-            }
-        }
-    }
-
-    // MARK: - Remove Member
-
-    /// Removes a member from the household. Owner only.
-    func removeMember(_ member: HouseholdMember, modelContext: ModelContext) async throws {
-        guard let household = currentHousehold else {
-            throw HouseholdError.noHousehold
-        }
-
-        guard member.role != .owner else {
-            throw HouseholdError.ownerCannotLeave
-        }
-
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
-
-        do {
-            try await supabase
-                .from("household_members")
-                .delete()
-                .eq("id", value: member.id.uuidString)
-                .eq("household_id", value: household.id.uuidString)
-                .execute()
-
-            await MainActor.run {
-                modelContext.delete(member)
-                try? modelContext.save()
-                self.members.removeAll { $0.id == member.id }
-                self.errorMessage = nil
-            }
-        } catch {
-            await setError(String(localized: "Failed to remove member. Please try again."))
-            throw HouseholdError.removeFailed
-        }
-    }
-
-    // MARK: - Generate Invite Code
-
-    /// Generates a new invite code for the household (owner only).
-    func generateInviteCode(modelContext: ModelContext) async throws {
-        guard let household = currentHousehold else {
-            throw HouseholdError.noHousehold
-        }
-
-        await setLoading(true)
-        defer { Task { await self.setLoading(false) } }
-
-        do {
-            struct GenerateRequest: Encodable {
-                let householdId: String
-            }
-
-            struct GenerateResponse: Decodable {
-                let code: String
-                let expiresAt: String
-            }
-
-            let result: GenerateResponse = try await supabase.functions
-                .invoke(
-                    "household-invite/generate",
-                    options: .init(body: GenerateRequest(householdId: household.id.uuidString))
-                )
-
-            let expiresAt = ISO8601DateFormatter().date(from: result.expiresAt) ?? Date()
-
-            await MainActor.run {
-                household.inviteCode = result.code
-                household.inviteExpiresAt = expiresAt
-                try? modelContext.save()
-                self.inviteCode = result.code
-                self.errorMessage = nil
-            }
-        } catch {
-            await setError(String(localized: "Failed to generate invite code. Please try again."))
-            throw HouseholdError.generateCodeFailed
-        }
+    /// Account deletion has emptied the store.
+    func forgetHousehold() {
+        currentHousehold = nil
+        members = []
+        inviteCode = nil
+        errorMessage = nil
     }
 
     // MARK: - Computed Properties
 
+    /// Whether the signed-in user owns the household. Decides who sees the owner's
+    /// controls; the server enforces it.
     var isOwner: Bool {
-        guard let household = currentHousehold,
-              let userId = try? supabase.auth.session.user.id else { return false }
-        // Compare owner_id with the internal user ID (not auth ID)
-        // For local check, we compare against members with owner role
-        return members.contains { $0.role == .owner && $0.householdId == household.id }
+        guard let household = currentHousehold, let userId = profile.currentUserId else { return false }
+        return household.ownerId == userId
     }
 
     var hasHousehold: Bool {
@@ -520,97 +282,31 @@ final class HouseholdViewModel {
 
     // MARK: - Helpers
 
-    private func currentUserId() async -> String? {
-        guard let session = try? await supabase.auth.session else { return nil }
-        let authId = session.user.id.uuidString
-        struct UserRow: Decodable { let id: String }
-        let result: [UserRow]? = try? await supabase
-            .from("users")
-            .select("id")
-            .eq("auth_id", value: authId)
-            .execute()
-            .value
-        return result?.first?.id
-    }
-
-    private func currentDisplayName(modelContext: ModelContext) async -> String? {
-        guard let session = try? await supabase.auth.session else { return nil }
-        let authIdString = session.user.id.uuidString
-        let descriptor = FetchDescriptor<UserProfile>(
-            predicate: #Predicate { $0.authId?.uuidString == authIdString }
-        )
-        return try? await MainActor.run {
-            try modelContext.fetch(descriptor).first?.displayName
+    /// Runs one request for the signed-in user. Every failure ends up in `errorMessage`,
+    /// and is thrown so the screen stays open.
+    private func perform(
+        refreshingAfter: Bool = true,
+        _ operation: (UUID) async throws -> Void
+    ) async throws {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            guard let account = signedInAccount() else { throw HouseholdError.notAuthenticated }
+            let userId = try await profile.userId(for: account)
+            try await operation(userId)
+            if refreshingAfter {
+                try await refresh(userId: userId)
+            }
+            householdDidChange()
+        } catch {
+            let problem = HouseholdError(error)
+            errorMessage = problem.localizedDescription
+            throw problem
         }
     }
 
-    @MainActor
-    private func setLoading(_ loading: Bool) {
-        isLoading = loading
-    }
-
-    @MainActor
-    private func setError(_ message: String) {
-        errorMessage = message
-    }
-
-    @MainActor
     func clearError() {
         errorMessage = nil
-    }
-}
-
-// MARK: - Household Errors
-
-enum HouseholdError: LocalizedError {
-    case notAuthenticated
-    case invalidName
-    case invalidCode
-    case codeExpired
-    case householdFull
-    case alreadyMember
-    case noHousehold
-    case notOwner
-    case ownerCannotLeave
-    case createFailed
-    case joinFailed
-    case leaveFailed
-    case deleteFailed
-    case generateCodeFailed
-    case removeFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .notAuthenticated:
-            String(localized: "You must be signed in to manage households.")
-        case .invalidName:
-            String(localized: "Please enter a valid household name.")
-        case .invalidCode:
-            String(localized: "Please enter a valid invite code.")
-        case .codeExpired:
-            String(localized: "This invite code has expired.")
-        case .householdFull:
-            String(localized: "This household is full (maximum 6 members).")
-        case .alreadyMember:
-            String(localized: "You are already a member of this household.")
-        case .noHousehold:
-            String(localized: "No household found.")
-        case .notOwner:
-            String(localized: "Only the household owner can perform this action.")
-        case .ownerCannotLeave:
-            String(localized: "The household owner cannot leave. Delete the household instead.")
-        case .createFailed:
-            String(localized: "Failed to create household. Please try again.")
-        case .joinFailed:
-            String(localized: "Failed to join household. Please check the code and try again.")
-        case .leaveFailed:
-            String(localized: "Failed to leave household. Please try again.")
-        case .deleteFailed:
-            String(localized: "Failed to delete household. Please try again.")
-        case .generateCodeFailed:
-            String(localized: "Failed to generate invite code. Please try again.")
-        case .removeFailed:
-            String(localized: "Failed to remove member. Please try again.")
-        }
     }
 }

@@ -17,9 +17,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Foreground Service for recording & location -->
+    <!-- Keeps the microphone on while a recording continues in the background -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Vibration for haptics -->
@@ -34,6 +33,13 @@
     <!-- Wake lock for background sync -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- US-319: without this Android 11+ hides speech recognizers from the app. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LociateApplication"
         android:allowBackup="false"
@@ -45,12 +51,19 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Lociate"
-        tools:targetApi="35">
+        tools:targetApi="36">
+
+        <!-- CrashReporting starts Sentry itself, with scrubbing, and only when there is a
+             DSN. Sentry's own start-up provider throws at launch when there is none. -->
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
 
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.Lociate"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Lociate.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -68,6 +81,14 @@
                 <data android:scheme="loci" android:host="locus" />
             </intent-filter>
 
+            <!-- US-312: where GoTrue returns after a confirmation or reset e-mail. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lociate" android:host="auth-callback" />
+            </intent-filter>
+
             <!-- https App Links. autoVerify requires
                  https://lociate.app/.well-known/assetlinks.json to list this
                  package and its Play App Signing SHA-256 fingerprint. Paths mirror
@@ -83,6 +104,20 @@
             </intent-filter>
         </activity>
 
+        <!-- US-311: LociateApplication supplies the WorkManager configuration, so the
+             default initializer must not run first. Only that entry is removed; the
+             provider also starts the Supabase SDK and the process lifecycle. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
         <!-- Geofence Broadcast Receiver -->
         <receiver
             android:name=".service.GeofenceBroadcastReceiver"
@@ -92,14 +127,20 @@
             </intent-filter>
         </receiver>
 
-        <!-- Boot Receiver for geofence re-registration -->
+        <!-- Registers geofences again after a reboot or a change of location provider -->
         <receiver
             android:name=".service.BootReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.location.PROVIDERS_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- The Archive button on a place reminder -->
+        <receiver
+            android:name=".service.NoteActionReceiver"
+            android:exported="false" />
 
         <!-- US-197: Firebase Cloud Messaging receiver. Android previously had no
              push transport at all, so household shares and the weekly digest
@@ -120,12 +161,6 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_notification" />
-
-        <!-- Location Foreground Service -->
-        <service
-            android:name=".service.LocationForegroundService"
-            android:foregroundServiceType="location"
-            android:exported="false" />
 
         <!-- Recording Foreground Service -->
         <service

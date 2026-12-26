@@ -4,26 +4,23 @@ import SwiftUI
 /// Captures a new audio file and transcription, returning them via callbacks.
 struct ReRecordView: View {
     @Bindable var recordViewModel: RecordViewModel
-    let onSave: (URL, String) -> Void
+    /// Returns whether the note took over the recording. On false it is kept for another try.
+    let onSave: (URL, String) -> Bool
     let onCancel: () -> Void
-
-    @State private var recordingResult: (url: URL, transcription: String)?
-    @State private var isFinished = false
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.background
-                    .ignoresSafeArea()
-
-                if let result = recordingResult {
+            Group {
+                if let result = recordViewModel.finishedRecording {
                     // Review state: show transcription and confirm
                     reviewView(url: result.url, transcription: result.transcription)
                 } else {
                     // Recording state
-                    recordingStateView
+                    RecordingStage(
+                        viewModel: recordViewModel,
+                        title: String(localized: "Say it again"),
+                        text: String(localized: "The new recording and its text replace the old ones. The note stays where it is.")
+                    ) {}
                 }
             }
             .navigationTitle(String(localized: "Re-record Audio"))
@@ -31,218 +28,62 @@ struct ReRecordView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "Cancel")) {
-                        recordViewModel.cancelRecording()
+                        // `close()` deletes the recording when the screen goes away.
                         onCancel()
                     }
                 }
             }
-            .alert(
-                String(localized: "Recording Error"),
-                isPresented: .init(
-                    get: { recordViewModel.errorMessage != nil },
-                    set: { if !$0 { recordViewModel.clearError() } }
-                )
-            ) {
-                Button(String(localized: "OK")) {
-                    recordViewModel.clearError()
-                }
-            } message: {
-                if let message = recordViewModel.errorMessage {
-                    Text(message)
+            .overlay {
+                if let message = recordViewModel.progressMessage {
+                    RecordingProgressOverlay(message: message)
+                        .allowsHitTesting(false)
                 }
             }
+            .recordingErrorAlert(recordViewModel)
         }
-    }
-
-    // MARK: - Recording State
-
-    private var recordingStateView: some View {
-        VStack(spacing: Theme.Spacing.lg) {
-            Spacer()
-
-            // Live transcription
-            transcriptionArea
-
-            Spacer()
-
-            // Record button
-            RecordButton(
-                isRecording: recordViewModel.isRecording,
-                amplitude: recordViewModel.amplitude
-            ) {
-                Task {
-                    if recordViewModel.isRecording {
-                        if let result = await recordViewModel.stopRecording() {
-                            recordingResult = (url: result.url, transcription: result.transcription)
-                        }
-                    } else {
-                        await recordViewModel.startRecording()
-                    }
-                }
-            }
-
-            // Duration
-            durationLabel
-
-            Spacer()
-                .frame(height: Theme.Spacing.xl)
+        .interactiveDismissDisabled(recordViewModel.hasUnsavedWork)
+        .onAppear {
+            recordViewModel.open()
         }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .overlay {
-            if recordViewModel.isPreparing {
-                preparingOverlay
-            }
-        }
-        .onChange(of: recordViewModel.didReachMaxDuration) { _, reached in
-            if reached {
-                Task {
-                    if let result = await recordViewModel.stopRecording() {
-                        recordingResult = (url: result.url, transcription: result.transcription)
-                    }
-                }
-            }
+        .onDisappear {
+            recordViewModel.close()
         }
     }
 
     // MARK: - Review View
 
     private func reviewView(url: URL, transcription: String) -> some View {
-        VStack(spacing: Theme.Spacing.lg) {
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.md) {
+                Text(String(localized: "Recording Complete"))
+                    .font(.screenTitle)
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
 
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.success)
-
-            Text(String(localized: "Recording Complete"))
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.textPrimary)
-
-            if !transcription.isEmpty {
-                ScrollView {
-                    Text(transcription)
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, Theme.Spacing.md)
-                }
-                .frame(maxHeight: 200)
-                .padding(.horizontal, Theme.Spacing.md)
-            } else {
-                Text(String(localized: "No transcription available"))
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            Spacer()
-
-            VStack(spacing: Theme.Spacing.sm) {
-                Button {
-                    onSave(url, transcription)
-                } label: {
-                    Text(String(localized: "Use This Recording"))
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.primary, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                if let notice = recordViewModel.stopNotice {
+                    RecordingNotice(text: notice)
                 }
 
-                Button {
-                    recordingResult = nil
-                } label: {
-                    Text(String(localized: "Record Again"))
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.primary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
+                TranscriptText(text: transcription)
+                    .card()
+            }
+            .padding(Space.md)
+        }
+        .onPaper()
+        .pinnedActions {
+            Button(String(localized: "Use This Recording")) {
+                if onSave(url, transcription) {
+                    recordViewModel.releaseRecording()
+                } else {
+                    recordViewModel.reportSaveFailure()
                 }
             }
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.lg)
-        }
-    }
+            .buttonStyle(.primary)
 
-    // MARK: - Transcription Area
-
-    private var transcriptionArea: some View {
-        Group {
-            if recordViewModel.isRecording && !recordViewModel.transcription.isEmpty {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        Text(recordViewModel.transcription)
-                            .font(Theme.Typography.body)
-                            .foregroundStyle(Theme.textPrimary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .id("transcriptionEnd")
-                    }
-                    .frame(maxHeight: 200)
-                    .onChange(of: recordViewModel.transcription) {
-                        if reduceMotion {
-                            proxy.scrollTo("transcriptionEnd", anchor: .bottom)
-                        } else {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo("transcriptionEnd", anchor: .bottom)
-                            }
-                        }
-                    }
-                }
-                .transition(.opacity)
-            } else if !recordViewModel.isRecording {
-                Text(String(localized: "Tap to start recording"))
-                    .font(Theme.Typography.headline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .transition(.opacity)
-            } else {
-                Text(String(localized: "Listening..."))
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.textSecondary)
-                    .transition(.opacity)
+            Button(String(localized: "Record Again")) {
+                recordViewModel.discardRecording()
             }
+            .buttonStyle(.secondary)
         }
-        .animation(.easeInOut(duration: 0.3), value: recordViewModel.isRecording)
-        .animation(.easeInOut(duration: 0.3), value: recordViewModel.transcription.isEmpty)
-    }
-
-    // MARK: - Duration Label
-
-    private var durationLabel: some View {
-        Group {
-            if recordViewModel.isRecording {
-                Text(formattedDuration)
-                    .font(.system(.title3, design: .monospaced))
-                    .foregroundStyle(Theme.textSecondary)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel(String(localized: "Recording duration: \(formattedDuration)"))
-            } else {
-                Text(" ")
-                    .font(.system(.title3, design: .monospaced))
-            }
-        }
-        .animation(.easeInOut(duration: 0.3), value: recordViewModel.isRecording)
-    }
-
-    // MARK: - Preparing Overlay
-
-    private var preparingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.3)
-                .ignoresSafeArea()
-
-            ProgressView(String(localized: "Preparing..."))
-                .padding(Theme.Spacing.lg)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-        }
-    }
-
-    // MARK: - Helpers
-
-    private var formattedDuration: String {
-        let totalSeconds = Int(recordViewModel.recordingDuration)
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 }

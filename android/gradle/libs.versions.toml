@@ -1,5 +1,5 @@
 [versions]
-agp = "8.7.3"
+agp = "8.10.1"
 kotlin = "2.1.0"
 ksp = "2.1.0-1.0.29"
 compose-bom = "2024.12.01"
@@ -12,6 +12,7 @@ coroutines = "1.9.0"
 datastore = "1.1.1"
 security-crypto = "1.1.0-alpha06"
 biometric = "1.2.0-alpha05"
+core-splashscreen = "1.0.1"
 play-services-location = "21.3.0"
 media3 = "1.5.1"
 accompanist = "0.36.0"
@@ -22,6 +23,7 @@ ktor = "3.0.3"
 okhttp = "4.12.0"
 serialization = "1.7.3"
 coil = "2.7.0"
+revenuecat = "10.30.7"
 timber = "5.0.1"
 junit = "4.13.2"
 mockk = "1.13.13"
@@ -41,6 +43,7 @@ google-services = "4.4.2"
 sentry = "7.19.1"
 work = "2.10.0"
 hilt-work = "1.2.0"
+ktlint-gradle = "14.2.0"
 
 [libraries]
 # Compose BOM
@@ -58,6 +61,7 @@ compose-animation = { group = "androidx.compose.animation", name = "animation" }
 # Lifecycle
 lifecycle-runtime = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 lifecycle-viewmodel = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+lifecycle-service = { group = "androidx.lifecycle", name = "lifecycle-service", version.ref = "lifecycle" }
 
 # Navigation
 navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
@@ -76,6 +80,7 @@ room-testing = { group = "androidx.room", name = "room-testing", version.ref = "
 # DataStore & Security
 datastore = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "security-crypto" }
+core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "core-splashscreen" }
 biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 
 # Location
@@ -83,6 +88,7 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 
 # Maps
 maps-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "maps-compose" }
+maps-compose-utils = { group = "com.google.maps.android", name = "maps-compose-utils", version.ref = "maps-compose" }
 play-services-maps = { group = "com.google.android.gms", name = "play-services-maps", version.ref = "play-services-maps" }
 
 # Media/Audio
@@ -93,14 +99,17 @@ media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "medi
 supabase-auth = { group = "io.github.jan-tennert.supabase", name = "auth-kt", version.ref = "supabase" }
 supabase-postgrest = { group = "io.github.jan-tennert.supabase", name = "postgrest-kt", version.ref = "supabase" }
 supabase-storage = { group = "io.github.jan-tennert.supabase", name = "storage-kt", version.ref = "supabase" }
-supabase-realtime = { group = "io.github.jan-tennert.supabase", name = "realtime-kt", version.ref = "supabase" }
 
-# Ktor (for Supabase) — OkHttp engine so we can attach CertificatePinner + Interceptors
+# RevenueCat brings its own Play Billing library, so none is declared here
+revenuecat = { group = "com.revenuecat.purchases", name = "purchases", version.ref = "revenuecat" }
+
+# Ktor (for Supabase) — OkHttp engine so we can attach CertificatePinner
 ktor-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
 ktor-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 ktor-serialization = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 
-# OkHttp (declared explicitly; certificate pinning + signing interceptor depend on it)
+# OkHttp (declared explicitly; certificate pinning depends on it)
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 
 # Serialization
@@ -139,6 +148,7 @@ sentry-android = { group = "io.sentry", name = "sentry-android", version.ref = "
 
 # WorkManager
 work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 hilt-work = { group = "androidx.hilt", name = "hilt-work", version.ref = "hilt-work" }
 hilt-work-compiler = { group = "androidx.hilt", name = "hilt-compiler", version.ref = "hilt-work" }
 
@@ -150,3 +160,4 @@ hilt-android = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 google-services = { id = "com.google.gms.google-services", version.ref = "google-services" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-gradle" }

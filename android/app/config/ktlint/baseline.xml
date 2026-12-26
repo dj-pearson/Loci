@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<baseline version="1.0">
+    <file name="src/main/java/app/lociate/android/data/remote/SupabaseClient.kt">
+        <error line="1" column="1" source="standard:filename" />
+    </file>
+    <file name="src/main/java/app/lociate/android/di/DatabaseModule.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/main/java/app/lociate/android/service/SecurityAuditLogger.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/main/java/app/lociate/android/util/HaversineDistance.kt">
+        <error line="21" column="1" source="standard:indent" />
+        <error line="22" column="1" source="standard:indent" />
+    </file>
+    <file name="src/main/java/app/lociate/android/util/NetworkMonitor.kt">
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="28" column="53" source="standard:wrapping" />
+        <error line="28" column="61" source="standard:wrapping" />
+        <error line="40" column="9" source="standard:wrapping" />
+    </file>
+    <file name="src/main/java/app/lociate/android/util/PasswordValidator.kt">
+        <error line="10" column="15" source="standard:enum-wrapping" />
+        <error line="10" column="21" source="standard:enum-wrapping" />
+        <error line="10" column="27" source="standard:enum-wrapping" />
+        <error line="38" column="1" source="standard:indent" />
+        <error line="39" column="1" source="standard:indent" />
+        <error line="41" column="1" source="standard:indent" />
+        <error line="43" column="1" source="standard:indent" />
+    </file>
+    <file name="src/main/java/app/lociate/android/widget/NearbyLociWidget.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/test/java/app/lociate/android/DeepLinkValidatorTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/test/java/app/lociate/android/EntityMapperTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/test/java/app/lociate/android/GeofenceSelectionTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/test/java/app/lociate/android/HaversineDistanceTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/test/java/app/lociate/android/LocusCategoryTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+    <file name="src/test/java/app/lociate/android/PasswordValidatorTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
+</baseline>

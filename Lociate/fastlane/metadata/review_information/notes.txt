@@ -1,0 +1,35 @@
+BACKGROUND LOCATION
+Lociate alerts the user when they come back to a place where they left a voice
+note. The alert has to work while the app is closed, so it needs "Always" location
+access. The app asks for "While Using" first and for "Always" where it explains the
+alerts. Without "Always", recording, the map and playback still work. Location is
+never used for advertising or analytics.
+
+TESTING THE ALERT
+On a device, or in the Simulator from Features > Location > Custom Location:
+1. Complete onboarding and allow location, microphone, speech and notifications.
+2. Record a note and save it. It is pinned to the current location.
+3. Move at least a kilometre away. Wait a minute.
+4. Return to the first location. The alert arrives after iOS reports the arrival,
+   which can take a few minutes. Tap it to open the note.
+A note does not alert while you are still at the place where you saved it, and it
+alerts at most once an hour.
+
+TRANSCRIPTION
+Speech recognition runs on the device only. If the device has no on-device model
+for its language, the note is saved without text and the user can type it.
+
+SUBSCRIPTIONS
+Settings > Manage Subscription opens the plans. Buying and restoring need no
+account. The free plan holds 10 active notes. Search, sync, suggested categories and
+the widget need Premium or Family, and sharing needs Family.
+
+DEMO ACCOUNT
+Sign in with the account above from Settings > Sign In. It has a Family plan,
+several notes and a household, so sharing can be reviewed without a second account.
+
+PRIVACY
+Lociate does not track users, uses no advertising identifier and has no ads. Usage
+events go to TelemetryDeck with a SHA-256 hash of the account ID, and never
+contain notes, audio or locations. Settings > Delete Account removes the account and
+its data.

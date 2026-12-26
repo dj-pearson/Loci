@@ -1,72 +1,65 @@
 package app.lociate.android.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.lociate.android.R
+
+@OptIn(ExperimentalTextApi::class)
+private fun overpass(weight: FontWeight) = Font(
+    R.font.overpass,
+    weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+/**
+ * Overpass descends from the lettering on US road signs, and lociate.app is set in it. Here
+ * it carries the titles. Text to read and to tap stays in the phone's own font, which the
+ * user may have chosen, and which has every script.
+ */
+private val Overpass = FontFamily(
+    overpass(FontWeight.SemiBold),
+    overpass(FontWeight.Bold),
+    overpass(FontWeight.ExtraBold)
+)
+
+private fun title(size: Int, line: Int, weight: FontWeight = FontWeight.Bold) = TextStyle(
+    fontFamily = Overpass,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = (-0.01).em
+)
+
+private fun text(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp
+)
 
 val LociateTypography = Typography(
-    displayLarge = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 41.sp,
-        letterSpacing = 0.25.sp
-    ),
-    headlineLarge = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp
-    ),
-    headlineMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp
-    ),
-    titleLarge = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp
-    ),
-    titleMedium = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.15.sp
-    ),
-    bodyLarge = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 17.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    ),
-    bodyMedium = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.25.sp
-    ),
-    bodySmall = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.4.sp
-    ),
-    labelLarge = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
-    ),
-    labelMedium = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    ),
-    labelSmall = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    )
+    displayLarge = title(40, 46, FontWeight.ExtraBold),
+    displayMedium = title(36, 42, FontWeight.ExtraBold),
+    displaySmall = title(34, 40, FontWeight.ExtraBold),
+    headlineLarge = title(32, 38, FontWeight.ExtraBold),
+    headlineMedium = title(26, 32, FontWeight.ExtraBold),
+    headlineSmall = title(24, 30),
+    titleLarge = title(21, 28),
+    titleMedium = text(17, 23, FontWeight.Medium),
+    titleSmall = text(15, 20, FontWeight.Medium),
+    bodyLarge = text(17, 25),
+    bodyMedium = text(15, 21),
+    bodySmall = text(13, 18),
+    labelLarge = text(15, 20, FontWeight.Medium),
+    labelMedium = text(13, 17, FontWeight.Medium),
+    labelSmall = text(12, 16, FontWeight.Medium)
 )
+
+/** The words of one note, on the two screens that are about them. */
+val NoteTextStyle = text(20, 29)

@@ -56,7 +56,7 @@ vi.mock('../src/middleware/auth.js', () => ({
 // US-215: the Redis probe reads the shared client through rate-limit's accessor.
 // Stubbing it here keeps the health tests off a real Redis instance.
 vi.mock('../src/middleware/rate-limit.js', () => ({
-  getRedisClientForHealthCheck: () =>
+  getRedisClient: () =>
     redisOptions === null
       ? null
       : {
@@ -67,15 +67,20 @@ vi.mock('../src/middleware/rate-limit.js', () => ({
         },
 }));
 
-async function get(options: HealthFakeOptions = {}) {
+const TOKEN = 'health-token';
+
+/** Reads as an operator by default, since only they see which dependency failed. */
+async function get(options: HealthFakeOptions = {}, path = '/', authorization = `Bearer ${TOKEN}`) {
+  process.env.INTERNAL_JOB_TOKEN = TOKEN;
   fake = healthFake(options);
   redisOptions = 'redis' in options ? options.redis : { pingReply: 'PONG' };
   vi.resetModules();
   const route = (await import('../src/routes/health.js')).default;
-  return route.request('/');
+  return route.request(path, { headers: { authorization } });
 }
 
 afterEach(() => {
+  delete process.env.INTERNAL_JOB_TOKEN;
   vi.resetModules();
   vi.restoreAllMocks();
 });
@@ -187,5 +192,24 @@ describe('GET /api/health', () => {
     expect(serialized).not.toMatch(/postgres:\/\//);
     expect(serialized).not.toMatch(/service_role/i);
     expect(serialized).not.toMatch(/SUPABASE_/);
+  });
+
+  it('tells the public only whether it is up', async () => {
+    const response = await get({ databaseError: 'connection refused' }, '/', 'Bearer guess');
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ status: 'degraded' });
+  });
+});
+
+describe('GET /api/health/live', () => {
+  it('is 200 with every dependency down', async () => {
+    const response = await get(
+      { databaseError: 'down', storageError: 'down', authError: 'down', redis: { pingError: 'down' } },
+      '/live'
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ status: 'ok' });
   });
 });

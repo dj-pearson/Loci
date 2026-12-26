@@ -8,13 +8,15 @@
 # CI / PRODUCTION:
 #   scripts/generate-secrets.sh --android creates local.properties from
 #   environment variables during CI builds. See
-#   .github/workflows/android-release.yml for the required GitHub Actions
-#   secrets (SUPABASE_URL, SUPABASE_ANON_KEY, MAPS_API_KEY).
+#   .github/workflows/android-release.yml for the GitHub Actions secrets it needs.
 #
 # HOW THESE ARE READ:
-#   Gradle auto-loads local.properties and exposes each line as a project
-#   property. android/app/build.gradle.kts reads them via
-#   project.findProperty("SUPABASE_URL") and injects them into BuildConfig.
+#   Gradle does NOT load this file by itself. android/app/build.gradle.kts parses
+#   it and resolves each value from here first, then from -P/gradle.properties,
+#   then from an environment variable of the same name, and puts it in BuildConfig.
+#   A release build fails if SUPABASE_URL, SUPABASE_ANON_KEY or MAPS_API_KEY is
+#   missing or still one of the placeholders below, if SUPABASE_URL is not https, or
+#   if the signing values at the end are missing.
 
 # -----------------------------------------------------------------------------
 # Android SDK location (required by Android Gradle Plugin)
@@ -28,7 +30,7 @@
 # -----------------------------------------------------------------------------
 # Base URL for your Supabase instance.
 # Local dev: http://10.0.2.2:8000 (Android emulator loopback to host Docker).
-# Production: https://your-project.supabase.co
+# Production: https://api.lociate.app
 SUPABASE_URL=http://10.0.2.2:8000
 
 # Supabase anonymous (public) key — safe to embed in the client.
@@ -46,24 +48,33 @@ MAPS_API_KEY=your-google-maps-api-key
 # -----------------------------------------------------------------------------
 # Certificate Pinning (optional — leave empty to disable)
 # -----------------------------------------------------------------------------
-# Primary SPKI SHA-256 hash (base64) of the production Supabase server's leaf
-# cert. Generate with:
-#   openssl s_client -connect your-host:443 -servername your-host </dev/null 2>/dev/null \
-#     | openssl x509 -pubkey -noout \
-#     | openssl pkey -pubin -outform DER \
-#     | openssl dgst -sha256 -binary | base64
+# SPKI SHA-256 hashes (base64). Pin an intermediate or root from the server's chain,
+# not the leaf: the leaf's key can change at every renewal, and a pinned app then stops
+# connecting. Print the hash of each certificate in the chain with:
+#   openssl s_client -connect api.lociate.app:443 -servername api.lociate.app \
+#     -showcerts </dev/null 2>/dev/null \
+#     | awk '/BEGIN CERT/{n++} /BEGIN CERT/,/END CERT/{print > ("chain-" n ".pem")}'
+#   for c in chain-*.pem; do openssl x509 -in "$c" -pubkey -noout \
+#     | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64; done
 CERT_PIN_HASH=
 
-# Backup pin — typically an intermediate CA so the app survives leaf rotation.
+# Backup pin, for example a second root, so a CA change does not lock the app out.
 CERT_BACKUP_PIN_HASH=
 
 # -----------------------------------------------------------------------------
-# Request Signing (optional — leave empty to disable)
+# RevenueCat (optional)
 # -----------------------------------------------------------------------------
-# HMAC-SHA256 shared secret for signing sensitive API mutations. Must match
-# REQUEST_SIGNING_KEY on the edge-function server and BuildSecrets.requestSigningKey
-# on iOS. Generate with: openssl rand -hex 32
-REQUEST_SIGNING_KEY=
+# Google Play public SDK key (starts with goog_). Empty means nothing can be bought.
+REVENUECAT_ANDROID_API_KEY=
 
 # Crash reporting (US-199). Empty disables Sentry entirely.
 SENTRY_DSN=
+
+# -----------------------------------------------------------------------------
+# Release signing (only for a release build on this machine)
+# -----------------------------------------------------------------------------
+# KEYSTORE_FILE is relative to android/app. Default: upload-keystore.jks.
+# KEYSTORE_FILE=
+# KEYSTORE_PASSWORD=
+# KEY_ALIAS=
+# KEY_PASSWORD=

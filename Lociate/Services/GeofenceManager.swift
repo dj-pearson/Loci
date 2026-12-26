@@ -3,195 +3,181 @@ import Foundation
 import UIKit
 
 extension Notification.Name {
-    static let locusDidCreate = Notification.Name("LocusDidCreate")
+    /// Posted after any change to the saved notes: create, edit, archive, delete or sync.
+    static let lociDidChange = Notification.Name("LociDidChange")
 }
 
-@Observable
+/// Keeps a region registered around each of the notes nearest the user.
+@MainActor
 final class GeofenceManager {
-    // MARK: - Singleton
+    // MARK: - Dependencies
 
-    static let shared = GeofenceManager()
+    /// The notes that may alert. Returns nil when they cannot be read, in which case the
+    /// regions already registered are left alone.
+    var lociProvider: (() -> [GeofenceTarget]?)?
 
-    // MARK: - Properties
+    /// Called with the note's id when the user enters its region.
+    var onGeofenceEntry: ((UUID) -> Void)?
 
-    private(set) var monitoredRegionIds: Set<String> = []
+    /// Where the phone is, if known.
+    var placeProvider: (() -> GeofencePlan.Place?)?
 
-    private var monitor: CLMonitor?
-    private var initTask: Task<Void, Never>?
-    private var refreshTask: Task<Void, Never>?
-    private var notificationObservers: [Any] = []
+    private let monitor: any RegionMonitoring
+    private let defaults: UserDefaults
 
-    /// The last location used for a geofence refresh, to avoid redundant recalculations.
-    private var lastRefreshLocation: CLLocation?
+    // MARK: - State
 
-    /// Loci supplier closure — set by the app to provide current loci for rotation.
-    /// This avoids GeofenceManager needing direct SwiftData access.
-    var lociProvider: (() -> [Locus])?
+    private static let lastPlaceKey = "loci_geofence_last_place"
+    /// Moving less than this cannot change which notes are nearest in a way that matters.
+    private static let significantMove: Double = 50
 
-    /// Called when a geofence entry event is detected for a locus.
-    /// Set by the app to trigger notification delivery via NotificationService.
-    var onGeofenceEntry: ((Locus) -> Void)?
-
+    private var monitored: [String: GeofenceRegion] = [:]
+    private var openTask: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
+    private var refreshTask: Task<Void, Never>?
+    private var needsRefresh = false
+    private var observers: [any NSObjectProtocol] = []
 
-    // MARK: - Initialization
-
-    private init() {
-        initTask = Task {
-            await self.setupMonitor()
+    /// Where the phone was at the last refresh. Saved, because it tells an arrival from
+    /// having been there all along, and iOS often relaunches the app in between.
+    private var lastPlace: GeofencePlan.Place? {
+        didSet {
+            guard let data = try? JSONEncoder().encode(lastPlace) else { return }
+            defaults.set(data, forKey: Self.lastPlaceKey)
         }
-        observeNotifications()
+    }
+
+    init(monitor: any RegionMonitoring, defaults: UserDefaults = .standard) {
+        self.monitor = monitor
+        self.defaults = defaults
+        lastPlace = defaults.data(forKey: Self.lastPlaceKey)
+            .flatMap { try? JSONDecoder().decode(GeofencePlan.Place.self, from: $0) }
     }
 
     deinit {
-        initTask?.cancel()
-        refreshTask?.cancel()
+        openTask?.cancel()
         eventTask?.cancel()
-        for observer in notificationObservers {
+        refreshTask?.cancel()
+        for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
     }
 
-    // MARK: - Monitor Setup
+    // MARK: - Start
 
-    private func setupMonitor() async {
-        let monitor = await CLMonitor("LociGeofences")
-        self.monitor = monitor
+    /// Opens the monitor and listens. Must run on every launch, including the ones iOS
+    /// makes in the background to deliver an event, so the providers are set first.
+    func start() {
+        guard openTask == nil else { return }
 
-        // Restore tracked identifiers from existing monitor state
-        for identifier in monitor.identifiers {
-            monitoredRegionIds.insert(identifier)
-        }
-
-        // Start listening for geofence events
-        startEventMonitoring(monitor)
-    }
-
-    /// Observes the CLMonitor event stream for geofence entry (`.satisfied`) events.
-    /// When entry is detected, looks up the locus by ID and calls `onGeofenceEntry`.
-    private func startEventMonitoring(_ monitor: CLMonitor) {
-        eventTask?.cancel()
-        eventTask = Task {
-            for try await event in monitor.events {
-                guard !Task.isCancelled else { break }
-
-                // Only act on entry events (state becomes satisfied)
-                guard case .satisfied = event.state else { continue }
-
-                let identifier = event.identifier
-                guard let loci = lociProvider?(),
-                      let locus = loci.first(where: { $0.id.uuidString == identifier })
-                else { continue }
-
-                AnalyticsService.shared.trackGeofenceTriggered()
-                onGeofenceEntry?(locus)
+        openTask = Task { [weak self, monitor] in
+            let entries = await monitor.entries()
+            let regions = await monitor.regions()
+            guard let self else { return }
+            self.monitored = regions
+            self.eventTask = Task { [weak self] in
+                for await identifier in entries {
+                    guard let self else { return }
+                    self.handleEntry(identifier)
+                }
             }
         }
+        observeChanges()
+        requestRefresh()
     }
 
-    private func ensureMonitor() async -> CLMonitor? {
-        if let monitor { return monitor }
-        await initTask?.value
-        return monitor
+    private func handleEntry(_ identifier: String) {
+        guard let id = UUID(uuidString: identifier) else { return }
+        onGeofenceEntry?(id)
     }
 
-    // MARK: - Notification Observers
-
-    private func observeNotifications() {
-        let locationObserver = NotificationCenter.default.addObserver(
-            forName: .locationDidUpdate,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let self,
-                  let location = notification.userInfo?["location"] as? CLLocation else { return }
-            self.scheduleRefresh(from: location.coordinate)
+    private func observeChanges() {
+        let center = NotificationCenter.default
+        for name in [Notification.Name.lociDidChange, UIApplication.willEnterForegroundNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.requestRefresh()
+                }
+            })
         }
-        let locusObserver = NotificationCenter.default.addObserver(
-            forName: .locusDidCreate,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self, let location = self.lastRefreshLocation else { return }
-            self.scheduleRefresh(from: location.coordinate)
-        }
-        let foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self, let location = self.lastRefreshLocation else { return }
-            self.scheduleRefresh(from: location.coordinate)
-        }
-        notificationObservers = [locationObserver, locusObserver, foregroundObserver]
+        observers.append(center.addObserver(forName: .locationDidUpdate, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.locationDidUpdate()
+            }
+        })
     }
 
-    // MARK: - Geofence Rotation
-
-    /// Schedules an async geofence refresh, cancelling any in-flight refresh.
-    private func scheduleRefresh(from coordinate: CLLocationCoordinate2D) {
-        refreshTask?.cancel()
-        refreshTask = Task {
-            guard let loci = lociProvider?() else { return }
-            await refreshGeofences(from: coordinate, loci: loci)
+    private func locationDidUpdate() {
+        if let lastPlace, let place = placeProvider?(), place.distance(to: lastPlace) < Self.significantMove {
+            return
         }
+        requestRefresh()
     }
 
-    /// Recalculates which loci should be monitored based on proximity to the given location.
-    /// Registers the nearest 20 (or fewer) non-archived loci and removes any that fell out of range.
-    func refreshGeofences(from location: CLLocationCoordinate2D, loci: [Locus]) async {
-        guard await ensureMonitor() != nil else { return }
+    // MARK: - Refresh
 
-        lastRefreshLocation = CLLocation(latitude: location.latitude, longitude: location.longitude)
-
-        // Filter to non-archived loci only (personal + shared)
-        let activeLoci = loci.filter { !$0.isArchived }
-
-        // Get nearest N loci sorted by Haversine distance
-        let nearest = activeLoci.nearest(AppConstants.maxGeofences, to: location)
-        let newIds = Set(nearest.map { $0.id.uuidString })
-
-        // Determine which regions to add and remove
-        let toRemove = monitoredRegionIds.subtracting(newIds)
-        let toAdd = nearest.filter { !monitoredRegionIds.contains($0.id.uuidString) }
-
-        // Remove regions no longer in the nearest set
-        for identifier in toRemove {
-            guard let monitor else { break }
-            await monitor.remove(identifier)
-            monitoredRegionIds.remove(identifier)
-        }
-
-        // Register new nearest regions
-        for locus in toAdd {
-            await registerRegion(for: locus)
+    /// Asks for a refresh. Requests made while one is running are served by one more pass,
+    /// so two passes never change the regions at the same time.
+    ///
+    /// Before `start()` this does nothing: there is no monitor yet, and `start()` refreshes.
+    func requestRefresh() {
+        guard let openTask else { return }
+        needsRefresh = true
+        guard refreshTask == nil else { return }
+        refreshTask = Task { [weak self] in
+            await openTask.value
+            while let self, self.needsRefresh, !Task.isCancelled {
+                self.needsRefresh = false
+                await self.applyPlan()
+            }
+            self?.refreshTask = nil
         }
     }
 
-    // MARK: - Region Management
+    /// Refreshes and waits until the regions are up to date.
+    func refresh() async {
+        requestRefresh()
+        await refreshTask?.value
+    }
 
-    func registerRegion(for locus: Locus) async {
-        guard let monitor = await ensureMonitor() else { return }
-        let condition = CLMonitor.CircularGeographicCondition(
-            center: locus.coordinate,
-            radius: AppConstants.geofenceRadius
+    /// Account deletion. Takes down the regions of notes that are gone and forgets where the
+    /// phone was.
+    func forgetDeletedNotes() async {
+        await refresh()
+        lastPlace = nil
+        defaults.removeObject(forKey: Self.lastPlaceKey)
+    }
+
+    private func applyPlan() async {
+        guard let targets = lociProvider?() else { return }
+        let place = placeProvider?()
+        let plan = GeofencePlan.make(
+            targets: targets,
+            monitored: monitored,
+            place: place,
+            previous: lastPlace,
+            radius: AppConstants.geofenceRadius,
+            limit: AppConstants.maxGeofences
         )
-        await monitor.add(condition, identifier: locus.id.uuidString)
-        monitoredRegionIds.insert(locus.id.uuidString)
-    }
 
-    func removeRegion(for locus: Locus) async {
-        guard let monitor = await ensureMonitor() else { return }
-        await monitor.remove(locus.id.uuidString)
-        monitoredRegionIds.remove(locus.id.uuidString)
-    }
-
-    func removeAllRegions() async {
-        guard let monitor = await ensureMonitor() else { return }
-        let ids = monitoredRegionIds
-        for identifier in ids {
+        // Removals first, to stay within the limit throughout.
+        for identifier in plan.removals {
             await monitor.remove(identifier)
+            monitored[identifier] = nil
         }
-        monitoredRegionIds.removeAll()
+        for addition in plan.additions {
+            await monitor.add(addition.region, assumeInside: addition.assumeInside)
+            monitored[addition.region.identifier] = addition.region
+        }
+        if let place {
+            // Stamped with the refresh, not the fix, which may be much older: a note made
+            // since the fix has still been considered here.
+            lastPlace = GeofencePlan.Place(
+                latitude: place.latitude,
+                longitude: place.longitude,
+                accuracy: place.accuracy,
+                date: Date()
+            )
+        }
     }
 }

@@ -1,35 +1,33 @@
 import SwiftUI
-import UIKit
 
-/// US-176: Real subscription management screen replacing the previous
-/// `Text("Manage Subscription")` placeholder in Settings.
+/// The plan the user has, and how to change it (US-176).
 struct ManageSubscriptionView: View {
     @Environment(SubscriptionService.self) private var subscriptionService
 
     @State private var isRestoring = false
-    @State private var restoreError: String?
+    @State private var restoreMessage: String?
     @State private var showPaywall = false
 
     private static let appStoreSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
 
     var body: some View {
-        Form {
+        PaperForm {
             currentPlanSection
             manageSection
             actionsSection
         }
-        .navigationTitle(String(localized: "Subscription"))
+        .navigationTitle(String(localized: "Plan"))
         .navigationBarTitleDisplayMode(.inline)
         .alert(
-            String(localized: "Restore Failed"),
+            String(localized: "Restore Purchases"),
             isPresented: Binding(
-                get: { restoreError != nil },
-                set: { if !$0 { restoreError = nil } }
+                get: { restoreMessage != nil },
+                set: { if !$0 { restoreMessage = nil } }
             )
         ) {
-            Button(String(localized: "OK"), role: .cancel) { restoreError = nil }
+            Button(String(localized: "OK"), role: .cancel) { restoreMessage = nil }
         } message: {
-            Text(restoreError ?? "")
+            Text(restoreMessage ?? "")
         }
         .sheet(isPresented: $showPaywall) {
             PaywallView(subscriptionService: subscriptionService)
@@ -39,41 +37,24 @@ struct ManageSubscriptionView: View {
     // MARK: - Current Plan
 
     private var currentPlanSection: some View {
-        Section(String(localized: "Current Plan")) {
-            HStack(spacing: DesignSystem.Space.md) {
-                RoundedRectangle(cornerRadius: DesignSystem.Radius.md, style: .continuous)
-                    .fill(tierGradient)
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Image(systemName: tierIcon)
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(.white)
-                    )
-                    .elevation(.level1)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tierDisplayName)
-                        .font(.headline)
-                    Text(tierDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-            }
-            .padding(.vertical, DesignSystem.Space.xxs)
+        Section {
+            IdentityRow(
+                title: subscriptionService.currentTier.displayName,
+                subtitle: tierDescription,
+                icon: .symbol(subscriptionService.currentTier.systemImageName)
+            )
         }
     }
 
     // MARK: - Manage
 
     private var manageSection: some View {
-        Section(String(localized: "Manage")) {
+        Section {
             if subscriptionService.currentTier == .free {
                 Button {
                     showPaywall = true
                 } label: {
-                    Label(String(localized: "Upgrade"), systemImage: "crown.fill")
+                    Label(String(localized: "See Plans"), systemImage: "star")
                 }
             } else {
                 Link(destination: Self.appStoreSubscriptionsURL) {
@@ -111,38 +92,14 @@ struct ManageSubscriptionView: View {
 
     // MARK: - Helpers
 
-    private var tierDisplayName: String {
-        switch subscriptionService.currentTier {
-        case .free: String(localized: "Free")
-        case .premium: String(localized: "Premium")
-        case .family: String(localized: "Family")
-        }
-    }
-
     private var tierDescription: String {
         switch subscriptionService.currentTier {
         case .free:
-            String(localized: "Up to 10 loci. Upgrade for sync, AI, and sharing.")
+            String(localized: "Up to \(AppConstants.maxFreeLocis.formatted()) notes, all of them on this iPhone.")
         case .premium:
-            String(localized: "Unlimited loci, AI categorization, cloud sync, widget.")
+            String(localized: "Unlimited notes, sync, search, the widget, and categories picked for you.")
         case .family:
-            String(localized: "Premium for up to 6 household members.")
-        }
-    }
-
-    private var tierIcon: String {
-        switch subscriptionService.currentTier {
-        case .free: "sparkles"
-        case .premium: "crown.fill"
-        case .family: "person.3.fill"
-        }
-    }
-
-    private var tierGradient: LinearGradient {
-        switch subscriptionService.currentTier {
-        case .free: DesignSystem.Gradients.primary
-        case .premium: DesignSystem.Gradients.premium
-        case .family: DesignSystem.Gradients.family
+            String(localized: "Everything in Premium, shared with up to 6 people.")
         }
     }
 
@@ -150,9 +107,12 @@ struct ManageSubscriptionView: View {
         isRestoring = true
         defer { isRestoring = false }
         do {
-            try await subscriptionService.restorePurchases()
+            let tier = try await subscriptionService.restorePurchases()
+            restoreMessage = tier == .free
+                ? SubscriptionService.nothingToRestoreMessage
+                : String(localized: "Your purchases are restored.")
         } catch {
-            restoreError = error.localizedDescription
+            restoreMessage = error.localizedDescription
         }
     }
 }

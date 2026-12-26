@@ -1,0 +1,19 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  heading: string;
+  updated: string;
+}
+const { title, description, heading, updated } = Astro.props;
+---
+
+<BaseLayout title={title} description={description}>
+  <article class="wrap prose pb-24 pt-14 lg:pt-20">
+    <h1>{heading}</h1>
+    <p class="text-ink-2">In effect from {updated}.</p>
+    <slot />
+  </article>
+</BaseLayout>

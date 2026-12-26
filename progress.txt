@@ -379,7 +379,24 @@ full findings and prd.json notes for per-story detail.
 - [x] US-217: launch documentation reconciliation
 - [x] US-219: nothing ever registered geofences on Android
 
-### All 219 stories pass. Remaining launch work is manual (portals, secrets,
+## Phase 16: Getting the Newly-Live Gates Green (US-220 → US-222)
+
+The audit above turned CI on for the first time. Four checks then failed on their
+first real run — three of them my own new gates failing on my own code.
+
+- [x] US-220: SwiftLint's first run — 93 violations, which also skipped Build + Tests
+- [x] US-221: Android CI failed at configuration time; local.properties was never read
+- [x] US-222: two password literals removed, four scanner false positives scoped
+- [x] US-223: the iOS build and the Kotlin compile ran for the first time, and failed
+- [x] US-224: xcodebuild ran, and a floating dependency needed Swift 6
+- [x] US-225: the Android app built; unit tests now 91/91 — Android CI fully green
+- [x] US-226: the app's own Swift compiled for the first time, and had 3 errors
+- [x] US-227: sync reads of an async session, one hiding a privilege-display bug
+- [x] US-228: the Services layer's first compile — 12 errors across 6 files
+- [x] US-229: iOS build green; the tests then found a launch crash
+- [x] US-230: iOS unit tests ran for the first time — Keychain seam for the crypto suite
+
+### All 230 stories pass. Remaining launch work is manual (portals, secrets,
 ### screenshots, real-device verification) — see LAUNCH_CHECKLIST.md.
 
 ### Notes for future iterations
@@ -401,9 +418,101 @@ full findings and prd.json notes for per-story detail.
 25. **Never use `fallbackToDestructiveMigration()`** on Android. It drops every
     table on a schema change, destroying voice notes that had not synced. Add a
     migration to `LociateDatabaseMigrations` instead.
-26. **Wiring is the failure mode, not logic.** This audit found three separate
+26. **Wiring is the failure mode, not logic.** This audit found four separate
     pieces of correct code that nothing ever called: geofence registration, periodic
-    sync, and APNs registration. When adding a service, grep for its caller.
+    sync, APNs registration, and `local.properties` (Gradle never loaded it, so every
+    Android build secret silently fell back to a placeholder). When adding a service
+    or a config file, grep for its caller.
+27. **`swiftlint --strict` makes the `warning` tier the hard limit.** A two-tier
+    threshold in `.swiftlint.yml` is misleading under `--strict`, because the `error`
+    tier is never reached. Keep the size rules single-valued.
+28. **A gate that has never run is not a gate.** Turning the workflow triggers on
+    (US-193) surfaced 93 SwiftLint violations, a configuration-time Gradle failure,
+    and four scanner false positives — none of which were new code. Watch the first
+    real run of any check you add.
+29. **`swiftlint`'s `included: .` resolves relative to the config file**, so
+    `Lociate/.swiftlint.yml` lints the 110 files under `Lociate/` and never the 6 in
+    `LociateTests/`. Those tests are currently unlinted.
+30. **macOS runners have bash 3.2 AND BSD userland.** No `local -n`, no
+    `declare -A`, no `${v,,}`; and no `realpath --relative-to`, `readlink -f`,
+    `sed -i` without an argument, `date -d`, `grep -P`, `stat -c`, or `base64 -w`.
+    `scripts/generate-secrets.sh` is the only script a macos-* job runs — keep it
+    portable. Both incompatibilities in it were found one CI round at a time.
+31. **Commit `Package.resolved`.** It is NOT committed, so every iOS build resolves
+    SPM versions afresh and is not reproducible — that is how a swift-issue-reporting
+    release requiring Swift 6 broke the build. The CI build job uploads the resolved
+    file as the `package-resolved` artifact; download it and commit it to
+    `Lociate/Lociate.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`.
+32. **Robolectric emulates `targetSdk`.** With targetSdk 35 and Robolectric 4.13,
+    every Robolectric test dies at initialization. `app/src/test/resources/`
+    `robolectric.properties` pins `sdk=34`; raise it when Robolectric is upgraded.
+33. **An `Application.onCreate` that schedules work is untestable by default.**
+    Robolectric instantiates the real Application, and `LociateApplication.onCreate`
+    enqueues WorkManager jobs, which throws in a JVM test. Robolectric tests that do
+    not need the app should declare
+    `@Config(application = android.app.Application::class)`.
+34. **Never call an `android.*` framework class from code a JVM unit test exercises.**
+    `android.util.Patterns.EMAIL_ADDRESS` is null off-device, so two tests failed with
+    NPEs rather than assertions. Prefer pure Kotlin for validation logic.
+35. **Do not hardcode an Xcode version or a simulator device name.** Build with
+    `generic/platform=iOS Simulator`; for tests, discover a device from
+    `xcrun simctl list devices available`. The iOS jobs assert Swift >= 6 rather than
+    pinning an Xcode path.
+36. **Deferring SDK setup for launch speed is only safe if nothing built earlier
+    needs it.** `SubscriptionService.init` reached `Purchases.shared` while
+    `RevenueCatConfiguration.configure()` sat in a deferred `.task` — a certain
+    launch crash. A stored-property initializer runs before the `init` body and
+    long before any `.task`.
+37. **A gitignored generated source still has to be in the pbxproj.** The generator
+    walks the filesystem, so `ALWAYS_APP_SOURCES` in `scripts/generate-xcodeproj.py`
+    is what puts `BuildSecrets.swift` in the target. Add to that list, not the walk,
+    for anything generated at build time.
+
+## 2026-12-22: full-platform audit, build round 1
+
+US-231 to US-342 came out of an audit of all six surfaces. Round 1 covered the 70 stories
+US-231..US-285 and US-309..US-323: 53 pass, 17 are partial. Per-story results, including
+what was not verified, are in the `notes` field in prd.json.
+
+38. **`ModelContext.rollback()` does not reset a model already in memory.** The pending
+    write is dropped but the object keeps its new values, so restore the fields yourself
+    (`LocusRepository.change`).
+39. **SwiftLint runs on Linux.** The release zip works with
+    `LINUX_SOURCEKIT_LIB_PATH` pointing at a Swift toolchain's `usr/lib`.
+40. **Branches and pull requests compile iOS on GitHub's hosted Macs**; only master uses
+    the self-hosted one.
+41. **A story passes when something calls the code.** All 219 earlier stories were marked
+    passing while neither app compiled on master.
+
+## 2026-12-22: full-platform audit, build round 2
+
+US-286..US-308 and US-324..US-342, plus the halves round 1 left to the apps. 103 of the
+112 audit stories pass. Open: US-241, 253, 264, 269, 270, 276, 285, 298, 308.
+
+42. **iOS CI photographs every main screen** (light, dark, largest text). Add new screens
+    to `DemoMode.swift` and `.github/scripts/ios-screenshots.sh`.
+43. **Android's sentry-android starts itself from the manifest** and crashes without a DSN.
+    `io.sentry.auto-init=false` stays.
+44. **Ubuntu runners carry one Postgres client version.** Install the one that matches the
+    server from the PostgreSQL project's repository.
+45. **RevenueCat packages are looked up by exact identifier.** The names are in
+    LAUNCH_RUNBOOK.md section 5.5; a package with another name gets no buy button.
+
+## 2026-12-22: independent review of the audit work
+
+Five reviewers who had not written the code reported 39 problems, and later rechecks 8 more.
+All are fixed. 338 of 342 stories pass. US-285 and US-298 wait for checks on an iPhone,
+US-253 for a lawyer, US-308 for branch protection on GitHub.
+
+46. **Several accounts can share a phone.** `isFromHousehold` marks a received note; the
+    author alone doesn't tell. Leaving a household or deleting an account removes only what
+    belongs to it (API_CONTRACT.md section 3).
+47. **Docker resolves a plain service name on every network a container is in.** Coolify has
+    a `redis` of its own, so this stack uses `lociate-*` aliases.
+48. **Coolify before 4.7.7 drops a compose network entry without a value.**
+49. **A new Play app has three signing keys**, and assetlinks.json needs all of them.
+50. **A plan bought before sign-in belongs to an anonymous RevenueCat id.** The apps ask
+    `/api/subscription/refresh` to look it up.
 
 ## Notes for Ralph Iterations
 

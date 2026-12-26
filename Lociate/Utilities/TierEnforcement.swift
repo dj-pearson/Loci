@@ -3,11 +3,12 @@ import SwiftData
 
 enum TierEnforcement {
 
-    /// Checks if the user can create a new locus given their subscription tier.
-    /// Free users are limited to `AppConstants.maxFreeLocis` non-archived, personal loci.
+    /// Whether the user can have one more active note on their plan. Taking a note out of
+    /// the archive counts too, or archiving would be a way round the limit.
+    @MainActor
     static func canCreateLocus(tier: SubscriptionTier, modelContext: ModelContext) -> Bool {
         guard tier == .free else { return true }
-        return personalLociCount(in: modelContext) < AppConstants.maxFreeLocis
+        return ownActiveLociCount(in: modelContext) < AppConstants.maxFreeLocis
     }
 
     /// Checks if AI categorization is available for the given tier.
@@ -37,6 +38,7 @@ enum TierEnforcement {
 
     /// Returns the `BlockedFeature` if a given premium feature is not available,
     /// or `nil` if the feature is accessible.
+    @MainActor
     static func blockedFeature(for feature: PremiumFeature, tier: SubscriptionTier, modelContext: ModelContext? = nil) -> BlockedFeature? {
         switch feature {
         case .unlimitedLoci:
@@ -57,14 +59,20 @@ enum TierEnforcement {
         }
     }
 
-    /// Counts non-archived, personal (not shared) loci in SwiftData.
-    static func personalLociCount(in modelContext: ModelContext) -> Int {
+    /// Counts the notes that use up the free allowance: those the user wrote that are
+    /// neither archived nor deleted, shared with family or not. Notes other people share
+    /// do not count. The server's `enforce_loci_tier_limit` trigger counts the same rows.
+    @MainActor
+    static func ownActiveLociCount(in modelContext: ModelContext) -> Int {
+        ownActiveLociCount(in: modelContext, currentUserId: ProfileService.shared.currentUserId)
+    }
+
+    static func ownActiveLociCount(in modelContext: ModelContext, currentUserId: UUID?) -> Int {
         let descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate<Locus> { locus in
-                locus.isArchived == false && locus.isShared == false
-            }
+            predicate: #Predicate<Locus> { $0.isArchived == false && $0.deletedAt == nil }
         )
-        return (try? modelContext.fetchCount(descriptor)) ?? 0
+        let active = (try? modelContext.fetch(descriptor)) ?? []
+        return active.filter { $0.isWritten(by: currentUserId) }.count
     }
 }
 
@@ -82,7 +90,7 @@ enum BlockedFeature: String, Sendable {
     var title: String {
         switch self {
         case .lociLimit:
-            String(localized: "Loci Limit Reached")
+            String(localized: "Free Limit Reached")
         case .aiCategorization:
             String(localized: "AI Categorization")
         case .cloudSync:
@@ -99,26 +107,17 @@ enum BlockedFeature: String, Sendable {
     var message: String {
         switch self {
         case .lociLimit:
-            String(localized: "You've reached the free limit of \(AppConstants.maxFreeLocis) loci. Upgrade to Premium for unlimited voice notes.")
+            String(localized: "The free plan has room for \(AppConstants.maxFreeLocis.formatted()) notes. Premium has no limit.")
         case .aiCategorization:
-            String(localized: "AI categorization is a Premium feature. Upgrade to automatically organize your loci.")
+            String(localized: "Premium picks a category for each note from what you said.")
         case .cloudSync:
             String(localized: "Cloud sync requires a Premium subscription. Upgrade to back up and sync across devices.")
         case .widget:
-            String(localized: "The home screen widget is a Premium feature. Upgrade to see nearby loci at a glance.")
+            String(localized: "The home screen widget is a Premium feature. Upgrade to see nearby notes at a glance.")
         case .search:
             String(localized: "Full-text search requires a Premium subscription. Upgrade to search all your voice notes.")
         case .familySharing:
-            String(localized: "Family sharing requires a Family plan. Upgrade to share loci with up to 6 family members.")
-        }
-    }
-
-    var requiredTier: SubscriptionTier {
-        switch self {
-        case .familySharing:
-            .family
-        default:
-            .premium
+            String(localized: "Family sharing requires a Family plan. Upgrade to share notes with up to 6 family members.")
         }
     }
 }

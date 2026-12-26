@@ -1,19 +1,21 @@
 package app.lociate.android.di
 
 import android.content.Context
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.GeofencingClient
-import com.google.android.gms.location.LocationServices
-import app.lociate.android.service.AudioCacheManager
-import app.lociate.android.service.AudioRecorderService
+import app.lociate.android.data.remote.SecureCodeVerifierCache
+import app.lociate.android.data.remote.SecureSessionManager
 import app.lociate.android.service.AudioPlayerService
-import app.lociate.android.service.BillingService
+import app.lociate.android.service.AudioRecorderService
 import app.lociate.android.service.LocationService
+import app.lociate.android.service.OnDeviceSpeechEngine
 import app.lociate.android.service.SpeechRecognitionService
 import app.lociate.android.util.HapticManager
 import app.lociate.android.util.LoginAttemptTracker
 import app.lociate.android.util.NetworkMonitor
 import app.lociate.android.util.SecurePreferences
+import app.lociate.android.widget.WidgetUpdater
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.GeofencingClient
+import com.google.android.gms.location.LocationServices
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -39,8 +41,10 @@ object AppModule {
     @Singleton
     fun provideLocationService(
         @ApplicationContext context: Context,
-        fusedLocationClient: FusedLocationProviderClient
-    ): LocationService = LocationService(context, fusedLocationClient)
+        fusedLocationClient: FusedLocationProviderClient,
+        widgetUpdater: WidgetUpdater
+    ): LocationService =
+        LocationService(context, fusedLocationClient, onFix = widgetUpdater::recordLocation)
 
     @Provides
     @Singleton
@@ -50,15 +54,13 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAudioPlayerService(
-        @ApplicationContext context: Context
-    ): AudioPlayerService = AudioPlayerService(context)
+    fun provideAudioPlayerService(): AudioPlayerService = AudioPlayerService()
 
     @Provides
     @Singleton
     fun provideSpeechRecognitionService(
         @ApplicationContext context: Context
-    ): SpeechRecognitionService = SpeechRecognitionService(context)
+    ): SpeechRecognitionService = SpeechRecognitionService(OnDeviceSpeechEngine(context))
 
     @Provides
     @Singleton
@@ -74,6 +76,18 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideSecureSessionManager(
+        securePreferences: SecurePreferences
+    ): SecureSessionManager = SecureSessionManager(securePreferences)
+
+    @Provides
+    @Singleton
+    fun provideSecureCodeVerifierCache(
+        securePreferences: SecurePreferences
+    ): SecureCodeVerifierCache = SecureCodeVerifierCache(securePreferences)
+
+    @Provides
+    @Singleton
     fun provideLoginAttemptTracker(
         securePreferences: SecurePreferences
     ): LoginAttemptTracker = LoginAttemptTracker(securePreferences)
@@ -83,16 +97,4 @@ object AppModule {
     fun provideHapticManager(
         @ApplicationContext context: Context
     ): HapticManager = HapticManager(context)
-
-    @Provides
-    @Singleton
-    fun provideAudioCacheManager(
-        @ApplicationContext context: Context
-    ): AudioCacheManager = AudioCacheManager(context)
-
-    @Provides
-    @Singleton
-    fun provideBillingService(
-        @ApplicationContext context: Context
-    ): BillingService = BillingService(context)
 }

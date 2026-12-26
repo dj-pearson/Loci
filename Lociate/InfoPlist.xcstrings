@@ -12,6 +12,17 @@
         }
       }
     },
+    "NSFaceIDUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lociate uses Face ID to keep your notes locked, and to check it's you before exporting them."
+          }
+        }
+      }
+    },
     "NSLocationAlwaysAndWhenInUseUsageDescription": {
       "extractionState": "manual",
       "localizations": {
@@ -52,6 +63,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lociate uses speech recognition to transcribe your voice notes on-device."
+          }
+        }
+      }
+    },
+    "PinNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lociate needs your precise location to pin this note to the right spot."
           }
         }
       }

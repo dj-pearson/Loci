@@ -91,7 +91,7 @@ describe('structured logging', () => {
 
     log.info('request', {
       authorization: 'Bearer secret-jwt',
-      headers: { cookie: 'session=abc', 'x-request-signature': 'deadbeef' },
+      headers: { cookie: 'session=abc', 'x-revenuecat-webhook-signature': 'deadbeef' },
       user: { apns_token: 'device-token', id: 'safe-to-log' },
       invite_code: 'AB12CD34',
       transcription: 'the spare key is under the mat',
@@ -100,7 +100,7 @@ describe('structured logging', () => {
     const line = logs.out[0] as Record<string, any>;
     expect(line.authorization).toBe('[redacted]');
     expect(line.headers.cookie).toBe('[redacted]');
-    expect(line.headers['x-request-signature']).toBe('[redacted]');
+    expect(line.headers['x-revenuecat-webhook-signature']).toBe('[redacted]');
     expect(line.user.apns_token).toBe('[redacted]');
     expect(line.user.id).toBe('safe-to-log');
     expect(line.invite_code).toBe('[redacted]');
@@ -251,7 +251,7 @@ describe('runScheduledJob', () => {
     const onError = vi.fn();
 
     const result = await runScheduledJob(
-      'analyze-loci',
+      'purge-deleted-loci',
       async () => {
         throw new Error('anthropic 503');
       },
@@ -262,7 +262,7 @@ describe('runScheduledJob', () => {
     expect(logs.err[0]).toMatchObject({
       level: 'error',
       msg: 'cron failed',
-      job: 'analyze-loci',
+      job: 'purge-deleted-loci',
       error: 'anthropic 503',
     });
     expect(onError).toHaveBeenCalledOnce();

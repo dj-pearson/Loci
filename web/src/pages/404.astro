@@ -1,0 +1,30 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import TownDefs from '../components/TownDefs.astro';
+---
+
+<BaseLayout
+  title="Page not found | Lociate"
+  description="There's no page at this address."
+  noindex
+  smartBanner={false}
+>
+  <TownDefs areas={[{ x: 1300, y: 760, w: 1100, h: 560 }]} />
+  <section class="wrap grid items-center gap-10 py-14 lg:grid-cols-2 lg:gap-16 lg:py-24">
+    <div>
+      <h1>Nothing is pinned here.</h1>
+      <p class="mt-6 max-w-[42ch] text-lg">
+        There's no page at this address. The link may be old, or missing a letter.
+      </p>
+      <p class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <a class="btn" href="/">Go to the home page</a>
+        <a class="tap link" href="/support/">Get help</a>
+      </p>
+    </div>
+    <svg class="map aspect-[4/3] w-full rounded-2xl" viewBox="1420 820 600 450" aria-hidden="true">
+      <use href="#town" width="2400" height="1500" />
+      <circle class="map-ring" cx="1720" cy="1045" r="120" stroke-dasharray="7 9" />
+      <circle class="map-you" cx="1720" cy="1045" r="13" />
+    </svg>
+  </section>
+</BaseLayout>

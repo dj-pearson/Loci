@@ -1,164 +1,112 @@
 package app.lociate.android.ui.screen.household
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.hilt.navigation.compose.hiltViewModel
+import app.lociate.android.R
+import app.lociate.android.ui.component.ScrollingScreen
+import app.lociate.android.util.AppConstants
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Open to every plan: the owner's Family plan covers everyone in the household. */
 @Composable
 fun JoinHouseholdScreen(
     onBack: () -> Unit,
-    onUpgradeClick: () -> Unit,
+    onJoined: () -> Unit,
+    onSignInClick: () -> Unit,
     viewModel: HouseholdViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    var inviteCode by remember { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    val invite = state.action.invite
 
-    LaunchedEffect(state.error) {
-        state.error?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearError()
-        }
+    LaunchedEffect(state.action.isDone) {
+        if (state.action.isDone) onJoined()
     }
 
-    LaunchedEffect(state.joinSuccess) {
-        if (state.joinSuccess) {
-            snackbarHostState.showSnackbar("Successfully joined household!")
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Join Household") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Icon(
-                Icons.Default.GroupAdd,
-                contentDescription = null,
-                modifier = Modifier.padding(top = 24.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-
-            Text(
-                "Join a Household",
-                style = MaterialTheme.typography.headlineMedium
-            )
-
-            Text(
-                "Enter the invite code shared by the household owner to join their family group.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-
-            if (state.currentTier == app.lociate.android.domain.model.SubscriptionTier.FREE) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
+    ScrollingScreen(title = stringResource(R.string.household_join), onBack = onBack) {
+        when {
+            state.account == HouseholdAccount.LOADING -> Unit
+            state.account == HouseholdAccount.SIGNED_OUT -> HouseholdSignIn(onSignInClick)
+            invite != null -> {
+                Text(
+                    text = stringResource(R.string.household_join_confirm, invite.householdName),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.household_member_count,
+                        invite.memberCount,
+                        invite.memberCount
                     ),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Text(
+                    text = stringResource(R.string.household_join_what_is_shared),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HouseholdErrorText(state.action.error)
+                Button(
+                    onClick = { viewModel.joinHousehold(code) },
+                    enabled = !state.action.isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Upgrade Required", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "A Premium or Family plan is required to join a household.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Button(onClick = onUpgradeClick, modifier = Modifier.padding(top = 8.dp)) {
-                            Text("Upgrade")
-                        }
-                    }
+                    Text(stringResource(R.string.household_join))
+                }
+                TextButton(onClick = viewModel::forgetInvite, enabled = !state.action.isBusy) {
+                    Text(stringResource(R.string.household_other_code))
                 }
             }
-
-            if (state.joinSuccess) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("Welcome!", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "You've joined ${state.household?.name ?: "the household"}. Shared loci will now appear on your map.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
+            else -> {
+                val isComplete = code.length == AppConstants.INVITE_CODE_LENGTH
+                fun check() {
+                    if (isComplete) viewModel.checkInvite(code)
                 }
-            } else {
-                OutlinedTextField(
-                    value = inviteCode,
-                    onValueChange = { inviteCode = it.uppercase().take(8) },
-                    label = { Text("Invite Code") },
-                    placeholder = { Text("e.g., AB12CD34") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = state.currentTier != app.lociate.android.domain.model.SubscriptionTier.FREE
+                Text(
+                    text = stringResource(R.string.household_join_body),
+                    style = MaterialTheme.typography.bodyLarge
                 )
-
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = HouseholdViewModel.cleanCode(it) },
+                    label = { Text(stringResource(R.string.household_code_label)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { check() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HouseholdErrorText(state.action.error)
                 Button(
-                    onClick = { viewModel.joinHousehold(inviteCode) },
-                    enabled = inviteCode.isNotBlank() && !state.isLoading &&
-                        state.currentTier != app.lociate.android.domain.model.SubscriptionTier.FREE,
+                    onClick = ::check,
+                    enabled = isComplete && !state.action.isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (state.isLoading) {
-                        CircularProgressIndicator()
-                    } else {
-                        Text("Join Household")
-                    }
+                    Text(stringResource(R.string.continue_label))
                 }
             }
         }

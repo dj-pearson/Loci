@@ -2,8 +2,26 @@ import AVFoundation
 import Foundation
 import UIKit
 
+/// What `RecordViewModel` needs from the recorder. A protocol so recording can be tested
+/// without a microphone.
+@MainActor
+protocol AudioRecording: AnyObject {
+    var currentAmplitude: Float { get }
+    /// Called when something other than `stopRecording()` ended the capture: a phone call,
+    /// Siri, an audio system reset or a recorder failure. The file so far is complete.
+    var onInterruption: (() -> Void)? { get set }
+    func requestMicrophonePermission() async -> Bool
+    func startRecording() throws -> URL
+    /// Stops and completes the file. The audio session stays active until `endSession()`.
+    func stopRecording()
+    /// Lets other apps' audio resume. Call once nothing is using the microphone.
+    func endSession()
+    func deleteRecording(at url: URL)
+}
+
+@MainActor
 @Observable
-final class AudioService {
+final class AudioService: NSObject, AudioRecording, AVAudioRecorderDelegate {
     // MARK: - Properties
 
     private(set) var isRecording = false
@@ -12,9 +30,12 @@ final class AudioService {
     private(set) var audioError: AudioError?
     private(set) var permissionStatus: PermissionStatus = .notDetermined
 
+    @ObservationIgnored var onInterruption: (() -> Void)?
+
     private var audioRecorder: AVAudioRecorder?
     private let audioSession = AVAudioSession.sharedInstance()
-    private var amplitudeTimer: Timer?
+    @ObservationIgnored private var amplitudeTimer: Timer?
+    @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     // MARK: - Permission Status
 
@@ -39,8 +60,83 @@ final class AudioService {
 
     // MARK: - Initialization
 
-    init() {
-        permissionStatus = PermissionStatus(from: audioSession.recordPermission)
+    override init() {
+        permissionStatus = PermissionStatus(from: AVAudioSession.sharedInstance().recordPermission)
+        super.init()
+        observeInterruptions()
+    }
+
+    deinit {
+        amplitudeTimer?.invalidate()
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    // MARK: - Interruptions
+
+    private func observeInterruptions() {
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      AVAudioSession.InterruptionType(rawValue: rawType) == .began else { return }
+                MainActor.assumeIsolated {
+                    self?.captureWasInterrupted()
+                }
+            },
+            center.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.captureWasInterrupted()
+                }
+            },
+            // Unplugging a headset normally moves recording to the built-in microphone.
+            // If it stopped the recorder instead, treat it like any other interruption.
+            center.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let recorder = self.audioRecorder, !recorder.isRecording else { return }
+                    self.captureWasInterrupted()
+                }
+            },
+            // A file that was never closed can still be played, but ends a moment early.
+            // This saves the last words when the user swipes the app away.
+            center.addObserver(
+                forName: UIApplication.willTerminateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.audioRecorder?.stop()
+                }
+            },
+        ]
+    }
+
+    private func captureWasInterrupted() {
+        guard isRecording else { return }
+        finishCapture()
+        onInterruption?()
+    }
+
+    nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: (any Error)?) {
+        recorderDidEnd(recorder)
+    }
+
+    /// Also called after our own `stopRecording()`, which `captureWasInterrupted` ignores.
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        recorderDidEnd(recorder)
+    }
+
+    nonisolated private func recorderDidEnd(_ recorder: AVAudioRecorder) {
+        let ended = ObjectIdentifier(recorder)
+        Task { @MainActor in
+            guard self.audioRecorder.map(ObjectIdentifier.init) == ended else { return }
+            self.captureWasInterrupted()
+        }
     }
 
     // MARK: - Audio Session Configuration
@@ -70,14 +166,11 @@ final class AudioService {
     // MARK: - Recording URL Generation
 
     func generateRecordingURL() -> URL {
-        let documentsDirectory = FileManager.default.urls(
-            for: .documentDirectory,
-            in: .userDomainMask
-        ).first!
+        let documentsDirectory = URL.documentsDirectory
 
         let uuid = UUID().uuidString
         let timestamp = Int(Date().timeIntervalSince1970)
-        let fileName = "locus_\(uuid)_\(timestamp).\(AppConstants.Audio.fileExtension)"
+        let fileName = "locus_\(uuid)_\(timestamp).\(AppConstants.Audio.captureExtension)"
 
         return documentsDirectory.appendingPathComponent(fileName)
     }
@@ -99,6 +192,7 @@ final class AudioService {
                 url: url,
                 settings: AppConstants.Audio.recorderSettings
             )
+            audioRecorder?.delegate = self
             audioRecorder?.prepareToRecord()
             currentRecordingURL = url
             return url
@@ -125,7 +219,14 @@ final class AudioService {
         }
 
         recorder.isMeteringEnabled = true
-        recorder.record()
+        guard recorder.record() else {
+            // Happens during a phone call, or when another app holds the microphone.
+            audioRecorder = nil
+            deleteRecording(at: url)
+            endSession()
+            audioError = .recordingFailed("The recorder did not start")
+            throw AudioError.recordingFailed("The recorder did not start")
+        }
         isRecording = true
 
         startAmplitudeTimer()
@@ -137,31 +238,40 @@ final class AudioService {
     }
 
     func stopRecording() {
-        guard isRecording, let recorder = audioRecorder else { return }
-
-        recorder.stop()
-        stopAmplitudeTimer()
-        isRecording = false
-        currentAmplitude = 0.0
-
-        // US-177: Encrypt on a background task so the UI and record sheet animation
-        // are not blocked by CryptoKit work (previously a 50–100ms main-thread freeze).
-        if let url = currentRecordingURL {
-            Task.detached(priority: .utility) {
-                try? AudioEncryptionService.encryptFile(at: url)
-            }
-        }
+        guard isRecording else { return }
+        finishCapture()
 
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.impactOccurred()
     }
 
+    /// Encrypting the file is left to `RecordViewModel`: it has to wait until the
+    /// recording has been transcribed, and must not happen for a discarded one.
+    private func finishCapture() {
+        isRecording = false
+        audioRecorder?.stop()
+        audioRecorder = nil
+        stopAmplitudeTimer()
+        currentAmplitude = 0.0
+    }
+
+    func endSession() {
+        guard !isRecording else { return }
+        try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
     // MARK: - Amplitude Metering
 
     private func startAmplitudeTimer() {
-        amplitudeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            self?.updateAmplitude()
+        stopAmplitudeTimer()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateAmplitude()
+            }
         }
+        // `.common` keeps the level moving while the user scrolls the transcription.
+        RunLoop.main.add(timer, forMode: .common)
+        amplitudeTimer = timer
     }
 
     private func stopAmplitudeTimer() {
@@ -186,23 +296,15 @@ final class AudioService {
 
     // MARK: - Cleanup
 
-    func cleanup() {
-        stopAmplitudeTimer()
-        audioRecorder?.stop()
-        audioRecorder = nil
-        isRecording = false
-        currentAmplitude = 0.0
-        currentRecordingURL = nil
-        try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
     func deleteRecording(at url: URL) {
         try? FileManager.default.removeItem(at: url)
     }
 
     // MARK: - Error Types
 
-    enum AudioError: Equatable {
+    // Must conform to Error — every `throw AudioError.…` in this file failed to
+    // compile without it.
+    enum AudioError: Error, Equatable {
         case microphonePermissionDenied
         case sessionConfigurationFailed(String)
         case recorderCreationFailed(String)

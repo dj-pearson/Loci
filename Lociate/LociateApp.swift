@@ -3,22 +3,29 @@ import SwiftUI
 
 @main
 struct LociateApp: App {
-    let modelContainer: ModelContainer
+    /// Either the notes opened, or the recovery screen is shown.
+    private enum StoreState {
+        case ready(ModelContainer)
+        case failed
+    }
+
+    @State private var store: StoreState
 
     // US-195: required for the APNs device-token callbacks — SwiftUI exposes no
     // equivalent hook, so without this adaptor no push token is ever received.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     @State private var navigationRouter = NavigationRouter()
-    @State private var notificationService = NotificationService()
-    @State private var locationService = LocationService()
-    @State private var biometricService = BiometricLockService()
-    @State private var networkMonitor = NetworkMonitor()
-    // US-176: AuthService is required by SignInView / ReAuthView. Previously it
-    // was never injected, which meant the (stubbed) Sign In link would have
-    // crashed at runtime.
-    @State private var authService = AuthService()
-    @State private var subscriptionService = SubscriptionService()
+    // Owned by AppServices, because alerts need them on launches that show no screen.
+    @State private var notificationService = AppServices.shared.notificationService
+    @State private var locationService = AppServices.shared.locationService
+    @State private var biometricService = Self.makeLock()
+    @State private var privacyShield = PrivacyShield()
+    @State private var networkMonitor = AppServices.shared.networkMonitor
+    @State private var authService = AppServices.shared.authService
+    @State private var subscriptionService = AppServices.shared.subscriptionService
+    @State private var householdViewModel = AppServices.shared.householdViewModel
+    @State private var syncManager = AppServices.shared.syncManager
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -26,95 +33,139 @@ struct LociateApp: App {
         // US-177: Only the minimum required to stand up the main actor + first
         // frame belongs here. Anything that can wait is deferred to `.task` on
         // ContentView so launch-to-interactive is not blocked by SDK network I/O.
-        do {
-            modelContainer = try ModelContainerConfiguration.production()
-        } catch {
-            fatalError("Failed to initialize ModelContainer: \(error.localizedDescription)")
-        }
 
+        // US-199: first, so a store that will not open is reported, and so is a crash
+        // in the deferred launch work. Cheap: no network I/O on this path.
+        CrashReportingService.configure()
         BuildSecretsValidator.validate()
 
-        // US-199: earliest safe point, so a crash in the deferred launch work below
-        // is still reported. Cheap — no network I/O on this path.
-        CrashReportingService.configure()
+        AppAppearance.apply()
+
+        _store = State(initialValue: Self.openStore())
+    }
+
+    private static func makeLock() -> BiometricLockService {
+        #if DEBUG
+        if DemoMode.screen == .locked { return DemoMode.makeLock() }
+        #endif
+        return BiometricLockService()
+    }
+
+    private static func openStore() -> StoreState {
+        do {
+            #if DEBUG
+            if DemoMode.isActive {
+                return .ready(try DemoMode.makeContainer())
+            }
+            #endif
+            let container = try ModelContainerConfiguration.production()
+            // Not left to a view: iOS launches the app without one to deliver an alert.
+            AppServices.shared.attach(container)
+            return .ready(container)
+        } catch {
+            CrashReportingService.capture(error, context: ["operation": "open_store"])
+            return .failed
+        }
     }
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                ContentView()
-                    .environment(navigationRouter)
-                    .environment(notificationService)
-                    .environment(locationService)
-                    .environment(biometricService)
-                    .environment(networkMonitor)
-                    .environment(authService)
-                    .environment(subscriptionService)
-                    .onOpenURL { url in
-                        navigationRouter.handleURL(url)
-                    }
-
-                if biometricService.isLocked {
-                    BiometricLockView(biometricService: biometricService)
-                        .transition(.opacity)
-                }
-
-                // US-175: Cover sensitive content (maps, transcripts, location names)
-                // whenever the app is not .active so the iOS app switcher snapshot
-                // and brief .inactive states (Control Center, Notification Center) do
-                // not leak user data.
-                if scenePhase != .active {
-                    PrivacyScreenOverlay()
-                        .transition(.opacity)
-                        .ignoresSafeArea()
+            Group {
+                switch store {
+                case .ready(let container):
+                    mainView(container: container)
+                case .failed:
+                    StoreRecoveryView(
+                        onRetry: { store = Self.openStore() },
+                        onStartOver: {
+                            try ModelContainerConfiguration.setStoreAside()
+                            // The new store is empty, so sync has to fetch everything again.
+                            SyncStateStore().reset()
+                            store = Self.openStore()
+                        }
+                    )
                 }
             }
-            .animation(.easeInOut(duration: 0.15), value: biometricService.isLocked)
-            .animation(.easeInOut(duration: 0.15), value: scenePhase)
+            .tint(Palette.brand)
+            .onAppear(perform: updateShield)
+            .onChange(of: biometricService.isLocked, updateShield)
             .onChange(of: scenePhase) { _, newPhase in
-                switch newPhase {
-                case .active:
-                    biometricService.lockIfNeeded()
-                    Task {
-                        await notificationService.checkAuthorizationStatus()
-                        // US-195: register once permission exists, and flush any
-                        // token that could not be persisted earlier (offline, or
-                        // obtained before the user signed in).
-                        PushRegistrationService.shared
-                            .registerIfAuthorized(isAuthorized: notificationService.isAuthorized)
-                        await PushRegistrationService.shared.syncPendingToken()
-                    }
-                    notificationService.deliverQueuedNotifications()
-                case .background:
-                    biometricService.recordBackgroundTransition()
-                    // US-178: Purge any plaintext decrypted audio left in /tmp.
-                    AudioEncryptionService.cleanupTempFiles()
-                default:
-                    break
+                scenePhaseDidChange(to: newPhase)
+                privacyShield.update(phase: newPhase, lock: biometricService)
+            }
+        }
+    }
+
+    /// Covers both screens, because the recovery screen can hand out recordings.
+    private func updateShield() {
+        privacyShield.update(phase: scenePhase, lock: biometricService)
+    }
+
+    private func mainView(container: ModelContainer) -> some View {
+        rootView
+            .environment(navigationRouter)
+            .environment(notificationService)
+            .environment(locationService)
+            .environment(biometricService)
+            .environment(networkMonitor)
+            .environment(authService)
+            .environment(subscriptionService)
+            .environment(householdViewModel)
+            .environment(syncManager)
+            .onOpenURL { url in
+                guard AccountLink.isCallback(url) else {
+                    navigationRouter.handleURL(url)
+                    return
+                }
+                Task {
+                    navigationRouter.openAccountLink(await authService.handleAccountLink(url))
                 }
             }
-        }
-        .modelContainer(modelContainer)
+            .modelContainer(container)
     }
-}
 
-/// US-175: Full-screen overlay that masks sensitive UI whenever the scene is not
-/// .active. Renders a branded blurred surface with the app mark.
-private struct PrivacyScreenOverlay: View {
-    var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(.ultraThickMaterial)
-            VStack(spacing: 12) {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.system(size: 44, weight: .semibold))
-                    .foregroundStyle(.tint)
-                Text("Lociate")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-            }
+    @ViewBuilder
+    private var rootView: some View {
+        #if DEBUG
+        if let screen = DemoMode.screen {
+            DemoRootView(screen: screen)
+        } else {
+            ContentView()
         }
-        .accessibilityHidden(true)
+        #else
+        ContentView()
+        #endif
+    }
+
+    private func scenePhaseDidChange(to newPhase: ScenePhase) {
+        switch newPhase {
+        case .active:
+            biometricService.lockIfNeeded()
+            // The phone is unlocked now, so items from older versions can move.
+            KeychainService.migrateBackgroundItemsIfNeeded()
+            subscriptionService.syncIdentity()
+            Task {
+                // First, because it signs out after too long away.
+                await authService.handleForeground()
+                syncManager.syncOnForeground()
+            }
+            Task {
+                await notificationService.checkAuthorizationStatus()
+                // US-195: register once permission exists, and flush any
+                // token that could not be persisted earlier (offline, or
+                // obtained before the user signed in).
+                PushRegistrationService.shared
+                    .registerIfAuthorized(isAuthorized: notificationService.isAuthorized)
+                await PushRegistrationService.shared.syncPendingToken()
+            }
+        case .background:
+            biometricService.recordBackgroundTransition()
+            // US-178: Purge any plaintext decrypted audio left in /tmp.
+            AudioEncryptionService.cleanupTempFiles()
+            syncManager.appDidEnterBackground()
+        default:
+            break
+        }
     }
 }
 
@@ -124,13 +175,13 @@ struct ContentView: View {
     @Environment(LocationService.self) private var locationService
     @Environment(NotificationService.self) private var notificationService
     @Environment(BiometricLockService.self) private var biometricService
-    @Query(filter: #Predicate<Locus> { !$0.isArchived }) private var loci: [Locus]
-    @Query private var householdMembers: [HouseholdMember]
+    // Needed by the deferred launch task, which calls start() once RevenueCat is
+    // configured. LociateApp owns the instance and injects it above.
+    @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(HouseholdViewModel.self) private var householdViewModel
 
-    @State private var selectedTab: AppTab = .map
     @State private var mapViewModel: HomeMapViewModel?
     @State private var settingsViewModel = SettingsViewModel()
-    @State private var householdViewModel = HouseholdViewModel()
     @State private var audioCacheManager = AudioCacheManager()
     @State private var onboardingViewModel = OnboardingViewModel()
 
@@ -155,38 +206,39 @@ struct ContentView: View {
         // RevenueCat, Analytics, and integrity checks never block startup.
         .task(priority: .utility) {
             RevenueCatConfiguration.configure()
+            // Must follow configure() — SubscriptionService.init deliberately does not
+            // touch Purchases.shared, because that traps before configuration.
+            subscriptionService.start()
             AnalyticsService.shared.configure()
             AnalyticsService.shared.trackAppLaunch()
             IntegrityCheckService.shared.performChecks()
+
+            Task.detached(priority: .background) {
+                // Left behind if the app was closed while sharing an export.
+                DataExportService().deleteExports()
+                AudioEncryptionService.migrateUnencryptedFiles { fileName in
+                    RecordingDraftStore().all.contains { $0.fileName == fileName }
+                }
+            }
         }
     }
 
     private var mainAppView: some View {
         @Bindable var router = navigationRouter
 
-        return TabView(selection: $selectedTab) {
+        return TabView(selection: $router.selectedTab) {
             // Map Tab
-            NavigationStack {
-                ZStack(alignment: .top) {
+            NavigationStack(path: $router.mapPath) {
+                Group {
                     if let vm = mapViewModel {
                         HomeMapView(
                             viewModel: vm,
                             navigationRouter: navigationRouter
                         )
                     }
-
-                    if let vm = mapViewModel {
-                        CategoryFilterBar(
-                            selectedCategories: Bindable(vm).selectedCategories,
-                            lociCounts: lociCountsByCategory,
-                            showFamilyLoci: hasHousehold ? Bindable(vm).showFamilyLoci : nil
-                        )
-                        .background(.ultraThinMaterial)
-                    }
                 }
-                .navigationDestination(item: $router.selectedLocusId) { locusId in
-                    LocusDeepLinkView(locusId: locusId)
-                }
+                .toolbar(.hidden, for: .navigationBar)
+                .appRoutes()
             }
             .tabItem {
                 Label(String(localized: "Map"), systemImage: "map.fill")
@@ -196,17 +248,15 @@ struct ContentView: View {
             .accessibilityHint(String(localized: "View voice notes on a map"))
 
             // List Tab
-            NavigationStack {
+            NavigationStack(path: $router.listPath) {
                 if let vm = mapViewModel {
                     LocusListView(
                         viewModel: vm,
                         locationService: locationService,
                         navigationRouter: navigationRouter
                     )
-                    .navigationTitle(String(localized: "Loci"))
-                    .navigationDestination(item: $router.selectedLocusId) { locusId in
-                        LocusDeepLinkView(locusId: locusId)
-                    }
+                    .navigationTitle(String(localized: "Notes"))
+                    .appRoutes()
                 }
             }
             .tabItem {
@@ -217,12 +267,13 @@ struct ContentView: View {
             .accessibilityHint(String(localized: "Browse voice notes in a list"))
 
             // Settings Tab
-            NavigationStack {
+            NavigationStack(path: $router.settingsPath) {
                 SettingsView(
                     viewModel: settingsViewModel,
                     householdViewModel: householdViewModel,
                     biometricService: biometricService
                 )
+                .appRoutes()
             }
             .tabItem {
                 Label(String(localized: "Settings"), systemImage: "gearshape.fill")
@@ -231,57 +282,35 @@ struct ContentView: View {
             .accessibilityLabel(String(localized: "Settings"))
             .accessibilityHint(String(localized: "App preferences and account"))
         }
-        .symbolRenderingMode(.hierarchical)
+        .sheet(item: $router.rootSheet) { sheet in
+            switch sheet {
+            case .paywall(let feature):
+                PaywallView(subscriptionService: subscriptionService, blockedFeature: feature)
+            case .accountLink(let outcome):
+                AccountLinkView(outcome: outcome)
+            }
+        }
         .onAppear {
             if mapViewModel == nil {
                 mapViewModel = HomeMapViewModel(locationService: locationService)
             }
-            navigationRouter.consumePendingDeepLink()
+            navigationRouter.mainScreenDidAppear()
             audioCacheManager.cleanupIfNeeded(modelContext: modelContext)
         }
     }
-
-    private var hasHousehold: Bool {
-        !householdMembers.isEmpty
-    }
-
-    private var lociCountsByCategory: [LocusCategory: Int] {
-        var counts: [LocusCategory: Int] = [:]
-        for locus in loci {
-            counts[locus.category, default: 0] += 1
-        }
-        return counts
-    }
 }
 
-enum AppTab: Hashable {
-    case map
-    case list
-    case settings
-}
-
-/// Resolves a locus ID from deep-link/notification into the full LocusDetailView.
-struct LocusDeepLinkView: View {
-    let locusId: UUID
-
-    @Environment(\.modelContext) private var modelContext
-    @Query private var allLoci: [Locus]
-
-    private var locus: Locus? {
-        allLoci.first { $0.id == locusId }
-    }
-
-    var body: some View {
-        if let locus {
-            LocusDetailView(
-                viewModel: LocusDetailViewModel(locus: locus)
-            )
-        } else {
-            ContentUnavailableView(
-                String(localized: "Locus Not Found"),
-                systemImage: "mappin.slash",
-                description: Text(String(localized: "This note may have been deleted."))
-            )
+private extension View {
+    /// The screens every tab can push. Goes on the root of its navigation stack.
+    func appRoutes() -> some View {
+        navigationDestination(for: AppRoute.self) { route in
+            switch route {
+            case .note(let id):
+                LocusDeepLinkView(locusId: id)
+                    .id(id)
+            case .archivedNotes:
+                ArchivedNotesView()
+            }
         }
     }
 }

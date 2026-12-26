@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node';
 import { log } from './logger.js';
+import { REDACTED, scrubText } from './scrub.js';
 
 /**
  * Error reporting for the edge sidecar (US-199).
@@ -15,8 +16,8 @@ import { log } from './logger.js';
 let initialized = false;
 
 /**
- * Payload keys that must never leave the server. The digest and analyze routes
- * handle transcriptions and coordinates, and the auth routes handle tokens.
+ * Payload keys that must never leave the server. The digest
+ * handles place names, and the authenticated routes handle tokens.
  */
 const SENSITIVE_KEYS = new Set([
   'apns_token',
@@ -35,15 +36,6 @@ const SENSITIVE_KEYS = new Set([
   'token',
   'transcription',
 ]);
-
-const REDACTED = '[redacted]';
-const COORDINATE_PATTERN = /-?\d{1,3}\.\d{4,}/g;
-const EMAIL_PATTERN = /[\w.+-]+@[\w-]+\.[\w.]+/g;
-
-/** Strips coordinates and emails from free text such as an exception message. */
-export function scrubText(text: string): string {
-  return text.replace(EMAIL_PATTERN, REDACTED).replace(COORDINATE_PATTERN, REDACTED);
-}
 
 export function scrubObject(value: unknown, depth = 0): unknown {
   if (depth > 4 || value === null) return value;
@@ -114,12 +106,7 @@ export function captureError(error: unknown, context: Record<string, unknown> = 
   });
 }
 
-/** Whether reporting is active — exposed so /api/health can report configuration. */
-export function isCrashReportingEnabled(): boolean {
-  return initialized;
-}
-
-/** Test seam: resets module state between cases. */
-export function resetCrashReportingForTests(): void {
-  initialized = false;
+/** Sends what is queued. Called on shutdown, before the process exits. */
+export async function flushCrashReporting(timeoutMs: number): Promise<void> {
+  if (initialized) await Sentry.flush(timeoutMs);
 }

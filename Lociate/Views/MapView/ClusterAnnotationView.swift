@@ -1,31 +1,25 @@
 import MapKit
 import SwiftUI
 
+/// Several notes too close together to show apart.
 struct ClusterAnnotationView: View {
     let count: Int
-    let dominantCategory: LocusCategory
     var onTap: (() -> Void)?
 
-    private let size: CGFloat = 44
-
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(dominantCategory.color.opacity(0.85))
-                .frame(width: size, height: size)
-                .overlay(
-                    Circle()
-                        .strokeBorder(.white, lineWidth: 2)
-                )
-                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-
-            Text("\(count)")
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-        }
-        .onTapGesture {
-            onTap?()
-        }
+        Text(count, format: .number)
+            .font(.headline)
+            // The circles must not cover the map they are on.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(Palette.brand)
+            .padding(.horizontal, Space.xs)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(Palette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.brand, lineWidth: 3))
+            .contentShape(Capsule())
+            .onTapGesture {
+                onTap?()
+            }
     }
 }
 
@@ -41,24 +35,16 @@ struct LocusCluster: Identifiable {
         return CLLocationCoordinate2D(latitude: avgLat, longitude: avgLon)
     }
 
-    var dominantCategory: LocusCategory {
-        var counts: [LocusCategory: Int] = [:]
-        for locus in loci {
-            counts[locus.category, default: 0] += 1
-        }
-        return counts.max(by: { $0.value < $1.value })?.key ?? .general
-    }
-
     var boundingRegion: MKCoordinateRegion {
-        guard !loci.isEmpty else {
-            return MKCoordinateRegion()
-        }
         let lats = loci.map(\.latitude)
         let lons = loci.map(\.longitude)
-        let minLat = lats.min()!
-        let maxLat = lats.max()!
-        let minLon = lons.min()!
-        let maxLon = lons.max()!
+        // A single `guard` over the four extremes replaces the `loci.isEmpty` check:
+        // min()/max() return nil for exactly the empty case, so the compiler enforces
+        // what the old force unwraps only assumed.
+        guard let minLat = lats.min(), let maxLat = lats.max(),
+              let minLon = lons.min(), let maxLon = lons.max() else {
+            return MKCoordinateRegion()
+        }
 
         let center = CLLocationCoordinate2D(
             latitude: (minLat + maxLat) / 2,
@@ -79,13 +65,14 @@ enum LocusClusterEngine {
         loci: [Locus],
         region: MKCoordinateRegion,
         screenWidth: CGFloat,
-        thresholdPoints: CGFloat = 60
+        thresholdPoints: CGFloat
     ) -> (singles: [Locus], clusters: [LocusCluster]) {
         guard !loci.isEmpty else { return ([], []) }
 
-        // Convert threshold from screen points to degrees (approximate)
-        let degreesPerPointLat = region.span.latitudeDelta / Double(screenWidth)
+        // Convert the threshold from screen points to degrees. A point is as many meters
+        // north as it is east, and a degree of longitude shrinks towards the poles.
         let degreesPerPointLon = region.span.longitudeDelta / Double(screenWidth)
+        let degreesPerPointLat = degreesPerPointLon * cos(region.center.latitude * .pi / 180)
         let thresholdLat = Double(thresholdPoints) * degreesPerPointLat
         let thresholdLon = Double(thresholdPoints) * degreesPerPointLon
 
@@ -124,9 +111,8 @@ enum LocusClusterEngine {
 
 #Preview {
     HStack(spacing: 20) {
-        ClusterAnnotationView(count: 3, dominantCategory: .food)
-        ClusterAnnotationView(count: 12, dominantCategory: .travel)
-        ClusterAnnotationView(count: 99, dominantCategory: .warning)
+        ClusterAnnotationView(count: 3)
+        ClusterAnnotationView(count: 99)
     }
     .padding()
 }

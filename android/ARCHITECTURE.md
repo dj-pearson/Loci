@@ -1,5 +1,7 @@
 # Lociate Android -- Architecture Document
 
+How to set up Google Play, from the account to production, is in [PLAY_CONSOLE.md](PLAY_CONSOLE.md).
+
 ## 1. Architecture Decision: Native Kotlin/Jetpack Compose
 
 **Decision**: Build the Android app as a fully native Kotlin application using Jetpack Compose, rather than adopting Kotlin Multiplatform (KMP) with shared business logic.
@@ -9,8 +11,6 @@
 - **Platform-specific APIs dominate the codebase.** Lociate's core functionality relies heavily on APIs that have no cross-platform abstraction: `FusedLocationProviderClient` and `GeofencingClient` for location/geofencing, `MediaRecorder` for audio capture, `SpeechRecognizer` for on-device transcription, and `WorkManager` for Doze-compatible background sync. A KMP shared module would need `expect`/`actual` declarations for nearly every service, negating the code-sharing benefit.
 
 - **No shared UI benefit.** iOS uses SwiftUI and Android uses Jetpack Compose. These are fundamentally different UI toolkits. KMP does not share UI code between them (Compose Multiplatform for iOS is experimental and not production-ready for this use case). The UI layer -- which constitutes the majority of app code -- would remain platform-specific regardless.
-
-- **Material 3 Dynamic Color.** Android 12+ supports system-level dynamic theming that adapts the app's color palette to the user's wallpaper. This is a native Android capability with no iOS equivalent, and leveraging it fully requires native Material 3 integration.
 
 - **Simpler dependency graph.** Native Android avoids the Gradle complexity of KMP modules, version alignment issues between Kotlin/Native and JVM targets, and the overhead of maintaining `commonMain`/`androidMain`/`iosMain` source sets for minimal shared code.
 
@@ -24,45 +24,32 @@
 
 | iOS | Android | Notes |
 |-----|---------|-------|
-| CoreLocation + CLMonitor | FusedLocationProviderClient + GeofencingClient | Android supports up to 100 geofences vs iOS 20. No nearest-rotation strategy needed. |
+| CoreLocation + CLMonitor | FusedLocationProviderClient + GeofencingClient | Android supports up to 100 geofences vs iOS 20. The nearest 99 notes are monitored. |
 | SwiftData (`@Model`, `@Query`) | Room (`@Entity`, `@Dao`) | Flow-based reactive queries replace SwiftData's `@Query` macro. |
-| Keychain Services | EncryptedSharedPreferences (AES-256-GCM) | AndroidX Security library. Graceful fallback to standard SharedPreferences on failure. |
+| Keychain Services | EncryptedSharedPreferences (AES-256-GCM) | AndroidX Security library. Holds the Supabase session through `SecureSessionManager`. If the Keystore fails, the file is recreated once; after that, values stay in memory and are never written in the clear. |
 | AVFoundation (AVAudioRecorder/AVAudioPlayer) | MediaRecorder + MediaPlayer | Same M4A/AAC 64kbps mono format. Foreground service required for background recording. |
-| Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognition where available. Falls back to server-based on older devices. |
-| MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Marker` for annotations, `CameraPositionState` for viewport. |
-| WidgetKit + AppIntents | Glance (Jetpack Compose widgets) | Future implementation. Glance uses Compose-like API for RemoteViews. |
-| RevenueCat SDK | Google Play Billing Library | RevenueCat optional for cross-platform receipt unification. |
+| Apple Speech (SFSpeechRecognizer) | Android SpeechRecognizer | On-device recognizer only (Android 12+), so audio never leaves the phone. Without it the user types the transcript. |
+| MapKit + custom Annotations | Google Maps SDK (Compose) | `GoogleMap` composable with `Clustering` from maps-compose-utils, `CameraPositionState` for viewport. |
+| WidgetKit + AppIntents | Glance (Jetpack Compose widgets) | `NearbyLociWidget`, Premium only. `WidgetRefresher` redraws it when notes, the position or the app lock change. With the lock on it shows categories and distances, no text and no place names. |
+| RevenueCat SDK | RevenueCat SDK, on top of Google Play Billing | `EntitlementRepository` holds the one answer to what the user paid for. |
 | supabase-swift | supabase-kt | Same Supabase backend, same API. Ktor engine for HTTP transport. |
 | Observation framework (`@Observable`) | StateFlow / SharedFlow | Kotlin coroutines and Flow replace Apple's Observation/Combine. ViewModels expose `StateFlow`. |
 | Combine publishers | Kotlin Flow | `stateIn(WhileSubscribed(5000))` for lifecycle-aware collection. |
-| BackgroundTasks framework | WorkManager | Doze-compatible deferred work. `CoroutineWorker` for suspend function support. |
-| APNS (Push Notifications) | FCM (Firebase Cloud Messaging) | Same Supabase triggers, different push delivery channel. |
+| BackgroundTasks framework | WorkManager | Doze-compatible deferred work. `CoroutineWorker` for suspend function support. `LociateApplication` supplies the Hilt worker factory, so the default WorkManager initializer is removed in the manifest. |
+| APNS (Push Notifications) | FCM (Firebase Cloud Messaging) | The sidecar sends both. `PushRegistrationService` adds this phone to the account and removes it at sign-out. |
 | `@main` App struct | `@HiltAndroidApp` Application | Hilt for dependency injection vs SwiftUI environment/manual DI. |
-| SwiftUI `NavigationStack` | Compose Navigation (`NavHost`) | Type-safe routes with deep-link support for `loci://locus/{id}`. |
+| SwiftUI `NavigationStack` | Compose Navigation (`NavHost`) | Type-safe routes with deep-link support for `lociate://locus/{id}`. |
 | Swift Concurrency (`async`/`await`) | Kotlin Coroutines (`suspend`, `launch`) | Structured concurrency in both. `viewModelScope` for ViewModel-scoped work. |
 
 ---
 
-## 3. Story Count and Progress
+## 3. Notes and Accounts
 
-The Android implementation spans **12 user stories** (US-153 through US-164):
+A note belongs to the account that was signed in when it was recorded, and it stays on the phone after a sign-out. `SyncRepository` uploads only the notes of the current account. Another account on the same phone can read what was left there, but can't share it, and its sync never removes it.
 
-| Story | Title | Status |
-|-------|-------|--------|
-| US-153 | Project scaffold (Kotlin, Compose, Hilt, Room) | Completed |
-| US-154 | Core services (location, audio, speech, geofencing) | Completed |
-| US-155 | UI foundation (Material 3, navigation, components) | Completed |
-| US-156 | Main screens (Map, List, Recording, Detail, Search, Settings, Auth, Onboarding) | Completed |
-| US-157 | Utility classes (constants, network, security, sanitizer, Haversine) | Completed |
-| US-158 | Security hardening (encrypted storage, cert pinning, biometric, input validation) | Completed |
-| US-159 | Performance optimization (lazy loading, caching, WorkManager sync) | Completed |
-| US-160 | UX polish (animations, haptics, accessibility, error handling) | Completed |
-| US-161 | Supabase integration (auth, sync, storage) | Completed |
-| US-162 | CI/CD (GitHub Actions build, lint, test pipeline) | Remaining |
-| US-163 | Family sharing (household creation, join, member management) | Remaining |
-| US-164 | Monetization (Google Play Billing, tier enforcement) | Remaining |
+`is_from_household` marks a note that came from another member. Only those are removed when the household stops sharing them.
 
-**Summary**: 9 of 12 stories completed. 3 remaining (CI/CD, family sharing, monetization).
+`is_audio_stale` marks a note whose text is newer than its recording, because the author recorded it again on another device. The old recording plays until the new one has been downloaded.
 
 ---
 
@@ -72,10 +59,10 @@ The Android implementation spans **12 user stories** (US-153 through US-164):
 
 Android enforces strict background execution limits starting with Android 8.0 (Oreo) and further tightened by Doze mode:
 
-- **Foreground service required** for continuous location updates during active recording (`RecordingForegroundService`) and geofence monitoring (`LocationForegroundService`).
+- **Foreground service required** to keep the microphone on when the app goes to the background while recording (`RecordingForegroundService`). Geofences need no service: Play Services wakes the app.
 - **WorkManager** is the only reliable mechanism for deferred background work under Doze. `SyncWorker` uses `CoroutineWorker` with network constraints and exponential backoff (3 retries, 15-minute periodic interval).
-- **Boot receiver** (`BootReceiver`) re-registers geofences after device reboot, since Android clears all geofences on restart.
-- `ACCESS_BACKGROUND_LOCATION` permission requires a separate runtime prompt (Android 11+) with justification.
+- **Boot receiver** (`BootReceiver`) re-registers geofences after a reboot or a change of location provider, since Android drops them in both cases.
+- `ACCESS_BACKGROUND_LOCATION` permission requires a separate runtime prompt (Android 11+) with justification. `RemindersScreen` shows the disclosure and asks for foreground, then background, then notifications.
 
 ### Notification Channels
 
@@ -87,16 +74,17 @@ Android 8.0+ requires notification channels. Lociate defines three:
 
 ### Geofence Limit
 
-Android supports **100 simultaneous geofences** per app (vs iOS's 20). This eliminates the need for the nearest-rotation strategy used on iOS. All active loci (up to the free tier limit of 10 or unlimited for premium) can be monitored simultaneously for most users.
+Android supports **100 simultaneous geofences** per app (vs iOS's 20). One is reserved, so up to 99 notes are monitored and most users never need rotation. With more, the nearest 99 are chosen and the reserved geofence covers an area around the user; leaving it picks the nearest notes again.
+
+`GeofenceService.reconcile` compares the notes with `GeofenceRegistry`, which records what is registered because Play Services cannot list it. It then removes and adds only the difference. `LocusRepository` requests this after every save, archive and delete, and `GeofenceRegistrationWorker` retries it on failure. `GeofenceEventHandler` checks each note again before notifying: archived and deleted notes stay quiet, as do notes from the last 30 minutes and notes that rang in the last 4 hours. During quiet hours (`AlertSettings`) it holds the reminder, and `HeldAlertsWorker` delivers it when they end. With place alerts turned off no geofences are registered.
 
 ### Foreground Services
 
-Android requires a persistent notification for foreground services. Two are defined:
+Android requires a persistent notification for foreground services. One is defined:
 
-- **RecordingForegroundService**: Active during voice recording to prevent the OS from killing the process.
-- **LocationForegroundService**: Active during continuous location tracking sessions.
+- **RecordingForegroundService**: Active for as long as `AudioRecorderService.isRecording`, because Android silences the microphone of a background app without it.
 
-Both use `ServiceCompat.startForeground()` with appropriate foreground service types (`FOREGROUND_SERVICE_TYPE_MICROPHONE`, `FOREGROUND_SERVICE_TYPE_LOCATION`).
+It uses `ServiceCompat.startForeground()` with `FOREGROUND_SERVICE_TYPE_MICROPHONE`.
 
 ### PendingIntent Security
 
@@ -111,31 +99,27 @@ All `PendingIntent` instances use `FLAG_IMMUTABLE` to prevent intent mutation at
 **Rationale**:
 
 - **Notification channels**: Required for the three-channel notification strategy. No fallback on API < 26.
-- **Foreground service types**: Needed for recording and location foreground services.
+- **Foreground service types**: Needed for the recording foreground service.
 - **Adaptive icons**: Consistent launcher icon presentation.
 - **Autofill framework**: Better auth UX for sign-in flows.
 - **Wide color gamut and font APIs**: Material 3 theming support.
 - **Device coverage**: Android 8.0+ covers approximately 95%+ of active devices (per Google Play distribution data), making this a practical floor with minimal user exclusion.
 - **AndroidX Security (EncryptedSharedPreferences)**: Requires API 23+, but API 26 aligns with the broader feature requirements above.
 
-**Target SDK**: 35 (latest stable at time of development).
+**Target SDK**: 36.
 
 ---
 
 ## 6. Shared Backend
 
-**No backend changes are required for Android support.**
-
 The Android app connects to the same self-hosted Supabase instance as iOS:
 
 - **PostgreSQL + PostGIS**: Same spatial queries, same RLS policies, same schema.
-- **Supabase Auth**: Email/password auth works identically. Google Sign-In replaces Apple Sign In as the social provider on Android, but both are handled by Supabase Auth's provider abstraction.
+- **Supabase Auth**: Email/password auth works identically. There is no social sign-in on Android.
 - **Supabase Storage**: Same M4A audio file bucket and path structure. Files uploaded from Android are playable on iOS and vice versa.
 - **PostgREST API**: The `supabase-kt` SDK generates the same REST calls as `supabase-swift`. No API changes needed.
 - **Edge Functions**: The Node.js/Hono edge functions (auth rate limiting, etc.) are platform-agnostic and serve both clients.
-- **Sync protocol**: Same conflict resolution strategy (remote-wins for unmodified local records, local-wins for locally modified records). `SyncRepository` implements this matching the iOS `SyncService`.
-
-The only platform-specific backend consideration is push notifications: Android uses FCM instead of APNS. If server-triggered push is added, the Supabase edge functions would need to support both delivery channels.
+- **Sync protocol**: The newest `client_updated_at` wins, and the server decides. [API_CONTRACT.md](../docs/API_CONTRACT.md) has the rules both apps follow, including those for push and for plans.
 
 ---
 
@@ -147,7 +131,7 @@ android/
 ├── build.gradle.kts                # Root Gradle config (Kotlin DSL)
 ├── settings.gradle.kts             # Module and plugin management
 ├── gradle.properties               # Gradle and Android properties
-├── gradle/                         # Gradle wrapper
+├── gradle/                         # Gradle wrapper, versions, hardcoded-strings check
 └── app/
     └── src/main/java/app/lociate/android/
         ├── LociateApplication.kt   # @HiltAndroidApp entry point
@@ -159,7 +143,7 @@ android/
         │   │   └── converter/               # EntityMapper (domain <-> entity)
         │   ├── remote/
         │   │   ├── SupabaseClient.kt        # Supabase-kt SDK configuration
-        │   │   ├── api/                     # AuthRepository, SyncRepository
+        │   │   ├── api/                     # AuthGateway, AuthRepository, ProfileRepository, SyncRepository
         │   │   └── dto/                     # LocusDto (wire format)
         │   └── repository/
         │       └── LocusRepositoryImpl.kt   # Room-backed repository
@@ -180,29 +164,34 @@ android/
         │   ├── SpeechRecognitionService.kt  # On-device STT
         │   ├── SyncWorker.kt               # WorkManager background sync
         │   ├── BootReceiver.kt             # Geofence re-registration
-        │   ├── LocationForegroundService.kt
         │   └── RecordingForegroundService.kt
         ├── ui/
         │   ├── MainActivity.kt             # Edge-to-edge, Hilt
-        │   ├── theme/                      # Material 3, Dynamic Color
+        │   ├── theme/                      # Colors, type and shapes
         │   ├── navigation/                 # LociateNavHost, routes
         │   ├── screen/
         │   │   ├── map/                    # MapScreen, MapViewModel
         │   │   ├── record/                 # RecordingScreen, RecordingViewModel
         │   │   ├── detail/                 # LocusDetailScreen, LocusDetailViewModel
         │   │   ├── search/                 # SearchScreen
+        │   │   ├── archive/                # Archived notes, restore and delete
         │   │   ├── settings/               # SettingsScreen
-        │   │   ├── auth/                   # SignInScreen
-        │   │   ├── onboarding/             # OnboardingScreen
-        │   │   └── household/              # (Future: family sharing)
+        │   │   ├── auth/                   # Sign in, sign up, password reset
+        │   │   ├── onboarding/             # OnboardingScreen (first launch only)
+        │   │   ├── reminders/              # Permission setup for proximity reminders
+        │   │   └── household/              # Create, join and members
         │   └── component/
         │       ├── AudioWaveform.kt        # Canvas-based waveform
-        │       ├── CategoryFilterChips.kt  # Horizontal scroll filter
-        │       ├── CategorySelector.kt     # FlowRow grid
-        │       ├── EmptyStateView.kt       # Empty state placeholder
+        │       ├── BackTopBar.kt           # Title and back, on every screen that is no tab
+        │       ├── CategoryBadge.kt        # Category symbol on its own color
+        │       ├── CategoryChips.kt        # The category filter and the category choice
+        │       ├── EmptyStateView.kt       # Empty states, and the brand mark
         │       ├── ErrorBanner.kt          # Animated error display
         │       ├── LociateMapView.kt       # Google Maps Compose
-        │       └── SkeletonView.kt         # Shimmer loading states
+        │       ├── RecordButton.kt         # The one way to start and stop recording
+        │       ├── ScreenFrame.kt          # Reading width, scrolling and keyboard padding
+        │       ├── SettingsRows.kt         # Section titles, switches and links
+        │       └── SkeletonView.kt         # Loading placeholders
         └── util/
             ├── AppConstants.kt             # Tier limits, geofence config
             ├── NetworkMonitor.kt           # ConnectivityManager + StateFlow
@@ -210,3 +199,15 @@ android/
             ├── InputSanitizer.kt           # XSS prevention, validation
             └── HaversineDistance.kt         # Distance calculations
 ```
+
+## Interface Rules
+
+- **Colors, type and shapes** come only from `ui/theme`. `colors.xml` repeats the few that the splash screen, the notifications and the widget need before Compose runs. The brand blue is the same on every phone: wallpaper colors are not used. `ThemeTest` checks the contrast of every pair in both schemes and that the two files agree.
+- **The typeface** is Overpass (SIL Open Font License), in `res/font`. Its license is in Settings, with the others.
+- **Strings** live in `strings.xml`. `./gradlew :app:checkHardcodedStrings` looks for text written in Kotlin; `lintDebug` runs it first, and also fails on unused strings. Debug builds include the en-XA pseudolocale: choose it as the phone's language to find text that is cut off.
+- **Insets** are consumed once, by `LociateNavHost`. A screen with a top bar leaves the status bar to the bar. A screen with a text field scrolls and pads for the keyboard.
+- **Every route** is opened from the interface by `AppScreensTest`, which also presses everything clickable in Settings, Sign in and the note, and fails if nothing changes. A new screen needs a line in its walk.
+
+## Room Schema Changes
+
+Bump `version` in `LociateDatabase`, add a migration to `LociateDatabaseMigrations.ALL`, build once, and commit the new JSON under `app/schemas`. `LociateDatabaseMigrationTest` runs on the JVM with `testDebugUnitTest` and checks the result against that JSON.

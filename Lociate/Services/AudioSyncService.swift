@@ -1,143 +1,163 @@
 import Foundation
-import Supabase
-import SwiftData
+import os.log
 
-@Observable
+/// Moves recordings to and from storage. Files are encrypted on this device and plain on
+/// the server, where access is controlled by the bucket's policies.
+///
+/// Like `SyncService`, it throws when the server cannot be reached and keeps going when a
+/// single recording is refused.
+@MainActor
 final class AudioSyncService {
-    private(set) var isUploading = false
-    private(set) var isDownloading = false
+    private let store: SyncStore
+    private let remote: any SyncRemote
+    private let states: SyncStateStore
+    private let documentsDirectory: URL
+    private let logger = Logger(subsystem: "app.lociate.ios", category: "AudioSync")
 
-    private let supabase = SupabaseClientProvider.shared
-    private let bucket = "loci-audio"
+    /// The first thing that went wrong with a single recording since `beginPass()`.
+    private(set) var problem: SyncProblem?
+
+    init(
+        store: SyncStore,
+        remote: (any SyncRemote)? = nil,
+        defaults: UserDefaults = .standard,
+        documentsDirectory: URL = .documentsDirectory
+    ) {
+        self.store = store
+        self.remote = remote ?? SupabaseSyncRemote()
+        states = SyncStateStore(defaults: defaults)
+        self.documentsDirectory = documentsDirectory
+    }
+
+    /// `<users.id>/<locus id>.m4a`, both lowercase. Android builds the same string.
+    nonisolated static func remotePath(userId: UUID, locusId: UUID) -> String {
+        "\(userId.uuidString.lowercased())/\(locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
+    }
+
+    func beginPass() {
+        problem = nil
+    }
 
     // MARK: - Upload
 
-    /// Uploads local audio files for synced loci that don't yet have a remote audio URL.
-    func uploadPendingAudio(modelContext: ModelContext) async {
-        guard let userId = await currentUserId() else { return }
+    /// Uploads the user's own recordings that the server does not have yet.
+    func uploadPendingAudio(userId: UUID, scope: SyncScope) async throws {
+        for audio in try await store.audioToUpload(currentUserId: userId, scope: scope) {
+            try Task.checkCancellation()
+            guard let url = LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory),
+                  FileManager.default.fileExists(atPath: url.path) else { continue }
 
-        await MainActor.run { isUploading = true }
-        defer { Task { @MainActor in isUploading = false } }
-
-        // Find synced loci with local audio files
-        let syncedStatus = SyncStatus.synced.rawValue
-        let descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate { $0.syncStatusRawValue == syncedStatus }
-        )
-
-        guard let loci = try? modelContext.fetch(descriptor) else { return }
-
-        for locus in loci {
-            let localURL = URL(fileURLWithPath: locus.audioFileURL)
-
-            // Skip if the audio URL is already a remote URL
-            guard FileManager.default.fileExists(atPath: localURL.path) else { continue }
-
-            let remotePath = "\(userId)/\(locus.id.uuidString).m4a"
-
+            let remotePath = Self.remotePath(userId: userId, locusId: audio.locusId)
+            let data: Data
             do {
-                let data = try Data(contentsOf: localURL)
-
-                try await RetryHelper.withRetry(shouldRetry: RetryHelper.isTransientError) {
-                    try await supabase.storage
-                        .from(bucket)
-                        .upload(
-                            path: remotePath,
-                            file: data,
-                            options: .init(contentType: "audio/mp4", upsert: true)
-                        )
-                }
-
-                // Update the audio URL to include remote path info
-                // Keep local path for offline playback, store remote path in a way that's recoverable
-                await MainActor.run {
-                    locus.updatedAt = Date()
-                }
-            } catch is CancellationError {
-                return
+                data = try await Self.readPlainAudio(at: url)
             } catch {
-                // Will retry on next sync cycle
+                // Locked phone or a damaged file. Neither should hold up the rest.
+                logger.error("Recording could not be read: \(error.localizedDescription, privacy: .public)")
+                problem = problem ?? .server
                 continue
             }
+            do {
+                try await remote.uploadAudio(data, to: remotePath)
+            } catch let rejection as SyncRejection {
+                // No remote path was recorded, so the next pass retries it.
+                logger.error("Audio upload refused: \(rejection.code ?? "none", privacy: .public)")
+                problem = problem ?? .server
+                continue
+            }
+            try await store.didUploadAudio(for: audio.locusId, fileName: audio.fileName, remotePath: remotePath)
         }
-
-        try? modelContext.save()
     }
 
     // MARK: - Download
 
-    /// Downloads audio files that exist remotely but not locally.
-    func downloadMissingAudio(modelContext: ModelContext) async {
-        guard let userId = await currentUserId() else { return }
-
-        await MainActor.run { isDownloading = true }
-        defer { Task { @MainActor in isDownloading = false } }
-
-        let syncedStatus = SyncStatus.synced.rawValue
-        let descriptor = FetchDescriptor<Locus>(
-            predicate: #Predicate { $0.syncStatusRawValue == syncedStatus }
-        )
-
-        guard let loci = try? modelContext.fetch(descriptor) else { return }
-
-        let documentsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let audioDir = documentsDir.appendingPathComponent("audio", isDirectory: true)
-
-        // Ensure audio directory exists
-        try? FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
-
-        for locus in loci {
-            let localPath = audioDir.appendingPathComponent("\(locus.id.uuidString).m4a")
-
-            // Skip if local file already exists
-            guard !FileManager.default.fileExists(atPath: localPath.path) else { continue }
-
-            let remotePath = "\(userId)/\(locus.id.uuidString).m4a"
-
-            do {
-                let data = try await supabase.storage
-                    .from(bucket)
-                    .download(path: remotePath)
-
-                try data.write(to: localPath)
-
-                await MainActor.run {
-                    locus.audioFileURL = localPath.path
-                }
-            } catch {
-                // File may not exist remotely yet, skip
-                continue
+    /// Downloads recordings that exist remotely but not locally, or that were replaced.
+    func downloadMissingAudio(userId: UUID, includingArchived: Bool = false) async throws {
+        let staleAudio = states.load(userId: userId).staleAudio
+        var downloadedCount = 0
+        defer {
+            if downloadedCount > 0 {
+                announceDownload()
             }
         }
 
-        try? modelContext.save()
+        let recordings = try await store.remoteAudio(currentUserId: userId, includingArchived: includingArchived)
+        for audio in recordings {
+            try Task.checkCancellation()
+            if !staleAudio.contains(audio.locusId), localFile(of: audio) != nil { continue }
+            do {
+                if try await download(audio, userId: userId) != nil {
+                    downloadedCount += 1
+                }
+            } catch let rejection as SyncRejection {
+                // The next pass tries again. Often the author's upload is still under way.
+                logger.error("Audio download refused: \(rejection.code ?? "none", privacy: .public)")
+            }
+        }
     }
 
-    // MARK: - Delete
-
-    /// Deletes a remote audio file when a locus is deleted.
-    func deleteRemoteAudio(locusId: UUID) async {
-        guard let userId = await currentUserId() else { return }
-
-        let remotePath = "\(userId)/\(locusId.uuidString).m4a"
-
-        _ = try? await supabase.storage
-            .from(bucket)
-            .remove(paths: [remotePath])
+    /// Fetches one note's recording because the user wants to hear it.
+    ///
+    /// - Returns: The file, or nil if the note has no recording on the server.
+    func downloadAudio(ofNoteWithID id: UUID, userId: UUID) async throws -> URL? {
+        guard let audio = try await store.remoteAudio(ofNoteWithID: id) else { return nil }
+        // A pass may have brought it in the meantime.
+        if let file = localFile(of: audio) { return file }
+        let file = try await download(audio, userId: userId)
+        if file != nil {
+            announceDownload()
+        }
+        return file
     }
 
-    // MARK: - Helpers
+    private func localFile(of audio: LocusAudio) -> URL? {
+        LocusRepository.audioURL(for: audio.fileName, in: documentsDirectory)
+            .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+    }
 
-    private func currentUserId() async -> String? {
-        guard let session = try? await supabase.auth.session else { return nil }
-        let authId = session.user.id.uuidString
-        struct UserRow: Decodable { let id: String }
-        let result: [UserRow]? = try? await supabase
-            .from("users")
-            .select("id")
-            .eq("auth_id", value: authId)
-            .execute()
-            .value
-        return result?.first?.id
+    private func announceDownload() {
+        NotificationCenter.default.post(
+            name: .lociDidChange, object: nil, userInfo: [Notification.isFromSyncKey: true]
+        )
+    }
+
+    /// - Returns: Nil if the note is gone or has other audio by now.
+    private func download(_ audio: LocusAudio, userId: UUID) async throws -> URL? {
+        guard let remotePath = audio.remotePath else { return nil }
+        let fileName = "\(audio.locusId.uuidString.lowercased()).\(AppConstants.Audio.fileExtension)"
+        let destination = documentsDirectory.appendingPathComponent(fileName)
+        let data = try await remote.downloadAudio(from: remotePath)
+        try await Self.writeEncryptedAudio(data, to: destination)
+
+        let result = try await store.didDownloadAudio(
+            for: audio.locusId, remotePath: remotePath, fileName: fileName
+        )
+        switch result {
+        case .unwanted:
+            try? FileManager.default.removeItem(at: destination)
+        case .saved(let oldName):
+            if let old = oldName.flatMap({ LocusRepository.audioURL(for: $0, in: documentsDirectory) }) {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
+        var state = states.load(userId: userId)
+        state.staleAudio.remove(audio.locusId)
+        states.save(state)
+        return result == .unwanted ? nil : destination
+    }
+
+    // MARK: - Files
+
+    // Nonisolated and async, so the disk and crypto work leaves the main thread.
+
+    nonisolated private static func readPlainAudio(at url: URL) async throws -> Data {
+        let data = try Data(contentsOf: url)
+        return AudioEncryptionService.isFileEncrypted(at: url)
+            ? try AudioEncryptionService.decrypt(data: data)
+            : data
+    }
+
+    nonisolated private static func writeEncryptedAudio(_ data: Data, to url: URL) async throws {
+        try AudioEncryptionService.encrypt(data: data).write(to: url, options: .atomic)
     }
 }

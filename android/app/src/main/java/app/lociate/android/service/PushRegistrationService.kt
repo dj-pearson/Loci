@@ -1,137 +1,91 @@
 package app.lociate.android.service
 
-import app.lociate.android.data.remote.SupabaseClientProvider
+import android.content.Context
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.ApiFailure
+import app.lociate.android.data.remote.api.ProfileRemote
+import app.lociate.android.data.remote.api.RemoteSession
 import app.lociate.android.util.SecurePreferences
-import com.google.firebase.messaging.FirebaseMessaging
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.postgrest
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import timber.log.Timber
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import timber.log.Timber
 
 /**
- * Obtains the FCM registration token and keeps `users.fcm_token` in sync (US-197).
+ * Sends the pushes of the account that is signed in on this phone here (US-197, US-331).
+ * The account's other phones are registered on their own and stay so.
  *
- * Mirrors the iOS `PushRegistrationService`: a token obtained while offline or
- * signed out is queued locally and flushed on the next sign-in or connectivity
- * change, and sign-out clears the column server-side so a shared device stops
- * receiving the previous account's notifications.
+ * [reconcile] can be repeated at any time. [PushTokenWorker] runs it once there is a
+ * connection.
  */
 @Singleton
 class PushRegistrationService @Inject constructor(
-    private val supabaseProvider: SupabaseClientProvider,
+    @ApplicationContext private val context: Context,
+    private val tokens: PushTokens,
+    private val profiles: ProfileRemote,
+    private val session: RemoteSession,
     private val securePreferences: SecurePreferences
 ) {
-    private val postgrest get() = supabaseProvider.client.postgrest
-    private val auth get() = supabaseProvider.client.auth
+    private val mutex = Mutex()
+
+    /** `<auth id> <token>`. Not stored: the server may have dropped it since the last start. */
+    private var registered: String? = null
+
+    /** At app start, after a sign-in, and when Firebase has replaced the token. */
+    fun requestReconcile() {
+        if (tokens.isAvailable) PushTokenWorker.enqueue(context)
+    }
+
+    /** @throws IOException or [ApiException] when it has to be repeated. */
+    suspend fun reconcile() = mutex.withLock {
+        if (!tokens.isAvailable) return@withLock
+
+        // Before the next account gets a token: the last one may still be sent to this one.
+        if (securePreferences.getBoolean(KEY_IS_TOKEN_STALE)) {
+            tokens.delete()
+            securePreferences.remove(KEY_IS_TOKEN_STALE)
+        }
+
+        val authId = session.authId() ?: return@withLock
+        val token = tokens.current()
+        if (registered == "$authId $token") return@withLock
+        profiles.registerPushToken(token)
+        registered = "$authId $token"
+    }
 
     /**
-     * Requests a token from FCM.
+     * Call while there is still a session: afterwards nobody may take the phone off the account.
      *
-     * Returns without error when Firebase is not configured: a self-hosted build
-     * with no google-services.json should still run, just without remote push.
+     * When that fails, the account would go on sending its household's notes to a phone it
+     * has left, so the token itself is deleted as soon as there is a connection.
      */
-    suspend fun registerForPush() = withContext(Dispatchers.IO) {
-        val token = try {
-            FirebaseMessaging.getInstance().token.await()
-        } catch (e: Exception) {
-            // Missing google-services.json, no Play Services, or a network failure.
-            // Local geofence notifications are unaffected, so this is not fatal.
-            Timber.w(e, "FCM token unavailable — remote push disabled for this session")
-            return@withContext
+    suspend fun onSignOut() = mutex.withLock {
+        if (!tokens.isAvailable) return@withLock
+        val isCleared = try {
+            val hasSession = session.authId() != null
+            if (hasSession) profiles.unregisterPushToken(tokens.current())
+            hasSession
+        } catch (e: IOException) {
+            Timber.w("Push token not known: ${e.message}")
+            false
+        } catch (e: ApiException) {
+            Timber.w("Push token not cleared: ${e.message}")
+            false
         }
-
-        onTokenReceived(token)
-    }
-
-    /** Called from [LociateMessagingService.onNewToken] and after [registerForPush]. */
-    suspend fun onTokenReceived(token: String) {
-        if (token == securePreferences.getString(KEY_SYNCED_TOKEN)) {
-            Timber.d("FCM token unchanged — nothing to upsert")
-            return
+        registered = null
+        if (!isCleared) {
+            securePreferences.putBoolean(KEY_IS_TOKEN_STALE, true)
+            PushTokenWorker.enqueue(context)
         }
-        securePreferences.putString(KEY_PENDING_TOKEN, token)
-        syncPendingToken()
-    }
-
-    /**
-     * Flushes a queued token. Safe to call repeatedly — no-ops when there is
-     * nothing pending or no session.
-     */
-    suspend fun syncPendingToken() = withContext(Dispatchers.IO) {
-        val token = securePreferences.getString(KEY_PENDING_TOKEN) ?: return@withContext
-        val authId = auth.currentSessionOrNull()?.user?.id
-        if (authId == null) {
-            // Signed out: keep it queued for after the next sign-in rather than
-            // discarding a token FCM will not hand out again.
-            Timber.d("No session — leaving FCM token queued")
-            return@withContext
-        }
-
-        try {
-            postgrest.from("users")
-                .update(JsonObject(mapOf("fcm_token" to JsonPrimitive(token)))) {
-                    filter { eq("auth_id", authId) }
-                }
-            securePreferences.putString(KEY_SYNCED_TOKEN, token)
-            securePreferences.remove(KEY_PENDING_TOKEN)
-            Timber.d("FCM token registered for the current user")
-        } catch (e: Exception) {
-            // Stays pending; retried on the next sign-in, connectivity change, or
-            // app start.
-            Timber.e(e, "Failed to upsert FCM token")
-        }
-    }
-
-    /** Re-binds the current token after a sign-in, since it now belongs to a new account. */
-    suspend fun onSignIn() {
-        val token = securePreferences.getString(KEY_SYNCED_TOKEN)
-            ?: securePreferences.getString(KEY_PENDING_TOKEN)
-        if (token != null) {
-            securePreferences.putString(KEY_PENDING_TOKEN, token)
-            securePreferences.remove(KEY_SYNCED_TOKEN)
-        }
-        syncPendingToken()
-    }
-
-    /**
-     * Clears the column server-side, then locally.
-     *
-     * Order matters: after the session is gone there is no authenticated row to
-     * update, and a stale token keeps delivering the previous account's digests to
-     * this device.
-     */
-    suspend fun onSignOut() = withContext(Dispatchers.IO) {
-        val authId = auth.currentSessionOrNull()?.user?.id
-        if (authId != null) {
-            try {
-                postgrest.from("users")
-                    .update(JsonObject(mapOf("fcm_token" to JsonNull))) {
-                        filter { eq("auth_id", authId) }
-                    }
-                Timber.d("FCM token cleared for the signed-out user")
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to clear FCM token")
-            }
-        }
-        securePreferences.remove(KEY_SYNCED_TOKEN)
-        securePreferences.remove(KEY_PENDING_TOKEN)
-    }
-
-    /** After account deletion the row is already gone; drop local state only. */
-    fun onAccountDeleted() {
-        securePreferences.remove(KEY_SYNCED_TOKEN)
-        securePreferences.remove(KEY_PENDING_TOKEN)
     }
 
     companion object {
-        const val KEY_SYNCED_TOKEN = "push_synced_fcm_token"
-        const val KEY_PENDING_TOKEN = "push_pending_fcm_token"
+        /** Survives a restart: the sign-out may have been offline. */
+        const val KEY_IS_TOKEN_STALE = "push_token_stale"
+
+        fun isWorthRepeating(e: ApiException) = e.failure != ApiFailure.SESSION_ENDED
     }
 }

@@ -1,0 +1,289 @@
+{
+    "tables": {
+        "loci": {
+            "client": {
+                "delete": false,
+                "insert": true,
+                "select": true,
+                "update": true
+            },
+            "columns": [
+                "audio_url",
+                "category",
+                "client_updated_at",
+                "created_at",
+                "created_by_name",
+                "deleted_at",
+                "household_id",
+                "id",
+                "is_archived",
+                "is_shared",
+                "latitude",
+                "location",
+                "location_name",
+                "longitude",
+                "transcription",
+                "updated_at",
+                "user_id"
+            ]
+        },
+        "users": {
+            "client": {
+                "delete": false,
+                "insert": false,
+                "select": true,
+                "update": true
+            },
+            "columns": [
+                "apns_token",
+                "auth_id",
+                "created_at",
+                "digest_enabled",
+                "display_name",
+                "fcm_token",
+                "id",
+                "subscription_tier",
+                "tier_event_at",
+                "timezone",
+                "updated_at"
+            ]
+        },
+        "households": {
+            "client": {
+                "delete": true,
+                "insert": false,
+                "select": true,
+                "update": true
+            },
+            "columns": [
+                "created_at",
+                "id",
+                "invite_code",
+                "invite_expires_at",
+                "name",
+                "owner_id"
+            ]
+        },
+        "push_devices": {
+            "client": {
+                "delete": false,
+                "insert": false,
+                "select": false,
+                "update": false
+            },
+            "columns": [
+                "platform",
+                "registered_at",
+                "token",
+                "user_id"
+            ]
+        },
+        "login_attempts": {
+            "client": {
+                "delete": false,
+                "insert": false,
+                "select": false,
+                "update": false
+            },
+            "columns": [
+                "attempted_at",
+                "email",
+                "failure_reason",
+                "id",
+                "ip_address",
+                "success",
+                "user_agent",
+                "user_id"
+            ]
+        },
+        "household_members": {
+            "client": {
+                "delete": true,
+                "insert": false,
+                "select": true,
+                "update": false
+            },
+            "columns": [
+                "display_name",
+                "household_id",
+                "id",
+                "joined_at",
+                "role",
+                "user_id"
+            ]
+        },
+        "revenuecat_events": {
+            "client": {
+                "delete": false,
+                "insert": false,
+                "select": false,
+                "update": false
+            },
+            "columns": [
+                "event_id",
+                "event_timestamp",
+                "received_at",
+                "type",
+                "user_id"
+            ]
+        },
+        "share_notifications": {
+            "client": {
+                "delete": false,
+                "insert": false,
+                "select": false,
+                "update": false
+            },
+            "columns": [
+                "claimed_at",
+                "household_id",
+                "locus_id"
+            ]
+        }
+    },
+    "buckets": [
+        "loci-audio"
+    ],
+    "functions": {
+        "current_user_id": {
+            "args": [
+            ],
+            "client": true
+        },
+        "push_devices_of": {
+            "args": [
+                "p_user_id"
+            ],
+            "client": false
+        },
+        "create_household": {
+            "args": [
+                "p_name"
+            ],
+            "client": true
+        },
+        "health_check_ping": {
+            "args": [
+            ],
+            "client": false
+        },
+        "purge_deleted_loci": {
+            "args": [
+                "p_ids",
+                "p_retention_days"
+            ],
+            "client": false
+        },
+        "register_push_token": {
+            "args": [
+                "p_platform",
+                "p_token"
+            ],
+            "client": true
+        },
+        "weekly_digest_batch": {
+            "args": [
+                "p_now",
+                "p_after",
+                "p_limit",
+                "p_ignore_schedule"
+            ],
+            "client": false
+        },
+        "expired_deleted_loci": {
+            "args": [
+                "p_retention_days",
+                "p_limit"
+            ],
+            "client": false
+        },
+        "can_read_shared_audio": {
+            "args": [
+                "p_name"
+            ],
+            "client": true
+        },
+        "hook_password_attempt": {
+            "args": [
+                "event"
+            ],
+            "client": false
+        },
+        "unregister_push_token": {
+            "args": [
+                "p_token"
+            ],
+            "client": true
+        },
+        "apply_revenuecat_event": {
+            "args": [
+                "p_event_id",
+                "p_type",
+                "p_app_user_ids",
+                "p_tier",
+                "p_event_timestamp_ms"
+            ],
+            "client": false
+        },
+        "cleanup_auth_audit_log": {
+            "args": [
+                "p_retention_days"
+            ],
+            "client": false
+        },
+        "cleanup_login_attempts": {
+            "args": [
+                "p_retention_days"
+            ],
+            "client": false
+        },
+        "sync_subscription_tier": {
+            "args": [
+                "p_auth_id",
+                "p_tier",
+                "p_checked_at"
+            ],
+            "client": false
+        },
+        "accept_household_invite": {
+            "args": [
+                "p_code",
+                "p_user_id"
+            ],
+            "client": false
+        },
+        "claim_share_notification": {
+            "args": [
+                "p_locus_id",
+                "p_user_id"
+            ],
+            "client": false
+        },
+        "apply_revenuecat_transfer": {
+            "args": [
+                "p_event_id",
+                "p_from",
+                "p_to",
+                "p_event_timestamp_ms"
+            ],
+            "client": false
+        },
+        "delete_auth_audit_entries": {
+            "args": [
+                "p_auth_id",
+                "p_email"
+            ],
+            "client": false
+        },
+        "current_user_household_ids": {
+            "args": [
+            ],
+            "client": true
+        },
+        "current_user_owned_household_ids": {
+            "args": [
+            ],
+            "client": true
+        }
+    }
+}
