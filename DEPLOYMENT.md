@@ -391,7 +391,7 @@ the next push brings the problem back.
 
 | Secret | When | How |
 |---|---|---|
-| `APPLE_SECRET` (Coolify) | every 5 months; Apple rejects it after 6 | `LAUNCH_RUNBOOK.md` §7, then redeploy. Signing in keeps working with an expired one, but deleting an account no longer revokes its Apple grant |
+| `APPLE_SECRET` (Coolify) | every 5 months; Apple rejects it after 6 | `LAUNCH_RUNBOOK.md` §7, then redeploy. In production the edge sidecar refuses to start without it, and `/api/health` reports its expiry and answers 503 once it has expired |
 | `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH` | before the server's CA or intermediate changes | See below |
 | `IOS_ASC_KEY_BASE64` with `IOS_ASC_KEY_ID` | yearly, or when someone leaves | Create the new key, update both secrets, run TestFlight by hand, revoke the old key. The other apps share it, so update their secrets too |
 | `IOS_DEV_CERT_BASE64`, `IOS_DEV_CERT_PASSWORD` | before the certificate expires (one year) | [Section 2.3](#23-development-certificate) |

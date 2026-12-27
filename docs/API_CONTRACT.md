@@ -116,7 +116,12 @@ granted: deletes are soft.
 
 `id, name, owner_id, invite_code, invite_expires_at, created_at`. Visible to members and
 the owner. The owner may PATCH `name` and may DELETE the row. Creation goes through
-`create_household`; invite columns are written only by the edge routes.
+`create_household`. Invite codes live in `household_invites` (migration 021), which no
+client can read: `invite_code` and `invite_expires_at` carry values only for the owner and
+are null for every other member. Codes are written only by the edge routes.
+
+When an owner's account is deleted, each household they own passes to the member who
+joined first (migration 022); it is deleted only when no member is left.
 
 ### household_members
 
