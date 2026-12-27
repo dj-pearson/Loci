@@ -26,7 +26,7 @@ const wellKnown = resolve(here, '..', 'public', '.well-known');
 
 const IOS_BUNDLE_ID = 'app.lociate.ios';
 const ANDROID_PACKAGE = 'app.lociate.android';
-const PATHS = ['/open/*', '/locus/*'];
+const PATHS = ['/open/*', '/locus/*', '/invite/*'];
 
 const isProduction =
   process.env.CF_PAGES === '1' || process.env.NODE_ENV === 'production';
@@ -44,7 +44,9 @@ function required(name, placeholder, format, expected) {
   if (isProduction) {
     console.error(
       `[association] ${name} is not set. Universal links / App Links cannot be ` +
-        `verified without it. Set it under [vars] in web/wrangler.toml.`
+        `verified without it. Set it under [vars] in web/wrangler.toml, commit, and push ` +
+        `to the Pages production branch (develop). The value is public. LAUNCH_CHECKLIST.md ` +
+        `section 9a says where to find it.`
     );
     process.exit(1);
   }
