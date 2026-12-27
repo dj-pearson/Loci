@@ -144,8 +144,9 @@ enum AudioEncryptionService {
         let encryptedData = try Data(contentsOf: url)
         let plainData = try decrypt(data: encryptedData)
 
-        let tempDir = FileManager.default.temporaryDirectory
-        let tempURL = tempDir.appendingPathComponent(UUID().uuidString + ".\(AppConstants.Audio.fileExtension)")
+        try FileManager.default.createDirectory(at: decryptedDirectory, withIntermediateDirectories: true)
+        let tempURL = decryptedDirectory
+            .appendingPathComponent(UUID().uuidString + ".\(AppConstants.Audio.fileExtension)")
         try plainData.write(to: tempURL)
 
         registerTempFile(at: tempURL)
@@ -154,7 +155,14 @@ enum AudioEncryptionService {
 
     // MARK: - US-178: Temp File Tracking
 
-    /// Concurrent-safe set of decrypted audio temp files awaiting cleanup.
+    /// Where decrypted copies go, apart from everything else in the temporary directory,
+    /// so a sweep can tell them from exports and other apps' files.
+    static let decryptedDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("decrypted-audio", isDirectory: true)
+
+    /// Decrypted copies still leased by whoever asked for them: a player that is open,
+    /// a draft being transcribed, a share sheet. Each holder ends its lease with
+    /// `releaseTempFile(at:)`, which deletes the file.
     private static let tempFilesLock = NSLock()
     private static var trackedTempFiles: Set<URL> = []
 
@@ -176,9 +184,40 @@ enum AudioEncryptionService {
         }
     }
 
-    /// Removes every tracked decrypted audio temp file. Called from
-    /// `LociateApp` when the scene enters the background and on app shutdown so
-    /// plaintext audio never survives the active session.
+    /// Whether a decrypted copy is still in use.
+    static func isLeased(_ url: URL) -> Bool {
+        tempFilesLock.lock()
+        defer { tempFilesLock.unlock() }
+        return trackedTempFiles.contains(url)
+    }
+
+    /// Deletes decrypted copies nobody holds: ones a crash or an ended process left
+    /// behind. Leased ones stay, because going to the background must not pull a file
+    /// out from under playback, a draft's transcription or a share sheet. Called from
+    /// `LociateApp` when the scene enters the background.
+    ///
+    /// - Returns: How many files were deleted.
+    @discardableResult
+    static func cleanupUnleasedTempFiles() -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: decryptedDirectory, includingPropertiesForKeys: nil
+        )) ?? []
+        tempFilesLock.lock()
+        // By name: the directory listing may spell the path differently (/private/var).
+        let leased = Set(trackedTempFiles.map(\.lastPathComponent))
+        tempFilesLock.unlock()
+
+        var deleted = 0
+        for file in files where !leased.contains(file.lastPathComponent) {
+            if (try? FileManager.default.removeItem(at: file)) != nil {
+                deleted += 1
+            }
+        }
+        return deleted
+    }
+
+    /// Removes every decrypted copy, leased or not. For account deletion, where nothing
+    /// may survive; going to the background uses `cleanupUnleasedTempFiles()`.
     static func cleanupTempFiles() {
         tempFilesLock.lock()
         let files = trackedTempFiles
@@ -187,6 +226,7 @@ enum AudioEncryptionService {
         for url in files {
             try? FileManager.default.removeItem(at: url)
         }
+        _ = cleanupUnleasedTempFiles()
     }
 
     /// Whether a file holds something other than plain audio. False for a file that is

@@ -175,6 +175,49 @@ final class AudioEncryptionServiceTests: XCTestCase {
         )
     }
 
+    func testGoingToTheBackgroundKeepsCopiesInUse() throws {
+        let url = try writeFile(named: "inuse.m4a", contents: fakeM4A)
+        try AudioEncryptionService.encryptFile(at: url)
+        let playing = try AudioEncryptionService.decryptFileForPlayback(at: url)
+        defer { AudioEncryptionService.releaseTempFile(at: playing) }
+        XCTAssertTrue(AudioEncryptionService.isLeased(playing))
+
+        AudioEncryptionService.cleanupUnleasedTempFiles()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: playing.path), "playback lost its file")
+        XCTAssertEqual(try Data(contentsOf: playing), fakeM4A)
+    }
+
+    func testGoingToTheBackgroundDeletesCopiesNobodyHolds() throws {
+        // What a crash leaves: a decrypted copy that no lease in this process knows about.
+        try FileManager.default.createDirectory(
+            at: AudioEncryptionService.decryptedDirectory, withIntermediateDirectories: true
+        )
+        let orphan = AudioEncryptionService.decryptedDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try fakeM4A.write(to: orphan)
+        // Something else in the temporary directory is not ours to delete.
+        let export = try writeFile(named: "export.zip", contents: Data("zip".utf8))
+
+        let url = try writeFile(named: "kept.m4a", contents: fakeM4A)
+        try AudioEncryptionService.encryptFile(at: url)
+        let leased = try AudioEncryptionService.decryptFileForPlayback(at: url)
+        defer { AudioEncryptionService.releaseTempFile(at: leased) }
+
+        XCTAssertGreaterThanOrEqual(AudioEncryptionService.cleanupUnleasedTempFiles(), 1)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path), "plaintext outlived its process")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: leased.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: export.path))
+    }
+
+    func testAReleasedCopyIsNoLongerLeased() throws {
+        let url = try writeFile(named: "done.m4a", contents: fakeM4A)
+        try AudioEncryptionService.encryptFile(at: url)
+        let temp = try AudioEncryptionService.decryptFileForPlayback(at: url)
+        AudioEncryptionService.releaseTempFile(at: temp)
+        XCTAssertFalse(AudioEncryptionService.isLeased(temp))
+    }
+
     // MARK: - US-284: creating the key
 
     /// Each of 50 threads used to be able to make its own key. The last one saved won,

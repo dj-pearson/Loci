@@ -160,8 +160,9 @@ struct LociateApp: App {
             }
         case .background:
             biometricService.recordBackgroundTransition()
-            // US-178: Purge any plaintext decrypted audio left in /tmp.
-            AudioEncryptionService.cleanupTempFiles()
+            // US-178: Purge plaintext decrypted audio left in /tmp. Copies still in use
+            // (playback, a draft's transcription, sharing) are released by their holders.
+            AudioEncryptionService.cleanupUnleasedTempFiles()
             syncManager.appDidEnterBackground()
         default:
             break
