@@ -40,6 +40,9 @@
     "%@. Undo is at the bottom of the screen.": {
       "extractionState": "manual"
     },
+    "%@: %@": {
+      "extractionState": "manual"
+    },
     "8+ characters": {
       "extractionState": "manual"
     },
@@ -604,6 +607,9 @@
     "Location: %@": {
       "extractionState": "manual"
     },
+    "Lociate": {
+      "extractionState": "manual"
+    },
     "Lociate alerts you when you return to a place where you left a note.": {
       "extractionState": "manual"
     },
@@ -689,6 +695,9 @@
       "extractionState": "manual"
     },
     "Nearest": {
+      "extractionState": "manual"
+    },
+    "Nearest note, %@ away": {
       "extractionState": "manual"
     },
     "Network error. Please check your connection and try again.": {
@@ -827,6 +836,9 @@
       "extractionState": "manual"
     },
     "Open Lociate and allow location to see notes near you.": {
+      "extractionState": "manual"
+    },
+    "Open Lociate to see notes near you": {
       "extractionState": "manual"
     },
     "Open Settings": {
@@ -1568,6 +1580,9 @@
       "extractionState": "manual"
     },
     "Whose Notes": {
+      "extractionState": "manual"
+    },
+    "Widget needs Premium": {
       "extractionState": "manual"
     },
     "Yearly": {

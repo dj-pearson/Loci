@@ -11,7 +11,13 @@ struct NearbyLociWidget: Widget {
         }
         .configurationDisplayName(String(localized: "Nearby Notes"))
         .description(String(localized: "See your nearest voice notes at a glance."))
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([
+            .systemSmall,
+            .systemMedium,
+            .accessoryCircular,
+            .accessoryRectangular,
+            .accessoryInline,
+        ])
     }
 }
 
@@ -21,6 +27,16 @@ struct NearbyLociWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            AccessoryNearbyView(content: content, family: family)
+        default:
+            homeScreen
+        }
+    }
+
+    @ViewBuilder
+    private var homeScreen: some View {
         switch content {
         case .notes(let notes) where family == .systemMedium:
             list(notes)
@@ -143,6 +159,124 @@ struct NearbyLociWidgetView: View {
     }
 }
 
+// MARK: - Lock Screen
+
+/// The Lock Screen and StandBy sizes. They are tinted by the system, so only the
+/// category symbol is accented, and transcriptions are hidden while the phone is locked
+/// if the user asks for that.
+private struct AccessoryNearbyView: View {
+    let content: WidgetContent
+    let family: WidgetFamily
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular:
+            circular
+        case .accessoryInline:
+            inline
+        default:
+            rectangular
+        }
+    }
+
+    private var nearest: NearbyNote? {
+        if case .notes(let notes) = content { return notes.first }
+        return nil
+    }
+
+    private var link: URL? {
+        if case .locked = content { return URL(string: "lociate://paywall/widget") }
+        return nearest?.link
+    }
+
+    private var symbol: String {
+        nearest?.category.systemImageName ?? "mappin.and.ellipse"
+    }
+
+    private func title(of note: NearbyNote) -> String {
+        note.transcription.isEmpty ? String(localized: "Voice Note") : note.transcription
+    }
+
+    /// One line for the states with no note to show.
+    private var statusText: String {
+        switch content {
+        case .notes:
+            String(localized: "Notes near you")
+        case .noNotes:
+            String(localized: "No notes nearby")
+        case .noPlace:
+            String(localized: "Open Lociate to see notes near you")
+        case .locked:
+            String(localized: "Widget needs Premium")
+        }
+    }
+
+    private var circular: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .widgetAccentable()
+                if let nearest {
+                    Text(nearest.distance.formattedDistance)
+                        .font(.caption2.weight(.semibold))
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                }
+            }
+            .padding(2)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(nearest.map {
+            String(localized: "Nearest note, \($0.distance.formattedDistance) away")
+        } ?? statusText)
+        .widgetURL(link)
+    }
+
+    private var inline: some View {
+        Group {
+            if let nearest {
+                Label {
+                    Text(String(localized: "\(nearest.distance.formattedDistance): \(title(of: nearest))"))
+                        .privacySensitive()
+                } icon: {
+                    Image(systemName: symbol)
+                }
+            } else {
+                Label(statusText, systemImage: symbol)
+            }
+        }
+        .widgetURL(link)
+    }
+
+    private var rectangular: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .widgetAccentable()
+                Text(nearest.map { $0.distance.formattedDistance } ?? String(localized: "Lociate"))
+                    .widgetAccentable()
+            }
+            .font(.headline)
+
+            if let nearest {
+                Text(title(of: nearest))
+                    .font(.body)
+                    .lineLimit(2)
+                    .privacySensitive()
+            } else {
+                Text(statusText)
+                    .font(.body)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .widgetURL(link)
+    }
+}
+
 // MARK: - Previews
 
 #Preview("Small", as: .systemSmall) {
@@ -155,6 +289,28 @@ struct NearbyLociWidgetView: View {
 }
 
 #Preview("Medium", as: .systemMedium) {
+    NearbyLociWidget()
+} timeline: {
+    NearbyLociEntry(date: .now, content: .sample)
+    NearbyLociEntry(date: .now, content: .locked)
+}
+
+#Preview("Lock Screen rectangular", as: .accessoryRectangular) {
+    NearbyLociWidget()
+} timeline: {
+    NearbyLociEntry(date: .now, content: .sample)
+    NearbyLociEntry(date: .now, content: .noNotes)
+    NearbyLociEntry(date: .now, content: .locked)
+}
+
+#Preview("Lock Screen circular", as: .accessoryCircular) {
+    NearbyLociWidget()
+} timeline: {
+    NearbyLociEntry(date: .now, content: .sample)
+    NearbyLociEntry(date: .now, content: .noPlace)
+}
+
+#Preview("Lock Screen inline", as: .accessoryInline) {
     NearbyLociWidget()
 } timeline: {
     NearbyLociEntry(date: .now, content: .sample)
