@@ -277,6 +277,18 @@
     "Discard": {
       "extractionState": "manual"
     },
+    "Discard Changes": {
+      "extractionState": "manual"
+    },
+    "Discard Recording": {
+      "extractionState": "manual"
+    },
+    "Discard changes?": {
+      "extractionState": "manual"
+    },
+    "Discard this recording?": {
+      "extractionState": "manual"
+    },
     "Dismiss": {
       "extractionState": "manual"
     },
@@ -518,6 +530,12 @@
       "extractionState": "manual"
     },
     "Join my family on Lociate! Use invite code: %@": {
+      "extractionState": "manual"
+    },
+    "Keep Editing": {
+      "extractionState": "manual"
+    },
+    "Keep Recording": {
       "extractionState": "manual"
     },
     "Keep as many notes as you like, on all your devices. Family adds sharing with up to 6 people.": {
@@ -1276,6 +1294,9 @@
     "That is your current password. Choose a different one.": {
       "extractionState": "manual"
     },
+    "The audio and its transcription will be deleted. This can't be undone.": {
+      "extractionState": "manual"
+    },
     "The filter hides all of your notes.": {
       "extractionState": "manual"
     },
@@ -1592,6 +1613,9 @@
       "extractionState": "manual"
     },
     "Your data could not be exported. Check that your iPhone has free space, then try again.": {
+      "extractionState": "manual"
+    },
+    "Your edits to this note haven't been saved.": {
       "extractionState": "manual"
     },
     "Your location wasn't accurate enough to pin this note. Your recording is safe. Place the pin to save it.": {

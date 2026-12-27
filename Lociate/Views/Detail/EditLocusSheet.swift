@@ -29,6 +29,7 @@ struct EditLocusSheet: View {
     @State private var showReRecordConfirmation = false
     @State private var showReRecordSheet = false
     @State private var reRecordViewModel: RecordViewModel?
+    @State private var showDiscardConfirmation = false
 
     init(viewModel: LocusDetailViewModel) {
         self.viewModel = viewModel
@@ -76,7 +77,23 @@ struct EditLocusSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "Cancel")) {
-                        dismiss()
+                        if hasChanges {
+                            showDiscardConfirmation = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .confirmationDialog(
+                        String(localized: "Discard changes?"),
+                        isPresented: $showDiscardConfirmation,
+                        titleVisibility: .visible
+                    ) {
+                        Button(String(localized: "Discard Changes"), role: .destructive) {
+                            dismiss()
+                        }
+                        Button(String(localized: "Keep Editing"), role: .cancel) {}
+                    } message: {
+                        Text(String(localized: "Your edits to this note haven't been saved."))
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -101,6 +118,8 @@ struct EditLocusSheet: View {
                 }
             }
         }
+        // A swipe down would throw the edits away without asking; Cancel asks instead.
+        .interactiveDismissDisabled(hasChanges)
         // The re-recorder on top is also unsaved work.
         .makesWayForLinks(hasUnsavedWork: hasChanges || showReRecordSheet)
     }

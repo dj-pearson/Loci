@@ -25,6 +25,7 @@ struct PostRecordingSheet: View {
     @State private var showPaywall = false
     @State private var selectedCategory: LocusCategory
     @State private var shareWithFamily = false
+    @State private var showDiscardConfirmation = false
 
     @State private var playerService = AudioPlayerService()
     @Environment(SubscriptionService.self) private var subscriptionService
@@ -116,11 +117,23 @@ struct PostRecordingSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "Discard")) {
-                        playerService.stop()
-                        onDiscard()
+                        showDiscardConfirmation = true
                     }
                     .tint(Palette.signal)
                     .disabled(isSaving)
+                    .confirmationDialog(
+                        String(localized: "Discard this recording?"),
+                        isPresented: $showDiscardConfirmation,
+                        titleVisibility: .visible
+                    ) {
+                        Button(String(localized: "Discard Recording"), role: .destructive) {
+                            playerService.stop()
+                            onDiscard()
+                        }
+                        Button(String(localized: "Keep Recording"), role: .cancel) {}
+                    } message: {
+                        Text(String(localized: "The audio and its transcription will be deleted. This can't be undone."))
+                    }
                 }
             }
         }
