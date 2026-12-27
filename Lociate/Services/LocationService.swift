@@ -89,7 +89,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate, LocationProvid
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        locationManager.allowsBackgroundLocationUpdates = true
+        // No `allowsBackgroundLocationUpdates`: GPS runs only while a note is being
+        // recorded, in the foreground. Alerts come from CLMonitor and significant-change
+        // updates, which wake the app without the `location` background mode (and
+        // setting the flag without that mode in Info.plist is a crash).
         locationManager.pausesLocationUpdatesAutomatically = false
 
         if isAuthorized {

@@ -51,7 +51,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lociate needs microphone access to record voice notes."
+            "value": "Lociate records your voice through the microphone so you can pin spoken notes, like where you parked or what to buy here, to the place you are standing."
           }
         }
       }

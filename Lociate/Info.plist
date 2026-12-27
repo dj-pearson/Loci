@@ -34,7 +34,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Lociate needs your location to pin voice notes to places you visit.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lociate needs microphone access to record voice notes.</string>
+	<string>Lociate records your voice through the microphone so you can pin spoken notes, like where you parked or what to buy here, to the place you are standing.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Lociate uses speech recognition to transcribe your voice notes on-device.</string>
 	<key>NSUserActivityTypes</key>
@@ -43,7 +43,6 @@
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>location</string>
 		<string>audio</string>
 		<string>fetch</string>
 		<string>remote-notification</string>
