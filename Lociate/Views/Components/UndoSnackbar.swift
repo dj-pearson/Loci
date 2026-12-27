@@ -29,7 +29,8 @@ private struct UndoSnackbarModifier: ViewModifier {
                         .task { await announceAndExpire(change) }
                 }
             }
-            .animation(Motion.smooth, value: change?.id)
+            // Under Reduce Motion the bar appears and goes without animating.
+            .animation(reduceMotion ? nil : Motion.smooth, value: change?.id)
         }
     }
 
