@@ -26,7 +26,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         var errorDescription: String? { SubscriptionService.storeUnavailableMessage }
     }
 
-    static let storeUnavailableMessage = String(
+    nonisolated static let storeUnavailableMessage = String(
         localized: "Purchases aren't available in this version of Lociate. Your notes and the free plan work as usual."
     )
 
