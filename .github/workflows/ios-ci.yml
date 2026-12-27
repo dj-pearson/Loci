@@ -1,8 +1,9 @@
 name: iOS CI
 
-# Branches and pull requests run on GitHub's hosted Macs, which are free for a public
-# repository and use the same image as the release builds. Only master runs on the
-# self-hosted Mac named by the repo variable RUNNER_MACOS. A pull request's ref is
+# Branches (develop included) and pull requests run on GitHub's hosted Macs, which are
+# free for a public repository and use the same image as the release builds. Only master
+# runs on the self-hosted Mac named by the repo variable RUNNER_MACOS, and on the hosted
+# image while that variable is unset. A pull request's ref is
 # refs/pull/N/merge, so the runs-on expression below never sends one to that machine;
 # check-workflows.py accepts this exact expression and no other. See SECURITY.md for the
 # repository settings this depends on.
@@ -10,11 +11,13 @@ on:
   push:
     branches:
       - master
+      - develop
       - 'claude/*'
       - 'feature/*'
   pull_request:
     branches:
       - master
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -22,8 +25,8 @@ permissions:
 
 concurrency:
   group: ios-ci-${{ github.event_name }}-${{ github.ref }}
-  # Release workflows wait for the master run of the exact commit, so let it finish.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  # Release workflows wait for a push run of the exact commit, so let those finish.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/develop' }}
 
 jobs:
   interface-and-logic:
@@ -51,8 +54,9 @@ jobs:
   swiftlint:
     name: SwiftLint
     runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
-    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
-    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
+    # On master without RUNNER_MACOS this falls back to the hosted image rather than
+    # skipping: a skipped job leaves the run green, and TestFlight would ship a commit
+    # that was never built.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,8 +72,9 @@ jobs:
   build:
     name: Build (iOS Simulator)
     runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
-    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
-    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
+    # On master without RUNNER_MACOS this falls back to the hosted image rather than
+    # skipping: a skipped job leaves the run green, and TestFlight would ship a commit
+    # that was never built.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,8 +147,9 @@ jobs:
   test:
     name: Unit Tests
     runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
-    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
-    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
+    # On master without RUNNER_MACOS this falls back to the hosted image rather than
+    # skipping: a skipped job leaves the run green, and TestFlight would ship a commit
+    # that was never built.
     needs: build
     steps:
       - name: Checkout
