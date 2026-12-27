@@ -204,6 +204,8 @@ jobs:
           echo "Using simulator: $device"
           echo "SIMULATOR_NAME=$device" >> "$GITHUB_ENV"
 
+      # Signed to run locally, so the App Group and Keychain entitlements apply as on a
+      # device; the UI smoke test launches the real app.
       - name: Run Unit Tests
         run: |
           xcodebuild -project Lociate/Lociate.xcodeproj \
@@ -212,7 +214,7 @@ jobs:
             -destination "platform=iOS Simulator,name=$SIMULATOR_NAME" \
             -configuration Debug \
             test \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             -resultBundlePath build/test-results.xcresult
 
       - name: Upload Test Results
