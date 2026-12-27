@@ -67,6 +67,10 @@ PLURALS: dict[str, dict[str, str]] = {
         "one": "%lld member",
         "other": "%lld members",
     },
+    "more_notes_here_count": {
+        "one": "%lld more note here",
+        "other": "%lld more notes here",
+    },
     "note_count": {
         "one": "%lld note",
         "other": "%lld notes",

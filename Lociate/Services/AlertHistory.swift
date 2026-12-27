@@ -6,10 +6,25 @@ import Foundation
 struct AlertHistory {
     /// Pacing up and down at the edge of a region should not alert each time.
     static let repeatInterval: TimeInterval = 60 * 60
+    /// Region entries this close together are one arrival: walking into a place with
+    /// many notes enters all their regions within seconds.
+    static let arrivalWindow: TimeInterval = 30
 
     private enum Keys {
         static let alertedAt = "loci_alerted_at"
         static let deferred = "loci_deferred_alerts"
+        static let arrival = "loci_current_arrival"
+    }
+
+    /// The arrival in progress. Its first note alerted at once; the rest share one summary
+    /// that iOS shows when the window closes, so at most two banners come per arrival.
+    struct Arrival: Codable, Equatable {
+        var startedAt: Date
+        var firstId: UUID
+        /// In the order they arrived, without the first.
+        var laterIds: [UUID]
+
+        var summaryAt: Date { startedAt.addingTimeInterval(AlertHistory.arrivalWindow) }
     }
 
     struct Deferred: Codable, Equatable {
@@ -40,6 +55,10 @@ struct AlertHistory {
             defaults.set(dates, forKey: Keys.alertedAt)
         }
 
+        var arrival = currentArrival(now: .distantPast)
+        arrival?.laterIds.removeAll { !ids.contains($0) }
+        setArrival(arrival.flatMap { ids.contains($0.firstId) ? $0 : nil })
+
         var waiting = deferred(now: .distantPast)
         waiting?.locusIds.removeAll { !ids.contains($0) }
         setDeferred(waiting?.locusIds.isEmpty == false ? waiting : nil)
@@ -55,6 +74,23 @@ struct AlertHistory {
               let stored = try? JSONDecoder().decode(Deferred.self, from: data),
               stored.deliverAt > now else { return nil }
         return stored
+    }
+
+    /// The arrival `now` still belongs to, if any. A start in the future means the clock
+    /// was changed, so it starts a new one.
+    func currentArrival(now: Date) -> Arrival? {
+        guard let data = defaults.data(forKey: Keys.arrival),
+              let stored = try? JSONDecoder().decode(Arrival.self, from: data),
+              stored.startedAt <= now, now < stored.summaryAt else { return nil }
+        return stored
+    }
+
+    func setArrival(_ arrival: Arrival?) {
+        guard let data = arrival.flatMap({ try? JSONEncoder().encode($0) }) else {
+            defaults.removeObject(forKey: Keys.arrival)
+            return
+        }
+        defaults.set(data, forKey: Keys.arrival)
     }
 
     func setDeferred(_ deferred: Deferred?) {

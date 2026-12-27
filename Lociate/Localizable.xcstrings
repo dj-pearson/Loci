@@ -1872,6 +1872,29 @@
     "iOS watches the places nearest you and wakes Lociate when you reach one.": {
       "extractionState": "manual"
     },
+    "more_notes_here_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more note here"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more notes here"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "note_count": {
       "extractionState": "manual",
       "localizations": {

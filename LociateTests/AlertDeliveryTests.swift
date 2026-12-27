@@ -132,6 +132,123 @@ final class AlertDeliveryTests: XCTestCase {
         XCTAssertEqual(trigger.dateComponents.minute, 1)
     }
 
+    // MARK: - Arrivals
+
+    private func alert(_ name: String, saying text: String) -> LocusAlert {
+        let locus = Locus(latitude: 1, longitude: 2, locationName: name, audioFileURL: "a.m4a", transcription: text)
+        return LocusAlert(locus: locus, isMine: true)
+    }
+
+    @MainActor
+    func testNotesEnteredTogetherShowOneAlertAndOneSummary() throws {
+        let alerts = FakeAlertCenter()
+        var clock = today(12)
+        let service = NotificationService(
+            alertCenter: alerts, defaults: try TestSupport.makeDefaults(), now: { clock }
+        )
+        let notes = (1...5).map { alert("Market", saying: "Note \($0)") }
+        let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.locusId, $0) })
+        service.alertProvider = { known[$0] }
+
+        for note in notes {
+            service.scheduleGeofenceNotification(for: note)
+            clock.addTimeInterval(2)
+        }
+
+        XCTAssertEqual(alerts.immediate.count, 1, "Only the first note may alert at once")
+        XCTAssertEqual(alerts.immediate.first?.content.body, "Note 1")
+        XCTAssertEqual(alerts.pending.count, 1, "The rest share one summary")
+        let summary = try XCTUnwrap(alerts.pending[NotificationService.arrivalSummaryRequestIdentifier])
+        let trigger = try XCTUnwrap(summary.trigger as? UNTimeIntervalNotificationTrigger)
+        // Added at 12:00:08, so it waits for the rest of the 30 seconds from 12:00:00.
+        XCTAssertEqual(trigger.timeInterval, AlertHistory.arrivalWindow - 8, accuracy: 0.001)
+        // One place, so it quotes the notes, and no more than the limit.
+        let quoted = summary.content.body.components(separatedBy: "\n")
+        XCTAssertEqual(quoted, ["Note 2", "Note 3", "Note 4"])
+        XCTAssertNotEqual(summary.content.title, String(localized: "Notes you passed during quiet hours"))
+
+        for request in alerts.added {
+            XCTAssertEqual(request.content.threadIdentifier, NotificationService.proximityThreadIdentifier)
+        }
+    }
+
+    @MainActor
+    func testASecondNoteInTheWindowWaitsAsItself() throws {
+        let alerts = FakeAlertCenter()
+        var clock = today(12)
+        let service = NotificationService(
+            alertCenter: alerts, defaults: try TestSupport.makeDefaults(), now: { clock }
+        )
+        service.scheduleGeofenceNotification(for: alert("Cafe", saying: "Milk"))
+        clock.addTimeInterval(10)
+        let park = alert("Park", saying: "Bench")
+        service.scheduleGeofenceNotification(for: park)
+
+        XCTAssertEqual(alerts.immediate.count, 1)
+        let waiting = try XCTUnwrap(alerts.pending[NotificationService.arrivalSummaryRequestIdentifier])
+        XCTAssertEqual(waiting.content.userInfo["locusId"] as? String, park.locusId.uuidString)
+        XCTAssertEqual(waiting.content.body, "Bench")
+    }
+
+    @MainActor
+    func testEntriesAfterTheWindowAreANewArrival() throws {
+        let alerts = FakeAlertCenter()
+        var clock = today(12)
+        let service = NotificationService(
+            alertCenter: alerts, defaults: try TestSupport.makeDefaults(), now: { clock }
+        )
+        service.scheduleGeofenceNotification(for: alert("Cafe", saying: "Milk"))
+        clock.addTimeInterval(AlertHistory.arrivalWindow)
+        service.scheduleGeofenceNotification(for: alert("Park", saying: "Bench"))
+
+        XCTAssertEqual(alerts.immediate.count, 2)
+        XCTAssertTrue(alerts.pending.isEmpty)
+    }
+
+    @MainActor
+    func testArrivalSummarySurvivesARelaunch() throws {
+        let defaults = try TestSupport.makeDefaults()
+        let cafe = alert("Cafe", saying: "Milk")
+        let park = alert("Park", saying: "Bench")
+        let shop = alert("Shop", saying: "Bread")
+        let known = [park.locusId: park]
+
+        NotificationService(alertCenter: FakeAlertCenter(), defaults: defaults, now: { self.today(12) })
+            .scheduleGeofenceNotification(for: cafe)
+        NotificationService(alertCenter: FakeAlertCenter(), defaults: defaults, now: { self.today(12) + 5 })
+            .scheduleGeofenceNotification(for: park)
+
+        // iOS ended the app in between. The new process finds the arrival in the defaults.
+        let alerts = FakeAlertCenter()
+        let service = NotificationService(alertCenter: alerts, defaults: defaults, now: { self.today(12) + 9 })
+        service.alertProvider = { known[$0] }
+        service.scheduleGeofenceNotification(for: shop)
+
+        XCTAssertTrue(alerts.immediate.isEmpty)
+        let body = try XCTUnwrap(alerts.pending[NotificationService.arrivalSummaryRequestIdentifier]?.content.body)
+        XCTAssertTrue(body.contains("Park") && body.contains("Shop"), body)
+        XCTAssertFalse(body.contains("Cafe"), "The first note has alerted already")
+    }
+
+    @MainActor
+    func testQuietHoursStillHoldBackAnArrival() throws {
+        let alerts = FakeAlertCenter()
+        let service = NotificationService(
+            alertCenter: alerts, defaults: try TestSupport.makeDefaults(), now: { self.today(23) }
+        )
+        let cafe = alert("Cafe", saying: "Milk")
+        let park = alert("Park", saying: "Bench")
+        let known = [cafe.locusId: cafe, park.locusId: park]
+        service.alertProvider = { known[$0] }
+        service.scheduleGeofenceNotification(for: cafe)
+        service.scheduleGeofenceNotification(for: park)
+
+        XCTAssertTrue(alerts.immediate.isEmpty)
+        XCTAssertNil(alerts.pending[NotificationService.arrivalSummaryRequestIdentifier])
+        XCTAssertEqual(alerts.pending.count, 1)
+        XCTAssertEqual(alerts.pending.values.first?.content.threadIdentifier, NotificationService.proximityThreadIdentifier)
+    }
+
     // MARK: - Content
 
     func testSharedNoteKeepsItsPlaceName() {

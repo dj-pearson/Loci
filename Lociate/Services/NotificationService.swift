@@ -64,6 +64,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     @ObservationIgnored var onRemotePush: () -> Void = {}
 
     private static let deferredRequestIdentifier = "geofence-after-quiet-hours"
+    static let arrivalSummaryRequestIdentifier = "geofence-arrival-summary"
+    /// Every proximity alert, so Notification Center stacks them instead of listing each.
+    static let proximityThreadIdentifier = "lociate-proximity"
+    /// How many notes a summary quotes. Its title gives the full count.
+    static let summaryQuoteLimit = 3
 
     // MARK: - Notification Categories & Actions
 
@@ -185,12 +190,44 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             scheduleDeferred(ids, at: end, known: [alert])
         } else {
             history.recordAlert(alert.locusId, now: now)
+            deliverOnArrival(alert, now: now)
+        }
+    }
+
+    /// The first note of an arrival alerts at once. Every later one within
+    /// `AlertHistory.arrivalWindow` joins a single summary, which iOS delivers when the
+    /// window closes even if the app has been suspended by then.
+    private func deliverOnArrival(_ alert: LocusAlert, now: Date) {
+        guard var arrival = history.currentArrival(now: now) else {
+            history.setArrival(.init(startedAt: now, firstId: alert.locusId, laterIds: []))
             alertCenter.add(UNNotificationRequest(
                 identifier: "geofence-\(alert.locusId.uuidString)",
                 content: content(for: alert),
                 trigger: nil
             ))
+            return
         }
+
+        if alert.locusId != arrival.firstId, !arrival.laterIds.contains(alert.locusId) {
+            arrival.laterIds.append(alert.locusId)
+        }
+        history.setArrival(arrival)
+
+        let later = arrival.laterIds.compactMap { id in
+            id == alert.locusId ? alert : alertProvider?(id)
+        }
+        guard !later.isEmpty else { return }
+        // Adding a request with an identifier already in use replaces the waiting one.
+        alertCenter.add(UNNotificationRequest(
+            identifier: Self.arrivalSummaryRequestIdentifier,
+            content: later.count == 1
+                ? content(for: later[0])
+                : summaryContent(for: later, title: String(localized: "more_notes_here_count", count: later.count)),
+            trigger: UNTimeIntervalNotificationTrigger(
+                timeInterval: max(1, arrival.summaryAt.timeIntervalSince(now)),
+                repeats: false
+            )
+        ))
     }
 
     /// Brings a waiting alert up to date after notes or settings change. A note that was
@@ -226,7 +263,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         // Adding a request with an identifier already in use replaces it.
         alertCenter.add(UNNotificationRequest(
             identifier: Self.deferredRequestIdentifier,
-            content: alerts.count == 1 ? content(for: first) : summaryContent(for: alerts),
+            content: alerts.count == 1
+                ? content(for: first)
+                : summaryContent(for: alerts, title: String(localized: "Notes you passed during quiet hours")),
             trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
         ))
     }
@@ -241,6 +280,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             ? Self.sharedLocusCategoryIdentifier
             : Self.locusCategoryIdentifier
         content.userInfo = ["locusId": alert.locusId.uuidString]
+        content.threadIdentifier = Self.proximityThreadIdentifier
         return content
     }
 
@@ -257,11 +297,20 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         refreshDeferredAlerts()
     }
 
-    private func summaryContent(for alerts: [LocusAlert]) -> UNMutableNotificationContent {
+    /// One notice for several notes: after quiet hours, or for the rest of an arrival.
+    private func summaryContent(for alerts: [LocusAlert], title: String) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "Notes you passed during quiet hours")
-        content.body = alerts.map(\.placeName).formatted(.list(type: .and))
+        content.title = title
+        var places: [String] = []
+        for name in alerts.map(\.placeName) where !places.contains(name) {
+            places.append(name)
+        }
+        // Several notes at one place say nothing new by name, so they quote the notes.
+        content.body = places.count > 1
+            ? places.prefix(Self.summaryQuoteLimit).formatted(.list(type: .and))
+            : alerts.prefix(Self.summaryQuoteLimit).map(\.body).joined(separator: "\n")
         content.sound = .default
+        content.threadIdentifier = Self.proximityThreadIdentifier
         return content
     }
 
