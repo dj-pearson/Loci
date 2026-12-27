@@ -35,7 +35,7 @@ BEGIN
            AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
            AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')),
         'can_read_shared_audio,create_household,current_user_household_ids,'
-            'current_user_id,current_user_owned_household_ids,'
+            'current_user_id,current_user_owned_household_ids,invite_code,invite_expires_at,'
             'register_push_token,unregister_push_token',
         'authenticated can execute exactly the documented functions');
 END

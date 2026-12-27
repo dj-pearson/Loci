@@ -44,10 +44,13 @@ SELECT
     (SELECT id FROM public.users WHERE auth_id = 'bbbbbbbb-0000-0000-0000-000000000002') AS member_b,
     (SELECT id FROM public.users WHERE auth_id = 'cccccccc-0000-0000-0000-000000000001') AS loner;
 
-INSERT INTO public.households (id, name, owner_id, invite_code)
-SELECT 'dddddddd-0000-0000-0000-00000000000a', 'Household A', owner_a, 'INVITEAA' FROM ids;
-INSERT INTO public.households (id, name, owner_id, invite_code)
-SELECT 'dddddddd-0000-0000-0000-00000000000b', 'Household B', owner_b, 'INVITEBB' FROM ids;
+INSERT INTO public.households (id, name, owner_id)
+SELECT 'dddddddd-0000-0000-0000-00000000000a', 'Household A', owner_a FROM ids;
+INSERT INTO public.households (id, name, owner_id)
+SELECT 'dddddddd-0000-0000-0000-00000000000b', 'Household B', owner_b FROM ids;
+INSERT INTO public.household_invites (household_id, code) VALUES
+    ('dddddddd-0000-0000-0000-00000000000a', 'INVITEAA'),
+    ('dddddddd-0000-0000-0000-00000000000b', 'INVITEBB');
 
 INSERT INTO public.household_members (household_id, user_id, display_name, role)
 SELECT 'dddddddd-0000-0000-0000-00000000000a', owner_a, 'Owner A', 'owner' FROM ids;

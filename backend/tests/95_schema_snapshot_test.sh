@@ -24,8 +24,14 @@ WITH rel AS (
 )
 SELECT jsonb_pretty(jsonb_build_object(
     'tables', (SELECT jsonb_object_agg(rel.relname, jsonb_build_object(
-        'columns', (SELECT jsonb_agg(a.attname ORDER BY a.attname) FROM pg_attribute a
-                    WHERE a.attrelid = rel.oid AND a.attnum > 0 AND NOT a.attisdropped),
+        -- A function that takes one row of the table is a column to PostgREST (021).
+        'columns', (SELECT jsonb_agg(col ORDER BY col) FROM (
+                        SELECT a.attname::text AS col FROM pg_attribute a
+                        WHERE a.attrelid = rel.oid AND a.attnum > 0 AND NOT a.attisdropped
+                        UNION
+                        SELECT p.proname::text FROM pg_proc p JOIN pg_class t ON t.oid = rel.oid
+                        WHERE p.pronamespace = 'public'::regnamespace AND p.pronargs = 1
+                          AND p.proargtypes[0] = t.reltype) cols),
         'client', jsonb_build_object(
             'select', has_any_column_privilege('authenticated', rel.oid, 'SELECT'),
             'insert', has_any_column_privilege('authenticated', rel.oid, 'INSERT'),

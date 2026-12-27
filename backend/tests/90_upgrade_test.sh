@@ -39,8 +39,8 @@ UPDATE public.users SET apns_token = 'phone', updated_at = '2026-01-01' WHERE di
 UPDATE public.users SET apns_token = 'phone', fcm_token = 'pixel', updated_at = '2026-02-01'
 WHERE display_name = 'ben@example.com';
 
-INSERT INTO public.households (id, name, owner_id)
-SELECT 'dddddddd-0000-0000-0000-000000000091', '  ' || repeat('h', 60), id
+INSERT INTO public.households (id, name, owner_id, invite_code, invite_expires_at)
+SELECT 'dddddddd-0000-0000-0000-000000000091', '  ' || repeat('h', 60), id, 'UPGR42', '2099-01-01'
 FROM public.users WHERE display_name = 'ann@example.com';
 INSERT INTO public.household_members (household_id, user_id, display_name, role)
 SELECT 'dddddddd-0000-0000-0000-000000000091', id, display_name, 'owner'
@@ -72,6 +72,10 @@ SELECT tests.assert_equals(
     (SELECT string_agg(display_name || ':' || role, ',' ORDER BY display_name) FROM public.household_members),
     'Ann:owner,User:member', 'members get the repaired name and their real role');
 SELECT tests.assert_equals((SELECT name FROM public.households), repeat('h', 50), 'long names are cut');
+SELECT tests.assert_equals(
+    (SELECT code || ':' || expires_at::date FROM public.household_invites
+     WHERE household_id = 'dddddddd-0000-0000-0000-000000000091'),
+    'UPGR42:2099-01-01', 'invite codes move to their own table');
 SELECT tests.assert_equals(
     (SELECT string_agg(concat_ws(':', right(id::text, 1), category, is_shared, household_id IS NOT NULL,
         created_by_name, deleted_at IS NOT NULL, transcription, latitude, longitude), ' ' ORDER BY id)
