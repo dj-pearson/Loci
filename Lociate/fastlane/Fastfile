@@ -1,24 +1,41 @@
+require "base64"
+require "shellwords"
+require "tmpdir"
+
 default_platform(:ios)
 
 APP_ID = "app.lociate.ios"
-# Every target that ships needs its own App ID, provisioning profile and entry in the
-# export options. Matchfile lists the same two identifiers.
-SHIPPED_TARGETS = {
-  "Lociate" => APP_ID,
-  "LociateWidget" => "app.lociate.ios.widget"
-}.freeze
+# Both targets ship, app.lociate.ios and app.lociate.ios.widget, and each needs its own
+# App ID (DEPLOYMENT.md section 2.1). Signing is automatic: xcodebuild creates or renews
+# an App Store profile for each one through the App Store Connect API key, so no profile
+# or certificate repository is kept.
+
+# Every value the archive needs. The workflows map the IOS_* GitHub secrets onto these
+# names; DEPLOYMENT.md section 6 lists which is which.
+SIGNING_ENV = %w[
+  FASTLANE_TEAM_ID
+  APP_STORE_CONNECT_API_KEY_KEY_ID
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID
+  APP_STORE_CONNECT_API_KEY_KEY
+  SIGNING_CERTIFICATE_P12_BASE64
+  SIGNING_CERTIFICATE_PASSWORD
+].freeze
+# On a Mac of your own the Apple Development identity is already in the login keychain.
+LOCAL_SIGNING_ENV = SIGNING_ENV - %w[SIGNING_CERTIFICATE_P12_BASE64 SIGNING_CERTIFICATE_PASSWORD]
+
+# Stops before anything slow when a value is missing, and names every missing one.
+def require_env!(names)
+  missing = names.select { |name| ENV[name].to_s.strip.empty? }
+  return if missing.empty?
+
+  UI.user_error!("Not set: #{missing.join(', ')}. DEPLOYMENT.md section 6 says which GitHub secret holds each.")
+end
+
+def signing_env
+  FastlaneCore::Helper.ci? ? SIGNING_ENV : LOCAL_SIGNING_ENV
+end
 
 platform :ios do
-  desc "Create or renew certificates and profiles (run by hand on a Mac)"
-  lane :create_certificates do
-    match(type: "appstore", readonly: false)
-  end
-
-  desc "Fetch certificates and profiles via match"
-  lane :certificates do
-    match(type: "appstore", readonly: true)
-  end
-
   desc "Build and run unit tests on a simulator"
   lane :test do
     run_tests(
@@ -34,6 +51,7 @@ platform :ios do
   desc "Build and upload to TestFlight"
   desc "MARKETING_VERSION overrides the version in the Xcode project"
   lane :beta do |options|
+    require_env!(signing_env)
     connect_to_app_store
     archive(version: options[:version] || ENV["MARKETING_VERSION"])
 
@@ -55,13 +73,12 @@ platform :ios do
     whats_new = options[:whats_new].to_s if whats_new.empty?
     whats_new = "Bug fixes and performance improvements." if whats_new.empty?
     first_release = ENV["FIRST_RELEASE"] == "true"
-    # App Review cannot sign in without it, and this repository is public, so it is not in
-    # metadata/. Checked before the archive, which takes half an hour.
-    demo_password = ENV["APP_REVIEW_DEMO_PASSWORD"].to_s
-    UI.user_error!("Set APP_REVIEW_DEMO_PASSWORD to the review account's password") if demo_password.empty?
-    # The lane runs in fastlane/. App Store Connect refuses a submission without it.
-    phone = File.read("metadata/review_information/phone_number.txt").strip
-    UI.user_error!("Fill in metadata/review_information/phone_number.txt") if phone.empty?
+    # App Review cannot sign in without the password or reach anyone without the phone
+    # number, and this repository is public, so neither is in metadata/. Checked before
+    # the archive, which takes half an hour.
+    require_env!(signing_env + %w[APP_REVIEW_DEMO_PASSWORD APP_REVIEW_PHONE])
+    demo_password = ENV["APP_REVIEW_DEMO_PASSWORD"]
+    phone = ENV["APP_REVIEW_PHONE"].strip
 
     connect_to_app_store
     archive(version: version)
@@ -81,7 +98,7 @@ platform :ios do
       },
       precheck_include_in_app_purchases: false,
       # The other review fields come from metadata/review_information.
-      app_review_information: { demo_password: demo_password }
+      app_review_information: { demo_password: demo_password, phone_number: phone }
     }
     submission[:release_notes] = { "en-US" => whats_new } unless first_release
     upload_to_app_store(submission)
@@ -98,59 +115,80 @@ platform :ios do
 
   desc "Sign and archive the app and the widget with one version and build number"
   private_lane :archive do |options|
-    # Edits to the generated project below must never reach a commit, and
-    # generate-xcodeproj.py --check would reject them anyway.
-    ensure_ci_or_confirmed
+    team_id = ENV.fetch("FASTLANE_TEAM_ID")
+    # On CI: a temporary keychain that becomes the default, so codesign finds the
+    # identity without a password prompt. Does nothing on a Mac of your own.
     setup_ci
+    import_signing_certificate
 
-    # US-202: TestFlight and App Store builds both use an appstore profile and receive
-    # production APNs tokens.
-    match(type: "appstore", readonly: true)
-    profiles = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
+    Dir.mktmpdir("lociate-signing") do |dir|
+      key_id = ENV.fetch("APP_STORE_CONNECT_API_KEY_KEY_ID")
+      key_path = File.join(dir, "AuthKey_#{key_id}.p8")
+      File.write(key_path, Base64.decode64(ENV.fetch("APP_STORE_CONNECT_API_KEY_KEY")))
+      File.chmod(0o600, key_path)
+      # Lets xcodebuild register devices, App IDs and profiles, and sign the export with
+      # the team's cloud-managed Apple Distribution certificate.
+      auth = [
+        "-allowProvisioningUpdates",
+        "-authenticationKeyPath", key_path,
+        "-authenticationKeyID", key_id,
+        "-authenticationKeyIssuerID", ENV.fetch("APP_STORE_CONNECT_API_KEY_ISSUER_ID")
+      ]
 
-    # Per target rather than as global build settings: Swift package targets reject a
-    # provisioning profile.
-    SHIPPED_TARGETS.each do |target, bundle_id|
-      update_code_signing_settings(
-        path: "Lociate.xcodeproj",
-        use_automatic_signing: false,
-        team_id: ENV["FASTLANE_TEAM_ID"],
-        targets: [target],
-        build_configurations: ["Release"],
-        code_sign_identity: "Apple Distribution",
-        profile_name: profiles.fetch(bundle_id)
+      # The only place a build number is decided. App Store Connect knows about every
+      # upload, whichever workflow made it.
+      build_number = latest_testflight_build_number(
+        app_identifier: APP_ID,
+        initial_build_number: 0
+      ).to_i + 1
+
+      # Settings on the command line win over the project for every target, so the app
+      # and its widget cannot disagree, and the project file is never rewritten. The
+      # archive is signed for development; the export re-signs it for the App Store.
+      settings = [
+        "CODE_SIGN_STYLE=Automatic",
+        "CODE_SIGN_IDENTITY=Apple Development",
+        "DEVELOPMENT_TEAM=#{team_id}",
+        "CURRENT_PROJECT_VERSION=#{build_number}"
+      ]
+      settings << "MARKETING_VERSION=#{options[:version]}" unless options[:version].to_s.empty?
+
+      build_app(
+        project: "Lociate.xcodeproj",
+        scheme: "Lociate",
+        configuration: "Release",
+        clean: true,
+        xcargs: (auth + settings).shelljoin,
+        export_xcargs: auth.shelljoin,
+        output_directory: "./build",
+        output_name: "Lociate",
+        export_method: "app-store",
+        export_options: {
+          signingStyle: "automatic",
+          teamID: team_id
+        }
       )
     end
 
-    # The only place a build number is decided. App Store Connect knows about every
-    # upload, whichever workflow made it.
-    build_number = latest_testflight_build_number(
-      app_identifier: APP_ID,
-      initial_build_number: 0
-    ).to_i + 1
-
-    # Settings on the command line win over the project for every target, so the app
-    # and its widget cannot disagree.
-    settings = ["CURRENT_PROJECT_VERSION=#{build_number}"]
-    settings << "MARKETING_VERSION=#{options[:version]}" unless options[:version].to_s.empty?
-
-    build_app(
-      project: "Lociate.xcodeproj",
-      scheme: "Lociate",
-      configuration: "Release",
-      clean: true,
-      xcargs: settings.join(" "),
-      output_directory: "./build",
-      output_name: "Lociate",
-      export_method: "app-store",
-      export_options: {
-        signingStyle: "manual",
-        teamID: ENV["FASTLANE_TEAM_ID"],
-        provisioningProfiles: profiles
-      }
-    )
-
     verify_archive_versions
+  end
+
+  desc "Import the Apple Development identity from SIGNING_CERTIFICATE_P12_BASE64 on CI"
+  private_lane :import_signing_certificate do
+    next unless is_ci
+
+    Dir.mktmpdir("lociate-certificate") do |dir|
+      path = File.join(dir, "signing.p12")
+      File.binwrite(path, Base64.decode64(ENV.fetch("SIGNING_CERTIFICATE_P12_BASE64")))
+      UI.user_error!("SIGNING_CERTIFICATE_P12_BASE64 is not base64 of a .p12 file.") if File.size(path).zero?
+      import_certificate(
+        certificate_path: path,
+        certificate_password: ENV.fetch("SIGNING_CERTIFICATE_PASSWORD"),
+        # The keychain setup_ci made, which has an empty password.
+        keychain_name: "fastlane_tmp_keychain",
+        keychain_password: ""
+      )
+    end
   end
 
   desc "Fail when the archived app and widget carry different versions"
@@ -170,12 +208,5 @@ platform :ios do
     end
     UI.user_error!("App and widget versions differ: #{versions.inspect}") if versions.uniq.length > 1
     UI.success("Archived version #{versions.first.join(' build ')}")
-  end
-
-  private_lane :ensure_ci_or_confirmed do
-    next if is_ci
-    next if UI.confirm("This rewrites signing settings in Lociate.xcodeproj. Continue?")
-
-    UI.user_error!("Stopped. Run scripts/generate-xcodeproj.py to restore the project afterwards.")
   end
 end

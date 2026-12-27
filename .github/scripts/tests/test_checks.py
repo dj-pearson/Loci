@@ -157,6 +157,29 @@ class ShellScripts(unittest.TestCase):
                     GITHUB_REPOSITORY="o/r", GREEN_CI_ATTEMPTS="2", GREEN_CI_DELAY="0")
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
+    def test_green_ci_gate_takes_any_successful_run_of_the_commit(self):
+        for states, code in (("completed/cancelled completed/success", 0),
+                             ("in_progress/null completed/success", 0),
+                             ("completed/failure in_progress/null", 1),
+                             ("completed/cancelled completed/failure", 1)):
+            with self.subTest(states):
+                result = self.run_script(
+                    "require-green-ci.sh", SHA, "ci.yml", stubs={"gh": f"echo {states}"},
+                    GITHUB_REPOSITORY="o/r", GREEN_CI_ATTEMPTS="2", GREEN_CI_DELAY="0")
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        result = self.run_script(
+            "require-green-ci.sh", SHA, "ci.yml", stubs={"gh": "echo missing"},
+            GITHUB_REPOSITORY="o/r", GREEN_CI_ATTEMPTS="1", GREEN_CI_DELAY="0")
+        self.assertIn("never ran on a push", result.stdout)
+
+    def test_required_secrets_are_named_when_missing(self):
+        result = self.run_script("require-secrets.sh", "IOS_TEAM_ID", "IOS_ASC_KEY_ID", "APP_REVIEW_PHONE",
+                                 IOS_TEAM_ID="ABCDE12345", IOS_ASC_KEY_ID="", APP_REVIEW_PHONE="")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Missing GitHub secrets: IOS_ASC_KEY_ID APP_REVIEW_PHONE.", result.stdout)
+        result = self.run_script("require-secrets.sh", "IOS_TEAM_ID", IOS_TEAM_ID="ABCDE12345")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_xcode_selection(self):
         # The stub answers with the SDK that matches DEVELOPER_DIR, or the default one.
         xcrun = ('case "${DEVELOPER_DIR:-}" in *Xcode_26.2*) echo 26.2;; *Xcode_16*) echo 18.5;;'

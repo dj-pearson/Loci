@@ -142,13 +142,16 @@ You'll use this to make the `APPLE_SECRET` JWT in [Section 7](#7-sign-in-with-ap
 
 ### 2.7 App Store Connect API key
 
-Create it as described in `DEPLOYMENT.md` §2.2. The `ASC_API_KEY` secret is the `.p8` file
-**base64-encoded**; the raw file does not work.
+The team's key is already stored as the `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID` and
+`IOS_ASC_KEY_BASE64` secrets. To make a new one, follow `DEPLOYMENT.md` §2.2.
+`IOS_ASC_KEY_BASE64` is the `.p8` file **base64-encoded**; the raw file does not work.
 
 ### 2.8 Code signing
 
-Follow `DEPLOYMENT.md` §2.3 on a Mac. It creates one distribution certificate and a profile
-for each of the two App IDs.
+Signing is automatic and needs no Mac: the workflows sign the archive with the Apple
+Development certificate in `IOS_DEV_CERT_BASE64`, and xcodebuild fetches the App Store
+profiles of both App IDs and the cloud-managed distribution certificate through the API key
+(`DEPLOYMENT.md` §2.3).
 
 ---
 
@@ -211,8 +214,8 @@ This is the data collection questionnaire. **Answer accurately** — see [Append
 
 When you create the first submission, you'll fill in:
 
-- **Screenshots**: 6.9" iPhone (1320×2868 or 1290×2796) and 13" iPad (2064×2752 or 2048×2732), 3–10 of each. The iPad set is required because the app runs on iPad. Upload these by hand; the release lane uploads the text only.
-- **App Preview Video** (optional but high-converting): 15–30s, portrait, shot at 1080×1920 or 1290×2796.
+- **Screenshots**: 6.9" iPhone at 1320×2868 and 13" iPad at 2064×2752, portrait, 3–10 of each. The iPad set is required because the app runs on iPad. Upload these by hand; the release lane uploads the text only.
+- **App Preview Video** (optional but high-converting): 15–30s, portrait, recorded on a 6.9" iPhone and exported at the preview size App Store Connect lists for that display.
 - **Promotional Text** (170 chars, editable without resubmission) — see Appendix A
 - **Description** (4000 chars) — see Appendix A
 - **Keywords** (100 chars, comma-separated) — see Appendix A
@@ -869,9 +872,9 @@ the files, not the App Store Connect form, or the next release overwrites your c
 Leave each file in its folder. fastlane ignores a review or category file inside `en-US/` and
 stops on a folder it doesn't know. `python3 scripts/check-store-metadata.py` checks that, the
 length limits, and that no text states a price or names Apple's products on Google Play.
-Before the first submission, check the contact and the demo user under `review_information/`
-and fill in `phone_number.txt`, which is empty; the release lane stops without it. The demo password goes in the `APP_REVIEW_DEMO_PASSWORD` GitHub
-secret and never in the repository, which is public.
+Before the first submission, check the contact and the demo user under `review_information/`.
+The phone number and the demo password go in the `APP_REVIEW_PHONE` and `APP_REVIEW_DEMO_PASSWORD` GitHub
+secrets and never in the repository, which is public; the release lane stops without either.
 
 ---
 

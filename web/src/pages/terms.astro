@@ -1,6 +1,12 @@
 ---
 import LegalPage from '../components/LegalPage.astro';
 import { CONTACT_EMAIL, LIMITS, PRICES } from '../config';
+import { LEGAL } from '../legal';
+
+const publisher = LEGAL.entityName || 'Pearson Media';
+const governingLaw = LEGAL.governingState
+  ? `the laws of the State of ${LEGAL.governingState}, United States`
+  : 'the laws of the United States';
 ---
 
 <LegalPage
@@ -10,7 +16,7 @@ import { CONTACT_EMAIL, LIMITS, PRICES } from '../config';
   updated="December 22, 2026"
 >
   <p class="text-lg">
-    These terms are an agreement between you and Pearson Media ("we", "us") about using
+    These terms are an agreement between you and {publisher} ("we", "us") about using
     Lociate, our app for iPhone and Android, and the services behind it. By using Lociate
     you agree to them. If you don't agree, please don't use the app.
   </p>
@@ -141,12 +147,12 @@ import { CONTACT_EMAIL, LIMITS, PRICES } from '../config';
     <a href="/support/#delete-account">support page</a>.
   </p>
   <p>
-    If we end your access to our services, loci already on your phone stay there.
+    If we end your access to our services, voice notes already on your phone stay there.
   </p>
 
   <h2>9. Governing law</h2>
   <p>
-    These terms are governed by the laws of the United States. Disputes will be settled in
+    These terms are governed by {governingLaw}. Disputes will be settled in
     the courts that have jurisdiction. If you're a consumer, this doesn't take away rights
     you have where you live.
   </p>
@@ -155,6 +161,8 @@ import { CONTACT_EMAIL, LIMITS, PRICES } from '../config';
   <p>
     If these terms change in a way that matters, we'll say so in the app and update the date
     at the top. If you keep using Lociate after that, you accept the new terms. Questions go
-    to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+    to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{LEGAL.postalAddress && (
+      <>, or by post to {publisher}, {LEGAL.postalAddress}</>
+    )}.
   </p>
 </LegalPage>

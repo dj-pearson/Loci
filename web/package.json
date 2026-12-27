@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "prebuild": "node scripts/generate-association-files.mjs",
+    "prebuild": "node scripts/generate-association-files.mjs && node scripts/check-legal.mjs",
     "build": "astro check && astro build",
     "preview": "astro preview",
     "preview:pages": "wrangler pages dev dist",
@@ -30,5 +30,11 @@
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "^7.0.0",
+      "css-what": "^8.1.0"
+    }
   }
 }

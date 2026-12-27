@@ -54,6 +54,27 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
+      # Before anything slow, so a missing value fails in seconds and names itself.
+      - name: Check the required secrets
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          IOS_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          IOS_ASC_KEY_BASE64: ${{ secrets.IOS_ASC_KEY_BASE64 }}
+          IOS_DEV_CERT_BASE64: ${{ secrets.IOS_DEV_CERT_BASE64 }}
+          IOS_DEV_CERT_PASSWORD: ${{ secrets.IOS_DEV_CERT_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
+          CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
+        run: |
+          .github/scripts/require-secrets.sh \
+            IOS_TEAM_ID IOS_ASC_KEY_ID IOS_ASC_ISSUER_ID IOS_ASC_KEY_BASE64 \
+            IOS_DEV_CERT_BASE64 IOS_DEV_CERT_PASSWORD \
+            SUPABASE_URL SUPABASE_ANON_KEY REVENUECAT_API_KEY TELEMETRYDECK_APP_ID \
+            CERT_PIN_HASH
+
       - name: Resolve the marketing version
         id: version
         env:
@@ -94,12 +115,8 @@ jobs:
           CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
-          # generate-secrets.sh allows an empty pin so CI can build. A build that
-          # leaves this repository must have pinning on.
-          if [ -z "$CERT_PIN_HASH" ]; then
-            echo "::error::CERT_PIN_HASH is not set. A shipped build must have certificate pinning on."
-            exit 1
-          fi
+          # generate-secrets.sh allows an empty pin so CI can build. A build that leaves
+          # this repository must have pinning on, which the secrets check above enforces.
           if [ -z "$SENTRY_DSN" ]; then
             echo "::warning::SENTRY_DSN is not set. This build will not report crashes."
           fi
@@ -117,13 +134,15 @@ jobs:
 
       - name: Archive and upload
         env:
-          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
-          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
-          FASTLANE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_STORE_CONNECT_API_KEY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          APP_STORE_CONNECT_API_KEY_KEY: ${{ secrets.ASC_API_KEY }}
+          # Automatic signing: an Apple Development identity for the archive, and the
+          # App Store Connect key for profiles and the cloud-managed distribution
+          # certificate on export. DEPLOYMENT.md section 2.
+          FASTLANE_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          APP_STORE_CONNECT_API_KEY_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_KEY: ${{ secrets.IOS_ASC_KEY_BASE64 }}
+          SIGNING_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DEV_CERT_BASE64 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DEV_CERT_PASSWORD }}
           MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
         working-directory: Lociate
         run: bundle exec fastlane beta

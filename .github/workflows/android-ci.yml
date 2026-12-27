@@ -4,10 +4,10 @@ name: Android CI
 # filter skips never reports, and the pull request can then never be merged.
 on:
   push:
-    branches: [master, 'claude/*', 'feature/*']
+    branches: [master, develop, 'claude/*', 'feature/*']
     paths: ['android/**', 'scripts/generate-secrets.sh', '.github/scripts/**', '.github/workflows/android-ci.yml']
   pull_request:
-    branches: [master]
+    branches: [master, develop]
 
 permissions:
   contents: read

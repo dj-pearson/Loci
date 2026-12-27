@@ -1,11 +1,14 @@
 ---
 import LegalPage from '../components/LegalPage.astro';
 import { CONTACT_EMAIL, LIMITS } from '../config';
+import { LEGAL } from '../legal';
+
+const publisher = LEGAL.entityName || 'Pearson Media';
 
 const processors: [string, string, string][] = [
   [
     'Contabo',
-    'Hosts the server we run for accounts, sync and sharing (Supabase software, operated by us)',
+    `Hosts the server we run for accounts, sync and sharing (Supabase software, operated by us)${LEGAL.serverCountry ? `, in ${LEGAL.serverCountry}` : ''}`,
     'Everything listed under "If you have an account" and "If sync or sharing is on"',
   ],
   [
@@ -49,7 +52,7 @@ const processors: [string, string, string][] = [
     'The technical details of each page request, such as your IP address',
   ],
   [
-    'Our email delivery provider',
+    LEGAL.emailProvider || 'Our email delivery provider',
     'Sends confirmation and password-reset emails',
     'Your email address',
   ],
@@ -63,7 +66,7 @@ const processors: [string, string, string][] = [
   updated="December 22, 2026"
 >
   <p class="text-lg">
-    Lociate is made by Pearson Media ("we"). It handles recordings of your voice and
+    Lociate is made by {publisher} ("we"). It handles recordings of your voice and
     the places you go, so this page says exactly what is stored and where. It covers
     the iPhone app, the Android app and this website.
   </p>
@@ -200,8 +203,9 @@ const processors: [string, string, string][] = [
   <p>
     Depending on where you live, you may also have legal rights to a copy of your data,
     to object to how it's used, or to complain to a data-protection authority. Email us
-    and we'll help. If you live outside the country where our server is, using sync
-    means your data is stored there.
+    and we'll help. {LEGAL.serverCountry
+      ? `Our server is in ${LEGAL.serverCountry}. If you live elsewhere, using sync means your data is stored there.`
+      : 'If you live outside the country where our server is, using sync means your data is stored there.'}
   </p>
 
   <h2>This website</h2>
@@ -221,6 +225,8 @@ const processors: [string, string, string][] = [
   <p>
     If this policy changes in a way that matters, we'll say so in the app before it
     takes effect, and update the date at the top. Questions and requests go to
-    <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+    <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{LEGAL.postalAddress && (
+      <>, or by post to {publisher}, {LEGAL.postalAddress}</>
+    )}.
   </p>
 </LegalPage>

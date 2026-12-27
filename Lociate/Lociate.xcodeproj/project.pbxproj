@@ -179,6 +179,7 @@
 		AECF44AFB38828AD3A44C2BD /* swift-concurrency-extras.txt in Resources */ = {isa = PBXBuildFile; fileRef = E6164E5E77E93478FBF5DBAA /* swift-concurrency-extras.txt */; };
 		CFC0AED981B4DCB4C224437D /* swift-crypto.txt in Resources */ = {isa = PBXBuildFile; fileRef = 905E6E7A08499B3F05D262BF /* swift-crypto.txt */; };
 		FEA11222870A07C9A7A2C44F /* swift-http-types.txt in Resources */ = {isa = PBXBuildFile; fileRef = 716DFC712DFEA9990582EAE4 /* swift-http-types.txt */; };
+		385FD96B96C0A607C3A63D66 /* swift-issue-reporting.txt in Resources */ = {isa = PBXBuildFile; fileRef = CB04E64EDFE7ECD65B4CF5F2 /* swift-issue-reporting.txt */; };
 		9C70E295531074664A3A3E6C /* swiftsdk.txt in Resources */ = {isa = PBXBuildFile; fileRef = 21290B6D765652D55BB1768F /* swiftsdk.txt */; };
 		05E29562EAE9BC245179311A /* xctest-dynamic-overlay.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8B74DB9FE8B7BCCFBF7375A6 /* xctest-dynamic-overlay.txt */; };
 		5ECE67B759770B83F354E756 /* LociateWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BCD4382FB356E1BF3356D2 /* LociateWidgetBundle.swift */; };
@@ -297,6 +298,7 @@
 		E6164E5E77E93478FBF5DBAA /* swift-concurrency-extras.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "swift-concurrency-extras.txt"; path = "Licenses/swift-concurrency-extras.txt"; sourceTree = "<group>"; };
 		905E6E7A08499B3F05D262BF /* swift-crypto.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "swift-crypto.txt"; path = "Licenses/swift-crypto.txt"; sourceTree = "<group>"; };
 		716DFC712DFEA9990582EAE4 /* swift-http-types.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "swift-http-types.txt"; path = "Licenses/swift-http-types.txt"; sourceTree = "<group>"; };
+		CB04E64EDFE7ECD65B4CF5F2 /* swift-issue-reporting.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "swift-issue-reporting.txt"; path = "Licenses/swift-issue-reporting.txt"; sourceTree = "<group>"; };
 		21290B6D765652D55BB1768F /* swiftsdk.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "swiftsdk.txt"; path = "Licenses/swiftsdk.txt"; sourceTree = "<group>"; };
 		8B74DB9FE8B7BCCFBF7375A6 /* xctest-dynamic-overlay.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "xctest-dynamic-overlay.txt"; path = "Licenses/xctest-dynamic-overlay.txt"; sourceTree = "<group>"; };
 		887F64B44CF303979CFCD66B /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -873,6 +875,7 @@
 				E6164E5E77E93478FBF5DBAA /* swift-concurrency-extras.txt */,
 				905E6E7A08499B3F05D262BF /* swift-crypto.txt */,
 				716DFC712DFEA9990582EAE4 /* swift-http-types.txt */,
+				CB04E64EDFE7ECD65B4CF5F2 /* swift-issue-reporting.txt */,
 				21290B6D765652D55BB1768F /* swiftsdk.txt */,
 				8B74DB9FE8B7BCCFBF7375A6 /* xctest-dynamic-overlay.txt */,
 				8BDBCDDF8E0AEDA8192AA1E7 /* Info.plist */,
@@ -1032,6 +1035,7 @@
 				AECF44AFB38828AD3A44C2BD /* swift-concurrency-extras.txt in Resources */,
 				CFC0AED981B4DCB4C224437D /* swift-crypto.txt in Resources */,
 				FEA11222870A07C9A7A2C44F /* swift-http-types.txt in Resources */,
+				385FD96B96C0A607C3A63D66 /* swift-issue-reporting.txt in Resources */,
 				9C70E295531074664A3A3E6C /* swiftsdk.txt in Resources */,
 				05E29562EAE9BC245179311A /* xctest-dynamic-overlay.txt in Resources */,
 			);

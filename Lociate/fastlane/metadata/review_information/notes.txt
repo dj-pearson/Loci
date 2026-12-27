@@ -6,12 +6,19 @@ alerts. Without "Always", recording, the map and playback still work. Location i
 never used for advertising or analytics.
 
 TESTING THE ALERT
-On a device, or in the Simulator from Features > Location > Custom Location:
-1. Complete onboarding and allow location, microphone, speech and notifications.
-2. Record a note and save it. It is pinned to the current location.
-3. Move at least a kilometre away. Wait a minute.
-4. Return to the first location. The alert arrives after iOS reports the arrival,
-   which can take a few minutes. Tap it to open the note.
+The alert needs a real iPhone that physically leaves a place and comes back; iOS
+reports arrivals from the device's own location. A short walk or drive is enough:
+1. Complete onboarding and allow location (choose "Always" when asked), microphone,
+   speech and notifications.
+2. In Settings > Sign In, sign in with the demo account. Its household's shared
+   notes sync to the phone and appear on the map. They alert at the places where
+   they were recorded, which are not near you, so step 3 adds one where you are.
+3. Record a note and save it. It is pinned to your current location. To review
+   sharing in the same pass, open the note, tap Edit and turn on Share with Family.
+4. Move at least a kilometre away, on foot or by car, and wait a minute.
+5. Come back to where you saved the note. The alert arrives after iOS reports the
+   arrival, which can take a few minutes. The app can be closed. Tap the alert to
+   open the note.
 A note does not alert while you are still at the place where you saved it, and it
 alerts at most once an hour.
 

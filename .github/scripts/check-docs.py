@@ -27,8 +27,11 @@ STALE = {
     r"\bpearsonmedia/lociate-ios\b": "the repository is dj-pearson/Loci",
     r"\bdeploy\.yml\b": "deploy.yml was merged into testflight.yml",
     r"\bREQUEST_SIGNING_KEY\b": "request signing was removed",
-    r"\bAPP_STORE_CONNECT_API_(?:KEY_ID|ISSUER_ID|KEY_CONTENT|KEY_\*)": "the secrets are ASC_*",
-    r"(?i)\bpush(?:es)? to `?(?:main|develop)\b": "the default branch is master",
+    r"\bAPP_STORE_CONNECT_API_(?:KEY_ID|ISSUER_ID|KEY_CONTENT|KEY_\*)": "the secrets are IOS_ASC_*",
+    r"\bASC_(?:API_KEY|KEY_ID|ISSUER_ID)\b": "the secrets are IOS_ASC_KEY_BASE64, IOS_ASC_KEY_ID and IOS_ASC_ISSUER_ID",
+    r"\bMATCH_[A-Z_]+|create_certificates|fastlane match private": "signing is automatic; match is gone",
+    r"phone_number\.txt": "the App Review phone number is the APP_REVIEW_PHONE secret",
+    r"(?i)\bpush(?:es)? to `?main\b": "the default branch is master, and work lands on develop",
     r"functions\.lociate\.app": "the edge host is edge.lociate.app",
     r"(?i)\bthe (?:Google )?Play service account\b": "there are two: one for GitHub, one for RevenueCat",
 }

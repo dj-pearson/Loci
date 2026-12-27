@@ -25,29 +25,42 @@ setup; `LAUNCH_CHECKLIST.md` is the tick list for the first launch.
 ## 1. How a change ships
 
 ```
-claude/* or feature/* branch
-      |  push: CI, Android CI, iOS CI
+claude/*, feature/* or agent/* branch
+      |  push (claude/*, feature/*): CI, Android CI, iOS CI
       v
-pull request into master  (CI, Android CI, iOS CI, CodeQL)
-      |  merge
+develop  -- push: CI, Android CI, iOS CI
+      |    Cloudflare Pages builds web/ --> lociate.app (develop is the production branch)
+      |  pull request into master (CI, Android CI, iOS CI, CodeQL), merge
       v
 master -- iOS CI and CI pass --> TestFlight build (automatic)
       |
       +-- run "Release - App Store"    --> approval --> App Review --> you press Release
       +-- run "Release - Google Play"  --> chosen track, staged when production
-      +-- Cloudflare Pages builds web/ --> lociate.app
       +-- redeploy in Coolify          --> api.lociate.app, edge.lociate.app
 ```
 
-The default branch is `master`. Repository settings that the pipeline depends on are in
+Finished work lands on `develop`, so CI checks it there and the website deploys from it.
+`master` is the release line and the repository's default branch: the store releases and
+the automatic TestFlight build come from it only. Repository settings that the pipeline depends on are in
 [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on).
 
 ---
 
 ## 2. Apple signing
 
-You need an Apple Developer Program membership and, for the first certificate run, a
-Mac with Xcode 26 or later.
+You need an Apple Developer Program membership. Signing is **automatic**, the way the other
+Pearson Media apps sign: no fastlane match, no certificate repository, no provisioning
+profiles in the repository and no edits to the project file.
+
+- The archive is signed with an **Apple Development** identity, imported on the runner from
+  `IOS_DEV_CERT_BASE64` into a temporary keychain.
+- The export re-signs it for the App Store with the team's cloud-managed **Apple
+  Distribution** certificate. xcodebuild creates or renews the App Store profiles of both
+  App IDs itself, through the App Store Connect API key (`-allowProvisioningUpdates`).
+
+match was dropped because it needed three more secrets and a private repository that
+was never created, while the team already has an API key and a development certificate as
+GitHub secrets (`IOS_*`), shared with the other apps.
 
 ### 2.1 App IDs and App Group
 
@@ -65,45 +78,45 @@ Connect.
 
 ### 2.2 App Store Connect API key
 
+The team's key is already stored as `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID` and
+`IOS_ASC_KEY_BASE64`. To make a new one:
+
 1. Open [Users and Access > Integrations](https://appstoreconnect.apple.com/access/integrations/api)
-   and add a key named `GitHub Actions` with the **App Manager** role.
+   and add a key with the **Admin** role. Cloud-managed distribution certificates need Admin
+   (or App Manager with access to Certificates, Identifiers & Profiles); a key without that
+   access fails the export with a signing error.
 2. Download the `.p8` file. Apple offers it once.
 3. Note the Key ID and the Issuer ID.
 
-`ASC_API_KEY` holds the file **base64-encoded**, because the Fastfile reads it with
-`is_key_content_base64: true`. The raw file does not work.
+`IOS_ASC_KEY_BASE64` holds the file **base64-encoded**, because the Fastfile decodes it. The
+raw file does not work.
 
 ```bash
-base64 < AuthKey_XXXXXXXXXX.p8 | tr -d '\n' | gh secret set ASC_API_KEY
+base64 < AuthKey_XXXXXXXXXX.p8 | tr -d '\n' | gh secret set IOS_ASC_KEY_BASE64
+gh secret set IOS_ASC_KEY_ID --body XXXXXXXXXX
+gh secret set IOS_ASC_ISSUER_ID
 ```
 
 ```powershell
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\Downloads\AuthKey_XXXXXXXXXX.p8")) |
-  gh secret set ASC_API_KEY
+  gh secret set IOS_ASC_KEY_BASE64
 ```
 
-### 2.3 fastlane match
+### 2.3 Development certificate
 
-match keeps the encrypted distribution certificate and profiles in a private repository.
-
-1. Create the repository, for example `gh repo create dj-pearson/lociate-certificates --private`.
-2. Create a fine-grained personal access token that can read and write its contents.
-3. Encode it as `user:token`: `printf '%s' 'dj-pearson:<token>' | base64`. That value is
-   `MATCH_GIT_BASIC_AUTHORIZATION`.
-4. On the Mac, create the certificate and **both** profiles:
+`IOS_DEV_CERT_BASE64` is an **Apple Development** certificate with its private key, exported
+from Keychain Access as a `.p12` and base64-encoded; `IOS_DEV_CERT_PASSWORD` is the export
+password. It has to belong to the team in `IOS_TEAM_ID`. To replace it, create an Apple
+Development certificate in Xcode > Settings > Accounts > Manage Certificates, export it, and
+update both secrets together:
 
 ```bash
-cd Lociate
-export BUNDLE_GEMFILE="$PWD/fastlane/Gemfile"
-export MATCH_GIT_URL=https://github.com/dj-pearson/lociate-certificates.git
-export FASTLANE_TEAM_ID=<team id>
-bundle install
-bundle exec fastlane create_certificates
+base64 < development.p12 | tr -d '\n' | gh secret set IOS_DEV_CERT_BASE64
+gh secret set IOS_DEV_CERT_PASSWORD
 ```
 
-match asks for a passphrase on the first run; that is `MATCH_PASSWORD`. Run the same lane
-again after adding a capability to either App ID, since the profiles have to be reissued.
-CI only ever reads the repository.
+Nothing else needs creating. After adding a capability to either App ID, the next
+TestFlight run fetches new profiles on its own.
 
 ---
 
@@ -208,14 +221,14 @@ list. CI compares it with the workflow files, so update it in the same commit.
 | `SENTRY_DSN` | no; empty means no crash reports | testflight.yml, release.yml, android-release.yml | [Section 4](#4-app-service-keys) |
 | `REVENUECAT_API_KEY` | yes | ios-ci.yml, testflight.yml, release.yml | Apple key, `appl_` |
 | `TELEMETRYDECK_APP_ID` | yes | ios-ci.yml, testflight.yml, release.yml | UUID |
-| `APPLE_TEAM_ID` | yes | testflight.yml, release.yml | 10 characters, Membership details |
-| `ASC_KEY_ID` | yes | testflight.yml, release.yml | [Section 2.2](#22-app-store-connect-api-key) |
-| `ASC_ISSUER_ID` | yes | testflight.yml, release.yml | [Section 2.2](#22-app-store-connect-api-key) |
-| `ASC_API_KEY` | yes | testflight.yml, release.yml | The `.p8` file, base64-encoded |
-| `MATCH_GIT_URL` | yes | testflight.yml, release.yml | [Section 2.3](#23-fastlane-match) |
-| `MATCH_PASSWORD` | yes | testflight.yml, release.yml | [Section 2.3](#23-fastlane-match) |
-| `MATCH_GIT_BASIC_AUTHORIZATION` | yes | testflight.yml, release.yml | Base64 of `user:token` |
+| `IOS_TEAM_ID` | yes | testflight.yml, release.yml | 10 characters, Membership details. Same value as `APPLE_TEAM_ID` in `web/wrangler.toml` |
+| `IOS_ASC_KEY_ID` | yes | testflight.yml, release.yml | [Section 2.2](#22-app-store-connect-api-key) |
+| `IOS_ASC_ISSUER_ID` | yes | testflight.yml, release.yml | [Section 2.2](#22-app-store-connect-api-key) |
+| `IOS_ASC_KEY_BASE64` | yes | testflight.yml, release.yml | The `.p8` file, base64-encoded |
+| `IOS_DEV_CERT_BASE64` | yes | testflight.yml, release.yml | [Section 2.3](#23-development-certificate), the `.p12`, base64-encoded |
+| `IOS_DEV_CERT_PASSWORD` | yes | testflight.yml, release.yml | [Section 2.3](#23-development-certificate) |
 | `APP_REVIEW_DEMO_PASSWORD` | yes | release.yml | Password of the account in `Lociate/fastlane/metadata/review_information/demo_user.txt` |
+| `APP_REVIEW_PHONE` | yes | release.yml | The phone number App Review calls, with the country code, such as `+1 555 555 0100`. A secret because the repository is public |
 | `SLACK_WEBHOOK_URL` | no | testflight.yml, release.yml | Incoming webhook |
 | `MAPS_API_KEY` | yes | android-ci.yml, android-release.yml | [Section 4](#4-app-service-keys) |
 | `REVENUECAT_ANDROID_API_KEY` | yes | android-ci.yml, android-release.yml | Google key, `goog_` |
@@ -227,9 +240,21 @@ list. CI compares it with the workflow files, so update it in the same commit.
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yes | android-release.yml | Raw JSON, [section 3.2](#32-service-account-for-github) |
 <!-- ci-secrets:end -->
 
+**What the iOS release workflows refuse to start without.** `testflight.yml` and `release.yml`
+check these first and fail in seconds, naming every one that is missing:
+
+- both: `IOS_TEAM_ID`, `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID`, `IOS_ASC_KEY_BASE64`,
+  `IOS_DEV_CERT_BASE64`, `IOS_DEV_CERT_PASSWORD`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+  `REVENUECAT_API_KEY`, `TELEMETRYDECK_APP_ID`, `CERT_PIN_HASH`
+- `release.yml` also: `APP_REVIEW_DEMO_PASSWORD`, `APP_REVIEW_PHONE`
+
+Optional: `CERT_BACKUP_PIN_HASH` (defaults to ISRG Root X1), `SENTRY_DSN` (a warning when
+empty) and `SLACK_WEBHOOK_URL`. On 2026-12-27 the repository had only the six `IOS_*`
+secrets, so the app values above still have to be added before the first build.
+
 One repository **variable** goes with them: `RUNNER_MACOS`, the label of the self-hosted
-Mac that checks `master`. While it is unset the iOS checks skip on `master`, and with them
-every automatic TestFlight build. Branches and pull requests use GitHub's hosted Macs.
+Mac that checks `master`. While it is unset, `master` uses GitHub's hosted Mac like every
+other branch, so the iOS checks always run before a TestFlight build.
 
 CI builds that cannot read a secret (a fork's pull request) use inert placeholders.
 Server-side secrets belong in Coolify; see `LAUNCH_RUNBOOK.md` §8.3.
@@ -240,9 +265,9 @@ Server-side secrets belong in Coolify; see `LAUNCH_RUNBOOK.md` §8.3.
 
 | File | Runs on | Machine | Does |
 |---|---|---|---|
-| `ci.yml` | pushes to master, `claude/*`, `feature/*`; pull requests | GitHub Linux | Workflow and doc checks, project generation, edge tests, RLS suite, site build, secret scan |
+| `ci.yml` | pushes to master, develop, `claude/*`, `feature/*`; pull requests into master or develop | GitHub Linux | Workflow and doc checks, project generation, edge tests, RLS suite, site build, secret scan |
 | `android-ci.yml` | the same (pushes only when Android files change) | GitHub Linux | ktlint, lint, unit tests, minified signed bundle, emulator tests |
-| `ios-ci.yml` | pushes to master, `claude/*`, `feature/*`; pull requests; by hand | the self-hosted Mac for master, GitHub macOS otherwise | SwiftLint, simulator build, unit tests |
+| `ios-ci.yml` | pushes to master, develop, `claude/*`, `feature/*`; pull requests into master or develop; by hand | the self-hosted Mac for master when `RUNNER_MACOS` is set, GitHub macOS otherwise | SwiftLint, simulator build, unit tests |
 | `codeql.yml` | master, pull requests, weekly | GitHub Linux | CodeQL for TypeScript, Kotlin and the workflows |
 | `testflight.yml` | iOS CI succeeding on master; `v1.2.3-beta4` tags; by hand | GitHub macOS | TestFlight upload |
 | `release.yml` | by hand | GitHub macOS | App Store submission and GitHub release |
@@ -251,7 +276,11 @@ Server-side secrets belong in Coolify; see `LAUNCH_RUNBOOK.md` §8.3.
 ### 7.1 TestFlight
 
 `testflight.yml` waits until both `ci.yml` and `ios-ci.yml` have passed for the exact
-commit, then archives with an Xcode that has the iOS 26 SDK. The build number is the
+commit, then archives with an Xcode that has the iOS 26 SDK. Any successful push run of
+that commit counts, on develop, master or a working branch, so a run that a newer push
+cancelled or a failure fixed by a re-run does not block it. A commit CI never saw on a
+push fails with a message saying so. Run it by hand from develop to get a TestFlight
+build of work that is not on master yet. The build number is the
 newest one in App Store Connect plus one. The marketing version comes from the tag, from
 the input, or from `MARKETING_VERSION` in `scripts/generate-xcodeproj.py`. Raise that
 value after a version goes live: Apple accepts no more builds for a released version.
@@ -276,8 +305,10 @@ raise it in Play Console. The first production release has to go to everyone, so
 
 ## 8. Marketing site
 
-`web/` deploys through the Cloudflare Pages Git integration. `web/wrangler.toml` holds the
-project settings and the build variables, under `[vars]`. Pages takes them from that file and
+`web/` deploys through the Cloudflare Pages Git integration, with **`develop` as the
+production branch**: work lands there, so every push to develop publishes lociate.app and
+other branches get preview deployments. `LAUNCH_CHECKLIST.md` section 9a has the one-time
+setup. `web/wrangler.toml` holds the project settings and the build variables, under `[vars]`. Pages takes them from that file and
 from nowhere else: with the file in place, the variables in the dashboard can't be edited. All
 of them are public values.
 
@@ -288,8 +319,14 @@ of them are public values.
 | `PUBLIC_APP_STORE_ID` | once the iPhone app is live | The digits in the App Store address |
 | `PUBLIC_PLAY_STORE_URL` | once the Android app is live | The full Play address |
 
-The build stops while either of the first two is empty: without them universal links and App
-Links break without any error on the phone. Until one of the last two is set, the site says
+The build stops while either of the first two is empty, with an error naming the variable
+and this file: without them universal links and App Links break without any error on the
+phone. `APPLE_TEAM_ID` is the same value as the `IOS_TEAM_ID` GitHub secret; it is public,
+since it appears in the AASA file, so committing it is fine.
+
+A production build also stops while a fact in `web/src/legal.ts` is empty: the legal entity,
+its postal address, the governing state, the server's country and the email provider. The
+privacy policy and the terms print them. A local `npm run build` only warns. Until one of the last two is set, the site says
 that Lociate isn't in either store.
 
 Both apps claim links on `lociate.app` and `www.lociate.app`, so attach both domains to the
@@ -356,7 +393,8 @@ the next push brings the problem back.
 |---|---|---|
 | `APPLE_SECRET` (Coolify) | every 5 months; Apple rejects it after 6 | `LAUNCH_RUNBOOK.md` §7, then redeploy. Signing in keeps working with an expired one, but deleting an account no longer revokes its Apple grant |
 | `CERT_PIN_HASH`, `CERT_BACKUP_PIN_HASH` | before the server's CA or intermediate changes | See below |
-| `ASC_API_KEY`, `MATCH_GIT_BASIC_AUTHORIZATION` | yearly, or when someone leaves | Create the new one, update the secret, run TestFlight by hand, revoke the old one |
+| `IOS_ASC_KEY_BASE64` with `IOS_ASC_KEY_ID` | yearly, or when someone leaves | Create the new key, update both secrets, run TestFlight by hand, revoke the old key. The other apps share it, so update their secrets too |
+| `IOS_DEV_CERT_BASE64`, `IOS_DEV_CERT_PASSWORD` | before the certificate expires (one year) | [Section 2.3](#23-development-certificate) |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | yearly | Add a key to the service account, update the secret, delete the old key |
 | RevenueCat's Google service account | yearly | Add a key to that account, upload it in RevenueCat, wait for **Valid credentials**, delete the old key |
 | Backup key (`BACKUP_AGE_RECIPIENT`) | if the private key is exposed | `age-keygen` for a new pair, set the public key, redeploy. Keep the old private key for 28 days; the older backups need it |
@@ -405,14 +443,18 @@ Fill in both files. Git ignores them. `README.md` has the build commands.
 
 ## 13. Troubleshooting
 
-**"No signing certificate" or "No profiles for app.lociate.ios.widget".** The widget
-profile was never created. Run `bundle exec fastlane create_certificates` on a Mac.
+**"Not set: ..." or "Missing GitHub secrets: ...".** The named secrets are empty. Section 6
+says what goes in each.
 
-**"Could not create another distribution certificate".** The account is at Apple's limit.
-Revoke an unused one in the developer portal and run the lane again.
+**"No profiles for app.lociate.ios.widget" or "No Accounts".** xcodebuild could not create a
+profile through the API key. Check that both App IDs of section 2.1 exist and that the key
+has the access section 2.2 asks for.
+
+**"No signing certificate 'iOS Development' found".** `IOS_DEV_CERT_BASE64` is missing its
+private key, belongs to another team, or has expired. Export it again (section 2.3).
 
 **TestFlight never starts.** iOS CI did not succeed for that master commit. If its jobs
-are grey, `RUNNER_MACOS` is unset or the Mac is offline.
+wait for a runner, `RUNNER_MACOS` names a Mac that is offline.
 
 **"The iOS SDK on this runner is ...".** GitHub's image has no Xcode with the required
 SDK. Change `runs-on` in `testflight.yml` and `release.yml` to a newer macOS image.
