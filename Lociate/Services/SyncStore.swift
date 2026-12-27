@@ -153,13 +153,79 @@ actor SyncStore {
         return result
     }
 
+    /// How often a merge starts over because the user edited a note it was changing.
+    private static let mergeAttempts = 3
+
     /// Applies server rows. A note with local changes keeps them; pushing those first is
     /// what settles a conflict.
-    func merge(_ remoteLoci: [RemoteLocus], currentUserId: UUID) throws -> MergeResult {
+    ///
+    /// The user can edit a note on the main context while this runs. Just before saving,
+    /// every note it changed is read again from the store, and if one has been edited
+    /// meanwhile the merge starts over without it, so the save cannot overwrite the edit.
+    ///
+    /// - Parameter beforeCheck: Test seam, run after the rows are applied and before they
+    ///   are checked: where a concurrent edit lands.
+    func merge(
+        _ remoteLoci: [RemoteLocus],
+        currentUserId: UUID,
+        beforeCheck: @Sendable () throws -> Void = {}
+    ) throws -> MergeResult {
+        var editedMeanwhile: Set<UUID> = []
+        for _ in 0..<Self.mergeAttempts {
+            let modelContext = ModelContext(modelContainer)
+            let (result, touched) = try applyRows(
+                remoteLoci, currentUserId: currentUserId, skipping: editedMeanwhile, in: modelContext
+            )
+            try beforeCheck()
+            let conflicts = try editedSince(touched)
+                .union(editedMeanwhile)
+            guard conflicts != editedMeanwhile else {
+                try Self.save(modelContext)
+                return result
+            }
+            modelContext.rollback()
+            editedMeanwhile = conflicts
+        }
+        // Still being edited. Those notes wait for the next pass, which pushes them first.
         let modelContext = ModelContext(modelContainer)
-        var result = MergeResult()
+        let (result, _) = try applyRows(
+            remoteLoci, currentUserId: currentUserId, skipping: editedMeanwhile, in: modelContext
+        )
+        try Self.save(modelContext)
+        return result
+    }
 
-        for remote in remoteLoci {
+    /// Which of these notes were edited locally after they were read, from a fresh context
+    /// so that what the main context has saved is seen.
+    ///
+    /// - Parameter touched: Each changed note's `updatedAt` as the merge read it.
+    private func editedSince(_ touched: [UUID: Date]) throws -> Set<UUID> {
+        guard !touched.isEmpty else { return [] }
+        let modelContext = ModelContext(modelContainer)
+        var edited: Set<UUID> = []
+        for (id, readAt) in touched {
+            // A note deleted meanwhile is gone either way.
+            guard let now = try Self.locus(withID: id, in: modelContext) else { continue }
+            if now.needsSync || now.updatedAt != readAt {
+                edited.insert(id)
+            }
+        }
+        return edited
+    }
+
+    /// The body of `merge`, unsaved.
+    ///
+    /// - Returns: What it did, and the `updatedAt` it read for every existing note it changed.
+    private func applyRows(
+        _ remoteLoci: [RemoteLocus],
+        currentUserId: UUID,
+        skipping: Set<UUID>,
+        in modelContext: ModelContext
+    ) throws -> (MergeResult, touched: [UUID: Date]) {
+        var result = MergeResult()
+        var touched: [UUID: Date] = [:]
+
+        for remote in remoteLoci where !skipping.contains(remote.id) {
             guard let existing = try Self.locus(withID: remote.id, in: modelContext) else {
                 if remote.deletedAt == nil {
                     let locus = Self.makeLocus(from: remote)
@@ -172,8 +238,10 @@ actor SyncStore {
             guard !existing.needsSync else { continue }
 
             if remote.deletedAt != nil {
+                touched[existing.id] = touched[existing.id] ?? existing.updatedAt
                 remove(existing, into: &result)
             } else if existing.serverUpdatedAt.map({ $0 < remote.updatedAt }) ?? true {
+                touched[existing.id] = touched[existing.id] ?? existing.updatedAt
                 // Passes overlap, so most rows of a small one have been seen before.
                 apply(remote, to: existing, into: &result)
                 // Someone else's that was here already keeps what it had: it may have been
@@ -184,8 +252,7 @@ actor SyncStore {
             }
         }
 
-        try Self.save(modelContext)
-        return result
+        return (result, touched)
     }
 
     private func remove(_ locus: Locus, into result: inout MergeResult) {

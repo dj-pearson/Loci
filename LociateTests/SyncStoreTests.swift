@@ -194,6 +194,53 @@ final class SyncStoreTests: XCTestCase {
         XCTAssertTrue(result.orphanedAudio.isEmpty)
     }
 
+    /// The user saved an edit on the main context while a merge was applying the
+    /// server's older copy. The merge must not write over it.
+    func testMergeDoesNotOverwriteAnEditMadeWhileItRuns() async throws {
+        let container = try TestSupport.makeContainer()
+        let id = UUID()
+        let synced = Locus(id: id, latitude: 1, longitude: 2, audioFileURL: "a.m4a", transcription: "before")
+        synced.markSynced(serverUpdatedAt: Date(timeIntervalSince1970: 2))
+        try insert(synced, in: container)
+
+        let result = try await SyncStore(modelContainer: container).merge(
+            [makeRemote(id: id, transcription: "from the server", updatedAt: Date(timeIntervalSince1970: 3))],
+            currentUserId: me,
+            beforeCheck: {
+                let screen = ModelContext(container)
+                var descriptor = FetchDescriptor<Locus>(predicate: #Predicate { $0.id == id })
+                descriptor.fetchLimit = 1
+                guard let locus = try screen.fetch(descriptor).first else { return }
+                locus.transcription = "typed meanwhile"
+                locus.markChangedLocally()
+                try screen.save()
+            }
+        )
+
+        let locus = try XCTUnwrap(try onlyLocus(in: container))
+        XCTAssertEqual(locus.transcription, "typed meanwhile")
+        XCTAssertTrue(locus.needsSync, "The edit still has to go out")
+        XCTAssertEqual(result.changedCount, 0)
+    }
+
+    /// Counter-check for the test above: with no edit in between, the merge applies.
+    func testMergeWithoutAConcurrentEditStillApplies() async throws {
+        let container = try TestSupport.makeContainer()
+        let id = UUID()
+        let synced = Locus(id: id, latitude: 1, longitude: 2, audioFileURL: "a.m4a", transcription: "before")
+        synced.markSynced(serverUpdatedAt: Date(timeIntervalSince1970: 2))
+        try insert(synced, in: container)
+
+        let result = try await SyncStore(modelContainer: container).merge(
+            [makeRemote(id: id, transcription: "from the server", updatedAt: Date(timeIntervalSince1970: 3))],
+            currentUserId: me,
+            beforeCheck: {}
+        )
+
+        XCTAssertEqual(try onlyLocus(in: container)?.transcription, "from the server")
+        XCTAssertEqual(result.changedCount, 1)
+    }
+
     // MARK: - Wire format
 
     func testUploadPayloadMatchesTheContract() throws {
