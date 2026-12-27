@@ -370,6 +370,9 @@
     "Export My Data": {
       "extractionState": "manual"
     },
+    "Export My Notes": {
+      "extractionState": "manual"
+    },
     "Exporting Data...": {
       "extractionState": "manual"
     },
@@ -629,6 +632,9 @@
       "extractionState": "manual"
     },
     "Lociate is Locked": {
+      "extractionState": "manual"
+    },
+    "Lociate keeps your private notes out of iCloud and device backups, and your plan doesn't sync them. If this iPhone is lost or replaced, they're gone. Export them to keep a copy.": {
       "extractionState": "manual"
     },
     "Lociate listens only while you record. Your words are turned into text on your iPhone, so iOS also asks to allow speech recognition.": {
@@ -1651,6 +1657,9 @@
     "Your notes and recordings are still on this device. Restarting your phone or updating Lociate may fix this.": {
       "extractionState": "manual"
     },
+    "Your notes aren't backed up": {
+      "extractionState": "manual"
+    },
     "Your notes could not be opened": {
       "extractionState": "manual"
     },
@@ -1679,6 +1688,9 @@
       "extractionState": "manual"
     },
     "Your plan includes this.": {
+      "extractionState": "manual"
+    },
+    "Your private notes aren't in iCloud or device backups and don't sync on your plan. An export is the only copy that survives a lost or new iPhone.": {
       "extractionState": "manual"
     },
     "Your purchases are restored.": {

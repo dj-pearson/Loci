@@ -4,6 +4,7 @@ import SwiftUI
 struct PrivacySection: View {
     let biometricService: BiometricLockService
 
+    @Environment(BackgroundSyncManager.self) private var syncManager
     @State private var lockError: String?
 
     private var isBlocked: Bool {
@@ -11,7 +12,7 @@ struct PrivacySection: View {
     }
 
     var body: some View {
-        Section(String(localized: "Privacy")) {
+        Section {
             lockSetting
 
             // US-149: Security audit log for transparency
@@ -35,9 +36,14 @@ struct PrivacySection: View {
             }
             .tint(Palette.brand)
 
-            // US-184: refuse on compromised devices.
             ExportDataButton(biometricService: biometricService)
-                .disabled(isBlocked)
+        } header: {
+            Text(String(localized: "Privacy"))
+        } footer: {
+            if syncManager.scope.leavesPrivateNotesOnlyOnThisPhone {
+                Text(String(localized: "Your private notes aren't in iCloud or device backups and don't sync on your plan. An export is the only copy that survives a lost or new iPhone."))
+                    .foregroundStyle(Palette.inkSecondary)
+            }
         }
     }
 

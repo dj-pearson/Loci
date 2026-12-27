@@ -323,6 +323,19 @@ final class SyncTests: XCTestCase {
         XCTAssertFalse(syncs(.family, isSignedIn: false))
     }
 
+    /// Notes are kept out of backups, so every plan without full sync is warned.
+    func testOnlyFullSyncKeepsPrivateNotesOffThisPhoneAlone() {
+        func atRisk(_ tier: SubscriptionTier, isSignedIn: Bool = true, isInHousehold: Bool = false) -> Bool {
+            SyncScope(isSignedIn: isSignedIn, tier: tier, isInHousehold: isInHousehold)
+                .leavesPrivateNotesOnlyOnThisPhone
+        }
+        XCTAssertTrue(atRisk(.free))
+        XCTAssertTrue(atRisk(.free, isInHousehold: true), "Private notes in a household do not sync")
+        XCTAssertTrue(atRisk(.premium, isSignedIn: false))
+        XCTAssertFalse(atRisk(.premium))
+        XCTAssertFalse(atRisk(.family))
+    }
+
     /// The note went up, the connection broke, and the recording exists only here.
     @MainActor
     func testARecordingThatWasNeverUploadedOutlivesASwitchOfAccounts() async throws {

@@ -4,6 +4,7 @@ import SwiftUI
 /// Exports everything on this phone into one zip file and offers to share it.
 struct ExportDataButton: View {
     let biometricService: BiometricLockService
+    var title = String(localized: "Export My Data")
 
     @Environment(\.modelContext) private var modelContext
     @Environment(BackgroundSyncManager.self) private var syncManager
@@ -26,10 +27,11 @@ struct ExportDataButton: View {
                     ProgressView()
                 }
             } else {
-                Label(String(localized: "Export My Data"), systemImage: "square.and.arrow.up")
+                Label(title, systemImage: "square.and.arrow.up")
             }
         }
-        .disabled(isExporting)
+        // US-184: refuse on compromised devices.
+        .disabled(isExporting || IntegrityCheckService.shared.shouldBlockSensitiveOperations)
         .sheet(item: $shared, onDismiss: service.deleteExports) { export in
             ShareSheet(items: [export.archive])
                 .makesWayForLinks()

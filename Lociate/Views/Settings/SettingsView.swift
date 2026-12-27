@@ -28,7 +28,7 @@ struct SettingsView: View {
         PaperForm {
             accountSection
             familySection
-            SyncSection()
+            SyncSection(biometricService: biometricService)
             alertsSection
             LocationAccessSection()
             PrivacySection(biometricService: biometricService)

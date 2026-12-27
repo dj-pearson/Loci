@@ -28,6 +28,13 @@ enum SyncScope: Equatable, Sendable {
         self == .shared || self == .everything
     }
 
+    /// Whether private notes exist only on this phone. The store and recordings are kept
+    /// out of iCloud and device backups on purpose, so without sync a new or lost iPhone
+    /// loses them, and Settings has to say so and offer an export.
+    var leavesPrivateNotesOnlyOnThisPhone: Bool {
+        self != .everything
+    }
+
     /// - Parameter isOnServer: Whether the server has this note. In a household its edits
     ///   still go up when it is no longer shared, because that is how un-sharing arrives.
     func covers(isShared: Bool, isDeleted: Bool, isOnServer: Bool) -> Bool {

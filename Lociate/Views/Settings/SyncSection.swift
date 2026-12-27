@@ -2,6 +2,8 @@ import SwiftUI
 
 /// What syncs, when it last did, and what to do if it didn't.
 struct SyncSection: View {
+    let biometricService: BiometricLockService
+
     @Environment(BackgroundSyncManager.self) private var syncManager
     @Environment(SubscriptionService.self) private var subscriptionService
 
@@ -9,6 +11,15 @@ struct SyncSection: View {
 
     var body: some View {
         Section {
+            if syncManager.scope.leavesPrivateNotesOnlyOnThisPhone {
+                Notice(
+                    systemImage: "exclamationmark.triangle.fill",
+                    title: String(localized: "Your notes aren't backed up"),
+                    text: String(localized: "Lociate keeps your private notes out of iCloud and device backups, and your plan doesn't sync them. If this iPhone is lost or replaced, they're gone. Export them to keep a copy.")
+                )
+                .listRowInsets(EdgeInsets())
+                ExportDataButton(biometricService: biometricService, title: String(localized: "Export My Notes"))
+            }
             switch syncManager.scope {
             case .none, .deletions:
                 Label(String(localized: "Sync Is Off"), systemImage: "icloud.slash")
