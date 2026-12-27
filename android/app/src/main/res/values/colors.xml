@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What Android draws before Compose has started, and tints notifications with.
+         The same values as Palette in ui/theme/Theme.kt; ThemeTest compares them. -->
+    <color name="brand">#2563EB</color>
+    <color name="window_background">#F3F6FA</color>
+    <color name="window_text">#0F1B33</color>
+</resources>

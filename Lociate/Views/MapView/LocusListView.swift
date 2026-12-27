@@ -3,28 +3,13 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-enum LocusSortOrder: String, CaseIterable, Identifiable {
-    case nearest
-    case newest
-    case oldest
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .nearest: String(localized: "Nearest")
-        case .newest: String(localized: "Newest")
-        case .oldest: String(localized: "Oldest")
-        }
-    }
-}
-
 struct LocusListView: View {
-    @Query(filter: #Predicate<Locus> { !$0.isArchived },
+    @Query(filter: #Predicate<Locus> { !$0.isArchived && $0.deletedAt == nil },
            sort: \Locus.createdAt, order: .reverse)
     private var allLoci: [Locus]
 
     @Query private var householdMembers: [HouseholdMember]
+    @Query private var households: [Household]
 
     @Environment(\.modelContext) private var modelContext
 
@@ -35,143 +20,103 @@ struct LocusListView: View {
     @State private var sortOrder: LocusSortOrder = .newest
     @State private var locusToDelete: Locus?
     @State private var showDeleteConfirmation = false
-    @State private var archivedLocus: Locus?
-    @State private var showUndoSnackbar = false
+    @State private var undoableChange: UndoableChange?
+    @State private var showSaveFailure = false
     @State private var locusToEdit: Locus?
-    @State private var paginatedQuery = PaginatedLocusQuery()
-    @State private var appearedItems: Set<UUID> = []
     @State private var searchText = ""
     @State private var debouncedSearchText = ""
     @State private var pendingSearchDebounce: Task<Void, Never>?
-    @State private var showUpgradeForSearch = false
 
     // MARK: - US-181: Bulk Selection
     @State private var isEditingSelection = false
     @State private var selectedLocusIDs: Set<UUID> = []
-    @State private var bulkArchivedLoci: [Locus] = []
-    @State private var showBulkUndoSnackbar = false
     @State private var showBulkDeleteConfirmation = false
     @State private var showBulkShareSheet = false
     @State private var bulkShareText: String = ""
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(NotificationService.self) private var notificationService
+    @Environment(AuthService.self) private var authService
+    @Environment(BackgroundSyncManager.self) private var syncManager
+    @Environment(SubscriptionService.self) private var subscriptionService
 
     private var hasHousehold: Bool {
         !householdMembers.isEmpty
     }
 
-    /// Whether we use paginated data (time-based sorts) or all data (nearest sort).
-    private var usesPagination: Bool {
-        sortOrder != .nearest
+    private var canSearch: Bool {
+        TierEnforcement.canSearch(tier: subscriptionService.currentTier)
     }
 
-    /// The loci to display, filtered by category, family settings, and search text.
-    /// For time-based sorts, uses paginated data. For nearest, uses all data sorted by distance.
-    private var displayLoci: [Locus] {
-        var loci: [Locus]
-        if usesPagination {
-            loci = viewModel.filteredLoci(from: paginatedQuery.loci)
-        } else {
-            let filtered = viewModel.filteredLoci(from: allLoci)
-            guard let location = locationService.currentLocation else {
-                loci = filtered
-                return applySearch(to: loci)
-            }
-            loci = filtered.sorted {
-                $0.coordinate.distance(to: location.coordinate) <
-                    $1.coordinate.distance(to: location.coordinate)
-            }
-        }
-        return applySearch(to: loci)
+    /// Every note that matches, not only the ones that have been scrolled to.
+    private var contents: LocusListContents {
+        LocusListContents(
+            all: allLoci,
+            filtered: viewModel.filteredLoci(from: allLoci),
+            query: canSearch ? debouncedSearchText : "",
+            sortOrder: sortOrder,
+            location: locationService.currentLocation?.coordinate
+        )
     }
 
-    private func applySearch(to loci: [Locus]) -> [Locus] {
-        let query = debouncedSearchText.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return loci }
-        return loci.filter { locus in
-            locus.transcription.lowercased().contains(query)
-                || (locus.locationName?.lowercased().contains(query) ?? false)
-                || locus.category.displayName.lowercased().contains(query)
-        }
-    }
-
-    private var sections: [(title: String, loci: [Locus])] {
-        guard sortOrder != .nearest else {
-            return [(title: "", loci: displayLoci)]
-        }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let startOfToday = calendar.startOfDay(for: now)
-        let startOfWeek = calendar.date(byAdding: .day, value: -7, to: startOfToday)!
-
-        var today: [Locus] = []
-        var thisWeek: [Locus] = []
-        var earlier: [Locus] = []
-
-        for locus in displayLoci {
-            if locus.createdAt >= startOfToday {
-                today.append(locus)
-            } else if locus.createdAt >= startOfWeek {
-                thisWeek.append(locus)
-            } else {
-                earlier.append(locus)
-            }
-        }
-
-        var result: [(String, [Locus])] = []
-        if !today.isEmpty { result.append((String(localized: "Today"), today)) }
-        if !thisWeek.isEmpty { result.append((String(localized: "This Week"), thisWeek)) }
-        if !earlier.isEmpty { result.append((String(localized: "Earlier"), earlier)) }
-        return result
-    }
+    private var displayLoci: [Locus] { contents.loci }
 
     @State private var showNotificationBanner = true
 
     var body: some View {
-        List {
+        let contents = contents
+
+        return List {
+            if !allLoci.isEmpty {
+                Section {
+                    EmptyView()
+                } header: {
+                    // A header, because a row would cut the corners off the chips.
+                    CategoryFilterBar(
+                        selectedCategories: $viewModel.selectedCategories,
+                        lociCounts: Dictionary(allLoci.map { ($0.category, 1) }, uniquingKeysWith: +),
+                        authors: hasHousehold ? $viewModel.authors : nil,
+                        inset: 0
+                    )
+                    .scrollClipDisabled()
+                    .textCase(nil)
+                    .listRowInsets(EdgeInsets())
+                }
+                .listSectionSpacing(Space.xs)
+            }
+
+            if !canSearch && !allLoci.isEmpty {
+                Section {
+                    searchUpgradeRow
+                }
+                .listRowBackground(Palette.card)
+            }
+
             if notificationService.authorizationStatus == .denied && showNotificationBanner {
                 Section {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "bell.slash")
-                            .foregroundStyle(Theme.warning)
-                            .font(.body)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(String(localized: "Proximity alerts are off"))
-                                .font(.subheadline.weight(.medium))
-                            Text(String(localized: "Enable notifications to be reminded when you return to a saved location."))
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-
-                        Spacer(minLength: 0)
-
-                        Button {
-                            showNotificationBanner = false
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption2)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.vertical, Theme.Spacing.xs)
+                    Notice(
+                        systemImage: "bell.slash.fill",
+                        title: String(localized: "Proximity alerts are off"),
+                        text: String(localized: "Enable notifications to be reminded when you return to a saved location."),
+                        actionTitle: String(localized: "Open Settings"),
+                        action: AppSettings.open,
+                        onDismiss: { showNotificationBanner = false }
+                    )
+                    .listRowInsets(EdgeInsets())
                 }
             }
 
-            ForEach(sections, id: \.title) { section in
+            ForEach(contents.sections(), id: \.title) { section in
                 Section {
-                    ForEach(Array(section.loci.enumerated()), id: \.element.id) { index, locus in
+                    ForEach(section.loci) { locus in
                         Button {
                             if isEditingSelection {
                                 toggleSelection(for: locus)
                             } else {
-                                navigationRouter.selectedLocusId = locus.id
+                                navigationRouter.listPath.append(.note(locus.id))
                             }
                         } label: {
-                            HStack(spacing: Theme.Spacing.sm) {
+                            HStack(spacing: Space.xs) {
                                 // US-181: Selection indicator visible only in edit mode.
                                 if isEditingSelection {
                                     Image(systemName: selectedLocusIDs.contains(locus.id)
@@ -179,13 +124,9 @@ struct LocusListView: View {
                                           : "circle")
                                         .font(.title3)
                                         .foregroundStyle(selectedLocusIDs.contains(locus.id)
-                                                         ? Theme.primary
-                                                         : Theme.textSecondary)
-                                        .accessibilityLabel(
-                                            selectedLocusIDs.contains(locus.id)
-                                                ? String(localized: "Selected")
-                                                : String(localized: "Not selected")
-                                        )
+                                                         ? Palette.brand
+                                                         : Palette.inkSecondary)
+                                        .accessibilityHidden(true)
                                 }
                                 LocusRowView(
                                     locus: locus,
@@ -194,31 +135,29 @@ struct LocusListView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .opacity(appearedItems.contains(locus.id) || reduceMotion ? 1 : 0)
-                        .offset(y: appearedItems.contains(locus.id) || reduceMotion ? 0 : 10)
-                        .onAppear {
-                            guard !reduceMotion, !appearedItems.contains(locus.id) else { return }
-                            withAnimation(.easeOut(duration: 0.3).delay(Double(index) * 0.05)) {
-                                appearedItems.insert(locus.id)
-                            }
-                        }
+                        .accessibilityAddTraits(
+                            isEditingSelection && selectedLocusIDs.contains(locus.id) ? .isSelected : []
+                        )
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                locusToDelete = locus
-                                showDeleteConfirmation = true
-                            } label: {
-                                Label(String(localized: "Delete"), systemImage: "trash")
-                            }
+                            if !locus.isReadOnly {
+                                Button(role: .destructive) {
+                                    locusToDelete = locus
+                                    showDeleteConfirmation = true
+                                } label: {
+                                    Label(String(localized: "Delete"), systemImage: "trash")
+                                }
+                                .tint(Palette.signal)
 
-                            Button {
-                                archiveLocus(locus)
-                            } label: {
-                                Label(String(localized: "Archive"), systemImage: "archivebox")
+                                Button {
+                                    archiveLocus(locus)
+                                } label: {
+                                    Label(String(localized: "Archive"), systemImage: "archivebox")
+                                }
+                                .tint(Palette.inkSecondary)
                             }
-                            .tint(.yellow)
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if hasHousehold {
+                            if locus.isMine && hasHousehold {
                                 Button {
                                     toggleSharing(locus)
                                 } label: {
@@ -229,17 +168,20 @@ struct LocusListView: View {
                                         systemImage: "person.2"
                                     )
                                 }
-                                .tint(.green)
+                                .tint(Palette.brand)
                             }
                         }
-                        .locusContextMenu(
+                        .modifier(LocusContextMenu(
                             locus: locus,
                             hasHousehold: hasHousehold,
                             onViewDetails: {
-                                navigationRouter.selectedLocusId = locus.id
+                                navigationRouter.listPath.append(.note(locus.id))
                             },
                             onEdit: {
                                 locusToEdit = locus
+                            },
+                            onToggleSharing: {
+                                toggleSharing(locus)
                             },
                             onArchive: {
                                 archiveLocus(locus)
@@ -248,50 +190,27 @@ struct LocusListView: View {
                                 locusToDelete = locus
                                 showDeleteConfirmation = true
                             }
-                        )
+                        ))
                     }
                 } header: {
                     if !section.title.isEmpty {
                         Text(section.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .textCase(nil)
                     }
                 }
-            }
-
-            // Load more trigger at scroll bottom (paginated sorts only)
-            if usesPagination && paginatedQuery.hasMore {
-                Section {
-                    HStack {
-                        Spacer()
-                        if paginatedQuery.isLoading {
-                            ProgressView()
-                        } else {
-                            Text(String(localized: "Loading more..."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .onAppear {
-                        paginatedQuery.loadMore(modelContext: modelContext)
-                    }
-                }
+                .listRowBackground(Palette.card)
             }
         }
         .listStyle(.insetGrouped)
-        .onAppear {
-            resetPagination()
-        }
-        .onChange(of: sortOrder) {
-            resetPagination()
-        }
-        .onChange(of: viewModel.selectedCategories) {
-            resetPagination()
-        }
+        .contentMargins(.top, Space.xs, for: .scrollContent)
+        .onPaper()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // US-181: Toggle bulk-edit mode.
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : Motion.quick) {
                         isEditingSelection.toggle()
                         if !isEditingSelection { selectedLocusIDs.removeAll() }
                     }
@@ -300,16 +219,31 @@ struct LocusListView: View {
                          ? String(localized: "Done")
                          : String(localized: "Select"))
                 }
-                .disabled(displayLoci.isEmpty)
+                .disabled(contents.loci.isEmpty)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
-                Picker(String(localized: "Sort"), selection: $sortOrder) {
-                    ForEach(LocusSortOrder.allCases) { order in
-                        Text(order.displayName).tag(order)
+                Menu {
+                    Picker(String(localized: "Sort"), selection: $sortOrder) {
+                        ForEach(LocusSortOrder.allCases) { order in
+                            Text(order.displayName).tag(order)
+                        }
                     }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                .pickerStyle(.menu)
+                .accessibilityLabel(String(localized: "Sort"))
+                .accessibilityValue(sortOrder.displayName)
+                .disabled(isEditingSelection)
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: AppRoute.archivedNotes) {
+                    Image(systemName: "archivebox")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(String(localized: "Archived Notes"))
                 .disabled(isEditingSelection)
             }
 
@@ -330,9 +264,9 @@ struct LocusListView: View {
 
                     Spacer()
 
-                    Text(String(localized: "\(selectedLocusIDs.count) selected"))
+                    Text(String(localized: "selected_count", count: selectedLocusIDs.count))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSecondary)
 
                     Spacer()
 
@@ -342,6 +276,7 @@ struct LocusListView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .accessibilityLabel(String(localized: "Share"))
                     .disabled(selectedLocusIDs.isEmpty)
 
                     Button {
@@ -349,54 +284,34 @@ struct LocusListView: View {
                     } label: {
                         Image(systemName: "archivebox")
                     }
-                    .disabled(selectedLocusIDs.isEmpty)
+                    .accessibilityLabel(String(localized: "Archive"))
+                    .disabled(selectedWritableLoci().isEmpty)
 
                     Button(role: .destructive) {
                         showBulkDeleteConfirmation = true
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .disabled(selectedLocusIDs.isEmpty)
+                    .accessibilityLabel(String(localized: "Delete"))
+                    .disabled(selectedWritableLoci().isEmpty)
                 }
             }
         }
         .refreshable {
             locationService.startMonitoringSignificantLocationChanges()
-            if usesPagination {
-                resetPagination()
-            }
+            await syncManager.performFullSync()
         }
         .overlay {
-            if displayLoci.isEmpty && !paginatedQuery.isLoading {
-                ContentUnavailableView(
-                    String(localized: "No Loci"),
-                    systemImage: "mappin.slash",
-                    description: Text(String(localized: "Record a voice note to pin it here."))
-                )
-            }
+            emptyState(for: contents)
         }
-        .overlay(alignment: .bottom) {
-            if showUndoSnackbar, let locus = archivedLocus {
-                UndoSnackbar(
-                    message: String(localized: "Voice note archived"),
-                    onUndo: {
-                        undoArchive(locus)
-                    },
-                    onDismiss: {
-                        showUndoSnackbar = false
-                        archivedLocus = nil
-                    }
-                )
-                .padding(.bottom, Theme.Spacing.lg)
-            }
-        }
+        .undoSnackbar($undoableChange)
         .alert(
             String(localized: "Delete Voice Note"),
             isPresented: $showDeleteConfirmation,
             presenting: locusToDelete
         ) { locus in
             Button(String(localized: "Delete"), role: .destructive) {
-                LocusActions.delete(locus, modelContext: modelContext)
+                delete([locus])
                 locusToDelete = nil
             }
             Button(String(localized: "Cancel"), role: .cancel) {
@@ -406,108 +321,122 @@ struct LocusListView: View {
             Text(String(localized: "This will permanently delete the voice note and its audio recording."))
         }
         .sheet(item: $locusToEdit) { locus in
-            let editViewModel = LocusDetailViewModel(locus: locus)
-            EditLocusSheet(viewModel: editViewModel)
-                .onAppear {
-                    editViewModel.modelContext = modelContext
-                }
+            EditLocusScreen(locus: locus, modelContext: modelContext)
         }
         .alert(
             String(localized: "Delete Voice Notes"),
             isPresented: $showBulkDeleteConfirmation
         ) {
-            Button(String(localized: "Delete \(selectedLocusIDs.count)"), role: .destructive) {
+            Button(String(localized: "delete_notes_count", count: selectedWritableLoci().count), role: .destructive) {
                 deleteSelected()
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text(String(localized: "This will permanently delete \(selectedLocusIDs.count) voice notes and their audio."))
+            Text(String(localized: "delete_notes_warning", count: selectedWritableLoci().count))
         }
         .sheet(isPresented: $showBulkShareSheet) {
-            BulkShareSheet(text: bulkShareText)
+            ShareSheet(items: [bulkShareText])
+                .makesWayForLinks()
         }
-        .overlay(alignment: .bottom) {
-            if showBulkUndoSnackbar {
-                UndoSnackbar(
-                    message: String(localized: "\(bulkArchivedLoci.count) voice notes archived"),
-                    onUndo: { undoBulkArchive() },
-                    onDismiss: {
-                        withAnimation { showBulkUndoSnackbar = false }
-                        bulkArchivedLoci.removeAll()
-                    }
-                )
-                .padding(.bottom, Theme.Spacing.lg)
-            }
+        .modifier(SearchableNotes(isAvailable: canSearch, text: $searchText))
+        .onChange(of: hasHousehold) { _, hasHousehold in
+            // The menu to change it back goes away with the household.
+            if !hasHousehold { viewModel.authors = .everyone }
         }
-        .searchable(
-            text: $searchText,
-            prompt: String(localized: "Search voice notes...")
-        )
         .onChange(of: searchText) { _, newValue in
             pendingSearchDebounce?.cancel()
             pendingSearchDebounce = Task {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
                 debouncedSearchText = InputSanitizer.sanitizeSearchQuery(newValue)
+                if !debouncedSearchText.isEmpty {
+                    AnalyticsService.shared.trackSearchPerformed()
+                }
             }
         }
-        .overlay {
-            if !debouncedSearchText.isEmpty && displayLoci.isEmpty {
-                ContentUnavailableView(
-                    String(localized: "No Results"),
-                    systemImage: "magnifyingglass",
-                    description: Text(String(localized: "No voice notes match \"\(debouncedSearchText)\""))
-                )
-            }
-        }
-        .refreshable {
-            resetPagination()
-        }
+        .saveFailureAlert(isPresented: $showSaveFailure)
     }
 
-    // MARK: - Pagination
+    // MARK: - Search and Empty States
 
-    private func resetPagination() {
-        guard usesPagination else { return }
-        paginatedQuery.reset(
-            sortOrder: sortOrder == .oldest ? .forward : .reverse,
-            modelContext: modelContext
-        )
+    private var searchUpgradeRow: some View {
+        Button {
+            navigationRouter.openPaywall(for: .search)
+        } label: {
+            HStack {
+                Label(String(localized: "Search your notes"), systemImage: "magnifyingglass")
+                    .foregroundStyle(Palette.inkSecondary)
+                Spacer()
+                Text(String(localized: "Premium"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.brand)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(String(localized: "Shows the plans that include search"))
+    }
+
+    @ViewBuilder
+    private func emptyState(for contents: LocusListContents) -> some View {
+        switch contents.emptyState {
+        case .noNotes:
+            EmptyStateView.list { navigationRouter.openRecorder(.here) }
+        case .noResults(let query):
+            EmptyStateView.search(query)
+        case .hiddenByFilter:
+            EmptyStateView.filter { viewModel.clearFilters() }
+        case nil:
+            EmptyView()
+        }
     }
 
     // MARK: - Actions
 
-    private func archiveLocus(_ locus: Locus) {
-        LocusActions.archive(locus, modelContext: modelContext) { undo in
-            archivedLocus = locus
-            withAnimation {
-                showUndoSnackbar = true
+    private var repository: LocusRepository {
+        LocusRepository(modelContext: modelContext)
+    }
+
+    /// Runs a change and shows an alert if it could not be saved.
+    private func attempt(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            showSaveFailure = true
+            return false
+        }
+    }
+
+    private func archive(_ loci: [Locus], message: String) {
+        guard attempt({ try repository.setArchived(true, for: loci) }) else { return }
+        HapticManager.archive()
+        undoableChange = UndoableChange(message: message) {
+            if attempt({ try repository.setArchived(false, for: loci) }) {
+                HapticManager.saveSuccess()
             }
         }
     }
 
-    private func undoArchive(_ locus: Locus) {
-        locus.isArchived = false
-        locus.updatedAt = Date()
-        try? modelContext.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
-
-        withAnimation {
-            showUndoSnackbar = false
-            archivedLocus = nil
-        }
+    private func archiveLocus(_ locus: Locus) {
+        archive([locus], message: String(localized: "Voice note archived"))
     }
 
     private func toggleSharing(_ locus: Locus) {
-        locus.isShared.toggle()
-        locus.updatedAt = Date()
-        try? modelContext.save()
+        guard let sharing = LocusRepository.Sharing(
+            isShared: !locus.isShared,
+            household: households.first,
+            author: authService.currentUser
+        ), attempt({ try repository.setSharing(sharing, for: locus) }) else { return }
 
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
+    }
+
+    private func delete(_ loci: [Locus]) {
+        if attempt({ try repository.delete(loci) }) {
+            HapticManager.delete()
+        }
     }
 
     // MARK: - US-181: Bulk Selection Actions
@@ -526,53 +455,29 @@ struct LocusListView: View {
         displayLoci.filter { selectedLocusIDs.contains($0.id) }
     }
 
-    /// Archives every selected locus in a single SwiftData save; stores the
-    /// batch for a single-tap bulk undo.
-    private func archiveSelected() {
-        let targets = selectedLoci()
-        guard !targets.isEmpty else { return }
-
-        let now = Date()
-        for locus in targets {
-            locus.isArchived = true
-            locus.updatedAt = now
-        }
-        try? modelContext.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-
-        bulkArchivedLoci = targets
-        selectedLocusIDs.removeAll()
-        isEditingSelection = false
-        HapticManager.archive()
-
-        withAnimation { showBulkUndoSnackbar = true }
+    /// Notes other people share can be selected for sharing as text, but not changed.
+    private func selectedWritableLoci() -> [Locus] {
+        selectedLoci().filter { !$0.isReadOnly }
     }
 
-    private func undoBulkArchive() {
-        let now = Date()
-        for locus in bulkArchivedLoci {
-            locus.isArchived = false
-            locus.updatedAt = now
-        }
-        try? modelContext.save()
-        NotificationCenter.default.post(name: .locusDidCreate, object: nil)
-        bulkArchivedLoci.removeAll()
-        HapticManager.saveSuccess()
-        withAnimation { showBulkUndoSnackbar = false }
+    /// Archives every selected note in one save, with one undo for all of them.
+    private func archiveSelected() {
+        let targets = selectedWritableLoci()
+        guard !targets.isEmpty else { return }
+        archive(targets, message: String(localized: "archived_notes_count", count: targets.count))
+        selectedLocusIDs.removeAll()
+        isEditingSelection = false
     }
 
     /// Permanently deletes every selected locus in a single save. No undo —
     /// the confirmation dialog is the undo point.
     private func deleteSelected() {
-        let targets = selectedLoci()
+        let targets = selectedWritableLoci()
         guard !targets.isEmpty else { return }
 
-        for locus in targets {
-            LocusActions.delete(locus, modelContext: modelContext)
-        }
+        delete(targets)
         selectedLocusIDs.removeAll()
         isEditingSelection = false
-        HapticManager.delete()
     }
 
     /// Builds a plain-text share payload concatenating every selected
@@ -592,113 +497,18 @@ struct LocusListView: View {
     }
 }
 
-// MARK: - US-181: Bulk Share Sheet
+// MARK: - Search Field
 
-private struct BulkShareSheet: UIViewControllerRepresentable {
-    let text: String
+/// Search is part of the paid plans. The free plan gets a row that says so instead.
+private struct SearchableNotes: ViewModifier {
+    let isAvailable: Bool
+    @Binding var text: String
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [text], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-// MARK: - Locus Row
-
-struct LocusRowView: View {
-    let locus: Locus
-    let userLocation: CLLocation?
-
-    var body: some View {
-        HStack(spacing: DesignSystem.Space.sm) {
-            // Category glyph tile — premium 44x44 rounded square with gradient.
-            RoundedRectangle(cornerRadius: DesignSystem.Radius.sm, style: .continuous)
-                .fill(locus.category.color)
-                .frame(width: 44, height: 44)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignSystem.Radius.sm, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.55),
-                                    Color.white.opacity(0.05)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1
-                        )
-                )
-                .overlay(
-                    Image(systemName: locus.category.systemImageName)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                )
-                .elevation(.level1)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(locus.transcription.isEmpty
-                     ? String(localized: "Voice Note")
-                     : locus.transcription)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-                    .foregroundStyle(Theme.textPrimary)
-
-                if locus.isShared, let creatorName = locus.createdByName {
-                    HStack(spacing: 4) {
-                        Image(systemName: "person.2.fill")
-                            .font(.caption2)
-                        Text(String(localized: "Shared by \(creatorName)"))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Theme.primary)
-                }
-
-                HStack(spacing: 6) {
-                    if let name = locus.locationName {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(Theme.primary.opacity(0.7))
-                        Text(name)
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                    }
-
-                    Text("·")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary.opacity(0.6))
-
-                    Text(locus.createdAt.formatted(.relative(presentation: .named)))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary.opacity(0.8))
-                }
-            }
-
-            Spacer(minLength: DesignSystem.Space.xs)
-
-            if let userLocation {
-                let distance = locus.coordinate.distance(to: userLocation.coordinate)
-                Text(formatDistance(distance))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.primary)
-                    .padding(.horizontal, DesignSystem.Space.xs)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(Theme.primary.opacity(0.12))
-                    )
-            }
+    func body(content: Content) -> some View {
+        if isAvailable {
+            content.searchable(text: $text, prompt: String(localized: "Search voice notes..."))
+        } else {
+            content
         }
-        .padding(.vertical, DesignSystem.Space.xxs)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func formatDistance(_ meters: CLLocationDistance) -> String {
-        let measurement = Measurement(value: meters, unit: UnitLength.meters)
-        let formatter = MeasurementFormatter()
-        formatter.unitOptions = .naturalScale
-        formatter.numberFormatter.maximumFractionDigits = 1
-        return formatter.string(from: measurement)
     }
 }

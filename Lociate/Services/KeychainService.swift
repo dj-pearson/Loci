@@ -1,116 +1,104 @@
 import Foundation
 import Security
 
-enum KeychainService {
-    // MARK: - Key Constants
-
-    enum Key {
-        static let authToken = "app.lociate.ios.authToken"
-        static let refreshToken = "app.lociate.ios.refreshToken"
-        static let userId = "app.lociate.ios.userId"
+/// `KeychainBackend` over the real Keychain.
+struct SystemKeychainBackend: KeychainBackend {
+    private func query(for id: KeychainItemID) -> [String: Any] {
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword]
+        if let service = id.service {
+            query[kSecAttrService as String] = service
+        }
+        if let account = id.account {
+            query[kSecAttrAccount as String] = account
+        }
+        return query
     }
 
-    // MARK: - Errors
-
-    enum KeychainError: Error, LocalizedError {
-        case saveFailed(OSStatus)
-        case loadFailed(OSStatus)
-        case deleteFailed(OSStatus)
-        case unexpectedData
-
-        var errorDescription: String? {
-            switch self {
-            case .saveFailed(let status):
-                "Keychain save failed: \(status)"
-            case .loadFailed(let status):
-                "Keychain load failed: \(status)"
-            case .deleteFailed(let status):
-                "Keychain delete failed: \(status)"
-            case .unexpectedData:
-                "Unexpected data format in Keychain"
-            }
+    private func attribute(for accessibility: KeychainAccessibility) -> CFString {
+        switch accessibility {
+        case .whenUnlocked: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        case .afterFirstUnlock: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         }
     }
 
-    // MARK: - Save
-
-    /// Saves data to the Keychain with the most restrictive accessibility attributes:
-    /// - kSecAttrAccessibleWhenUnlockedThisDeviceOnly: data is inaccessible while device is
-    ///   locked and is never migrated to a new device on restore (unlike AfterFirstUnlock).
-    /// - kSecAttrSynchronizable=false: never replicated to iCloud Keychain.
-    static func save(key: String, data: Data) throws {
-        try saveWithAccessibility(key: key, data: data, accessibility: kSecAttrAccessibleWhenUnlockedThisDeviceOnly)
+    func add(_ id: KeychainItemID, data: Data, accessibility: KeychainAccessibility) -> Int32 {
+        var item = query(for: id)
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = attribute(for: accessibility)
+        // Never replicated to iCloud Keychain.
+        item[kSecAttrSynchronizable as String] = kCFBooleanFalse as Any
+        return SecItemAdd(item as CFDictionary, nil)
     }
 
-    /// Explicit accessibility override for callers that need a different class
-    /// (e.g., background fetch tokens). Synchronizable is always forced to false.
-    static func saveWithAccessibility(key: String, data: Data, accessibility: CFString) throws {
-        // Delete existing item first to avoid duplicates
-        try? delete(key: key)
-
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: accessibility,
-            kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
-        ]
-
-        let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw KeychainError.saveFailed(status)
+    func update(_ id: KeychainItemID, data: Data?, accessibility: KeychainAccessibility) -> Int32 {
+        var changes: [String: Any] = [kSecAttrAccessible as String: attribute(for: accessibility)]
+        if let data {
+            changes[kSecValueData as String] = data
         }
+        return SecItemUpdate(query(for: id) as CFDictionary, changes as CFDictionary)
     }
 
-    // MARK: - Load
-
-    static func load(key: String) throws -> Data? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+    func read(_ id: KeychainItemID) -> (status: Int32, data: Data?) {
+        var item = query(for: id)
+        item[kSecReturnData as String] = true
+        item[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        switch status {
-        case errSecSuccess:
-            guard let data = result as? Data else {
-                throw KeychainError.unexpectedData
-            }
-            return data
-        case errSecItemNotFound:
-            return nil
-        default:
-            throw KeychainError.loadFailed(status)
-        }
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        return (status, result as? Data)
     }
 
-    // MARK: - Delete
+    func delete(_ id: KeychainItemID) -> Int32 {
+        SecItemDelete(query(for: id) as CFDictionary)
+    }
+}
 
-    static func delete(key: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
+/// The app's Keychain items.
+///
+/// The default class is "readable only while unlocked". Two items are looser, readable
+/// from the first unlock after a restart: the Supabase session and the audio key. Both
+/// are needed by background refresh, silent pushes and geofence relaunches, which mostly
+/// happen while the phone is locked. The cost is that someone holding a locked phone
+/// that has been unlocked since boot, and able to break into it, could reach those two.
+/// Everything else (activity timestamps, lockout counters) keeps the stricter class.
+enum KeychainService {
+    static let store = KeychainItemStore(backend: SystemKeychainBackend())
+
+    /// Service name of the items supabase-swift asks us to keep.
+    static let authService = "app.lociate.ios.auth"
+    static let audioEncryptionKey = "app.lociate.ios.audioEncryptionKey"
+
+    private static let migratedKey = "keychain_background_access_migrated"
+
+    /// Moves items written by earlier versions to the background-readable class. Runs
+    /// until it has succeeded once; items keep their values, so nobody is signed out.
+    static func migrateBackgroundItemsIfNeeded(
+        store: KeychainItemStore = store,
+        defaults: UserDefaults = .standard
+    ) {
+        guard !defaults.bool(forKey: migratedKey) else { return }
+        let items = [
+            KeychainItemID(service: authService, account: nil),
+            KeychainItemID(service: nil, account: audioEncryptionKey),
         ]
-
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainError.deleteFailed(status)
+        if store.migrateAccessibility(of: items, to: .afterFirstUnlock) {
+            defaults.set(true, forKey: migratedKey)
         }
     }
+}
 
-    // MARK: - Convenience
+extension KeychainItemStore {
+    // Items identified by account alone, readable only while unlocked.
 
-    static func saveString(_ value: String, forKey key: String) throws {
-        guard let data = value.data(using: .utf8) else { return }
-        try save(key: key, data: data)
+    func save(key: String, data: Data) throws {
+        try save(KeychainItemID(service: nil, account: key), data: data, accessibility: .whenUnlocked)
     }
 
-    static func loadString(forKey key: String) throws -> String? {
-        guard let data = try load(key: key) else { return nil }
-        return String(data: data, encoding: .utf8)
+    func load(key: String) throws -> Data? {
+        try load(KeychainItemID(service: nil, account: key))
+    }
+
+    func delete(key: String) throws {
+        try delete(KeychainItemID(service: nil, account: key))
     }
 }

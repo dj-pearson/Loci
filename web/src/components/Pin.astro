@@ -1,0 +1,18 @@
+---
+import Icon, { type IconName } from './Icon.astro';
+
+// A map pin whose tip sits exactly on (x, y). Use inside a TownMap.
+interface Props {
+  x: number;
+  y: number;
+  icon: IconName;
+  scale?: number;
+}
+const { x, y, icon, scale = 1 } = Astro.props;
+---
+
+<g transform={`translate(${x} ${y}) scale(${scale})`} class="pin">
+  <ellipse cx="0" cy="0" rx="9" ry="3.5" class="pin-shadow" />
+  <path class="pin-body" d="M0 0C0 0 -23 -26 -23 -41A23 23 0 0 1 23 -41C23 -26 0 0 0 0Z" />
+  <Icon name={icon} size={24} x={-12} y={-54} class="pin-icon" />
+</g>

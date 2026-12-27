@@ -1,196 +1,226 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+import LegalPage from '../components/LegalPage.astro';
+import { CONTACT_EMAIL, LIMITS } from '../config';
+
+const processors: [string, string, string][] = [
+  [
+    'Contabo',
+    'Hosts the server we run for accounts, sync and sharing (Supabase software, operated by us)',
+    'Everything listed under "If you have an account" and "If sync or sharing is on"',
+  ],
+  [
+    'Apple, on iPhone',
+    'Sign in with Apple, push notifications, maps, street addresses, purchases',
+    'Your Apple sign-in token, a push token, the map area you view, the coordinates being looked up, purchase records',
+  ],
+  [
+    'Apple Speech, on iPhone',
+    'Turns recordings into text, on the device only',
+    'Nothing leaves the phone',
+  ],
+  [
+    'Google, on Android',
+    'Push notifications (Firebase Cloud Messaging), Google Maps, street addresses, area alerts, purchases',
+    'A push token, the map area you view, the coordinates being looked up, purchase records',
+  ],
+  [
+    'Android speech recognition',
+    'Turns recordings into text, on the device only',
+    'Nothing leaves the phone',
+  ],
+  [
+    'RevenueCat',
+    'Checks which plan you have',
+    'Your account id and purchase records. No notes, audio or location',
+  ],
+  [
+    'Sentry',
+    'Crash and error reports from the apps and our server',
+    'Phone model, system and app version, and where the code failed. On iPhone, the scrambled (hashed) account id if you are signed in. No notes, audio or location',
+  ],
+  [
+    'TelemetryDeck, on iPhone',
+    'Counts how features are used',
+    'Event names and a scrambled (hashed) id. No notes, audio or location',
+  ],
+  [
+    'Cloudflare',
+    'Serves this website',
+    'The technical details of each page request, such as your IP address',
+  ],
+  [
+    'Our email delivery provider',
+    'Sends confirmation and password-reset emails',
+    'Your email address',
+  ],
+];
 ---
 
-<BaseLayout title="Privacy Policy — Lociate" description="Lociate privacy policy. Learn how we collect, store, and protect your data.">
-  <section class="py-16 sm:py-24">
-    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-      <h1 class="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">Privacy Policy</h1>
-      <p class="text-sm text-gray-500 mb-12">Effective Date: March 25, 2026 &middot; Last Updated: March 25, 2026</p>
+<LegalPage
+  title="Privacy policy | Lociate"
+  description="What Lociate stores, where it's stored, which companies are involved, and how to delete it. Covers iPhone, Android and this website."
+  heading="Privacy policy"
+  updated="December 22, 2026"
+>
+  <p class="text-lg">
+    Lociate is made by Pearson Media ("we"). It handles recordings of your voice and
+    the places you go, so this page says exactly what is stored and where. It covers
+    the iPhone app, the Android app and this website.
+  </p>
 
-      <div class="prose prose-gray max-w-none space-y-10 text-gray-700 leading-relaxed">
+  <h2>The short version</h2>
+  <ul>
+    <li>Without an account, your notes are stored only on your phone.</li>
+    <li>With Premium or Family and an account, your notes are also copied to our server so they can sync.</li>
+    <li>Speech is turned into text on your phone. We don't use a cloud service for it.</li>
+    <li>We don't sell your data, show ads, or track you across other apps or websites.</li>
+    <li>You can delete your account in the app or by email.</li>
+  </ul>
 
-        <!-- Introduction -->
-        <div>
-          <p>
-            Lociate ("we," "our," or "us") is built by Pearson Media. We believe your location data, voice recordings, and personal notes are deeply private. This policy explains what data we collect, how we store and protect it, and your rights regarding that data.
-          </p>
-          <p class="mt-3 font-medium text-brand-700">
-            Our core principle: your data stays on your device unless you explicitly choose otherwise.
-          </p>
-        </div>
+  <h2>What stays on your phone</h2>
+  <p>
+    Each note has a recording, a transcript, a category, the time, the coordinates
+    and a place name. The app also keeps your settings. This is stored in the app's
+    private storage, and the app works fully from that copy.
+  </p>
+  <p>
+    <strong>Transcription</strong> uses the speech recognition built into your phone,
+    in its on-device mode only. If that isn't available for your phone or language,
+    the note is saved without a transcript instead of being sent elsewhere.
+  </p>
+  <p>
+    <strong>Suggested categories</strong> (Premium and Family) are worked out on the
+    phone from the transcript. We don't send transcripts to an AI service.
+  </p>
+  <p>
+    <strong>Location</strong> is used for three things: pinning a note when you save
+    it, showing you on the map, and alerting you when you come within
+    about {LIMITS.radiusMeters} meters of a note. The phone's own location system watches
+    for that, including while the app is closed if you allow it. We don't record your
+    movements, and we don't receive your location unless you save a note and sync it.
+  </p>
+  <p>
+    Two features need the network even without an account. Looking up a street address
+    sends the note's coordinates to Apple or Google, and showing the map downloads map
+    images from them.
+  </p>
 
-        <!-- 1. Data We Collect -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">1. Data We Collect</h2>
+  <h2>What we store on our server</h2>
+  <h3>If you have an account</h3>
+  <ul>
+    <li>Your email address, or the identifier Apple gives us if you use Sign in with Apple.</li>
+    <li>Your display name, which other people in your household can see.</li>
+    <li>Your plan, a push token for your phone, your time zone, and whether you want the weekly summary.</li>
+    <li>A record of sign-ins and account changes with your email address and IP address, and of failed password sign-ins, described under "How long we keep it".</li>
+  </ul>
+  <h3>If sync or sharing is on</h3>
+  <ul>
+    <li>Your notes: transcript, category, times, coordinates and place name.</li>
+    <li>The recordings.</li>
+    <li>Your household, its members and invite code, and which notes you've shared.</li>
+  </ul>
+  <p>
+    This travels over an encrypted connection (HTTPS). Our server doesn't use
+    end-to-end encryption, so the people who run it could technically read synced
+    notes. We look at them only if you ask us to help with a problem, or if the law
+    requires it.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Location Data</h3>
-          <ul class="list-disc pl-5 space-y-1">
-            <li>GPS coordinates when you create a voice note ("locus")</li>
-            <li>Reverse-geocoded place names (street address, neighborhood)</li>
-            <li>Proximity monitoring regions for notification triggers</li>
-          </ul>
-          <p class="mt-2 text-sm text-gray-500">Location data is stored on-device and only synced to our servers if you enable cloud sync (Premium or Family plan).</p>
+  <h2>Who else can see your notes</h2>
+  <p>
+    Nobody, unless you share one. On the Family plan you can share individual notes
+    with a household of up to {LIMITS.householdMembers} invited people. They get the
+    note's place, recording, transcript and your display name. They never see where
+    you are. If you stop sharing or leave the household, they lose access.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Audio Recordings</h3>
-          <ul class="list-disc pl-5 space-y-1">
-            <li>Voice notes you record, stored as M4A/AAC files</li>
-            <li>Audio is encrypted at rest on your device</li>
-          </ul>
+  <h2>Notifications</h2>
+  <p>
+    Alerts about places are created on your phone. If you have an account and allow
+    notifications, our server can also send you two kinds of push: one when somebody
+    in your household shares a note, and a weekly summary that you can turn off in
+    Settings. The summary contains the number of notes you've saved and may name the
+    place where you've saved the most. Apple or Google delivers these.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Transcriptions</h3>
-          <ul class="list-disc pl-5 space-y-1">
-            <li>Text transcriptions generated from your voice notes</li>
-            <li><strong>All transcription is performed on-device</strong> using Apple's Speech framework — your audio is never sent to external servers for transcription</li>
-          </ul>
+  <h2>Companies involved</h2>
+  <div class="mt-6 border-t border-line">
+    {processors.map(([name, purpose, data]) => (
+      <dl class="grid gap-x-8 gap-y-1 border-b border-line py-4 md:grid-cols-[13rem_1fr_1fr]">
+        <dt class="font-bold">{name}</dt>
+        <dd>{purpose}</dd>
+        <dd class="text-ink-2"><span class="md:sr-only">What they get: </span>{data}</dd>
+      </dl>
+    ))}
+  </div>
+  <p>
+    We disclose data to anyone else only if the law requires it, or if the business is
+    sold, in which case this policy continues to apply until you're told otherwise.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Account Information</h3>
-          <ul class="list-disc pl-5 space-y-1">
-            <li>Apple ID identifier (when using Sign in with Apple)</li>
-            <li>Email address (if you choose email sign-in)</li>
-            <li>Display name (optional)</li>
-          </ul>
+  <h2>Analytics and crash reports</h2>
+  <p>
+    On iPhone we use TelemetryDeck to count events such as "note recorded". If you're
+    signed in, those events carry a scrambled version of your account id. It's the
+    same each time, so events from one account can be grouped, but it doesn't contain
+    your name or email. Android has no usage analytics.
+  </p>
+  <p>
+    To stop the counting, turn off Share Usage Statistics under Settings, Privacy on
+    your iPhone.
+  </p>
+  <p>
+    Crash reports from both apps go to Sentry. Screenshots are off, and we remove
+    emails and coordinates before a report is sent. On iPhone, a report also carries
+    the same scrambled account id if you're signed in, so it is linked to your account.
+    The Android app sends no id.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Usage Analytics</h3>
-          <ul class="list-disc pl-5 space-y-1">
-            <li>Anonymous, aggregated usage events (e.g., feature usage counts)</li>
-            <li>No personally identifiable information is included in analytics</li>
-            <li>We use <strong>TelemetryDeck</strong>, a privacy-focused analytics provider that does not track individual users</li>
-          </ul>
-        </div>
+  <h2>How long we keep it</h2>
+  <ul>
+    <li><strong>On your phone:</strong> until you delete the note or remove the app.</li>
+    <li><strong>Synced notes:</strong> until you delete them. A deleted note loses its text and place name on our server straight away. The remaining record is erased 30 days later, which gives your other devices time to hear about it.</li>
+    <li><strong>Your account:</strong> until you delete it.</li>
+    <li><strong>Failed password sign-ins:</strong> we store the account and the time for up to 30 days, to stop people guessing passwords. A successful sign-in clears them.</li>
+    <li><strong>Sign-in records:</strong> each sign-in and account change, with your email address and IP address, for up to 30 days, so that we can investigate misuse. They're deleted together with your account.</li>
+    <li><strong>Backups:</strong> we keep encrypted backups of the server for up to 30 days, stored with a separate hosting company. Deleted data disappears from them as they expire.</li>
+    <li><strong>Server logs:</strong> our server and hosting providers log requests, which can include your IP address, for security and troubleshooting.</li>
+  </ul>
 
-        <!-- 2. How We Store Your Data -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">2. How We Store Your Data</h2>
+  <h2>Your choices</h2>
+  <ul>
+    <li><strong>See and correct:</strong> every note is in the app, where you can edit or delete it.</li>
+    <li><strong>Export:</strong> Settings has an option to export your notes and recordings.</li>
+    <li><strong>Usage statistics:</strong> on iPhone, turn off Share Usage Statistics under Settings, Privacy.</li>
+    <li><strong>Permissions:</strong> turn off location, microphone, speech recognition or notifications in your phone's settings at any time. The rest of the app keeps working.</li>
+    <li><strong>Stay offline:</strong> use the app without an account and nothing is synced.</li>
+    <li><strong>Delete your account:</strong> choose Delete Account in Settings. You'll be asked to sign in again, then your account, notes and recordings are removed from our server and that phone.</li>
+    <li><strong>Can't use the app?</strong> Email us and we'll delete the account within 30 days. The <a href="/support/#delete-account">support page</a> has the details.</li>
+  </ul>
+  <p>
+    Depending on where you live, you may also have legal rights to a copy of your data,
+    to object to how it's used, or to complain to a data-protection authority. Email us
+    and we'll help. If you live outside the country where our server is, using sync
+    means your data is stored there.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">On-Device (Default)</h3>
-          <p>By default, all your data — location, audio, and transcriptions — is stored locally on your iPhone using Apple's SwiftData framework. Audio files are encrypted at rest. No account or internet connection is required to use Lociate's core features.</p>
+  <h2>This website</h2>
+  <p>
+    This site sets no cookies, has no analytics and loads nothing from other companies.
+    Emails you send us are kept so we can reply.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Cloud Sync (Optional, Premium &amp; Family Plans)</h3>
-          <p>If you subscribe to a Premium or Family plan and enable cloud sync:</p>
-          <ul class="list-disc pl-5 space-y-1 mt-2">
-            <li>Your loci metadata and transcriptions are synced to our self-hosted <strong>Supabase</strong> backend (PostgreSQL database with PostGIS)</li>
-            <li>Audio files are uploaded to encrypted <strong>Supabase Storage</strong></li>
-            <li>Data is transmitted over HTTPS with SSL certificate pinning</li>
-            <li>Our backend is hosted on dedicated infrastructure (Contabo VPS) managed via Coolify — we do not use shared cloud providers</li>
-          </ul>
+  <h2>Children</h2>
+  <p>
+    Lociate isn't meant for children under 13, and we don't knowingly collect their
+    data. If you think a child has given us personal information, tell us and we'll
+    delete it.
+  </p>
 
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Authentication Credentials</h3>
-          <p>Auth tokens and session data are stored in your device's <strong>Keychain</strong>, Apple's secure credential storage system.</p>
-        </div>
-
-        <!-- 3. Data Sharing -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">3. Data Sharing</h2>
-
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">No Public Data</h3>
-          <p>Lociate has no social features, public profiles, or discovery mechanisms. Your data is never visible to other users unless you explicitly share it.</p>
-
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">Household Sharing (Family Plan)</h3>
-          <p>If you use the Family plan, you can choose to share specific loci with members of your invite-only household group (up to 6 people). Sharing is always opt-in on a per-locus basis. Only household members you have invited can see shared loci.</p>
-
-          <h3 class="text-lg font-medium text-gray-900 mt-5 mb-2">We Never Sell Your Data</h3>
-          <p>We do not sell, rent, or trade your personal information to third parties. Period.</p>
-        </div>
-
-        <!-- 4. Third-Party Services -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">4. Third-Party Services</h2>
-          <p>Lociate uses the following third-party services:</p>
-
-          <div class="mt-4 overflow-x-auto">
-            <table class="w-full text-sm border border-gray-200 rounded-lg">
-              <thead>
-                <tr class="bg-gray-50">
-                  <th class="text-left px-4 py-2 font-semibold text-gray-900">Service</th>
-                  <th class="text-left px-4 py-2 font-semibold text-gray-900">Purpose</th>
-                  <th class="text-left px-4 py-2 font-semibold text-gray-900">Data Shared</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100">
-                <tr>
-                  <td class="px-4 py-2 font-medium">Supabase (self-hosted)</td>
-                  <td class="px-4 py-2">Cloud sync, authentication, audio storage</td>
-                  <td class="px-4 py-2">Account info, loci data, audio files (only if sync enabled)</td>
-                </tr>
-                <tr>
-                  <td class="px-4 py-2 font-medium">RevenueCat</td>
-                  <td class="px-4 py-2">Subscription management</td>
-                  <td class="px-4 py-2">Anonymous app user ID, purchase receipts</td>
-                </tr>
-                <tr>
-                  <td class="px-4 py-2 font-medium">TelemetryDeck</td>
-                  <td class="px-4 py-2">Privacy-focused analytics</td>
-                  <td class="px-4 py-2">Anonymous, aggregated usage signals only</td>
-                </tr>
-                <tr>
-                  <td class="px-4 py-2 font-medium">Apple (Sign in with Apple)</td>
-                  <td class="px-4 py-2">Authentication</td>
-                  <td class="px-4 py-2">Apple ID token (managed by Apple)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- 5. Your Rights & Controls -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">5. Your Rights &amp; Controls</h2>
-          <p>You are in control of your data at all times:</p>
-          <ul class="list-disc pl-5 space-y-2 mt-3">
-            <li><strong>Access:</strong> All your loci, recordings, and transcriptions are visible to you in the app at any time.</li>
-            <li><strong>Export:</strong> You can access your audio files directly on your device.</li>
-            <li><strong>Delete individual loci:</strong> Delete any locus from the app. If cloud sync is enabled, the deletion syncs to our servers.</li>
-            <li><strong>Delete all data:</strong> Use the Data Management section in Settings to delete all local data. To delete cloud data, contact us and we will remove it within 30 days.</li>
-            <li><strong>Delete your account:</strong> Contact us at <a href="mailto:hello@lociate.app" class="text-brand-600 hover:text-brand-700 underline">hello@lociate.app</a> to request full account deletion. We will remove all associated data from our servers within 30 days.</li>
-            <li><strong>Revoke permissions:</strong> You can revoke location, microphone, notification, or speech recognition permissions at any time in iOS Settings. The app will continue to function with reduced features.</li>
-          </ul>
-        </div>
-
-        <!-- 6. On-Device Processing -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">6. On-Device Processing</h2>
-          <p>We are committed to processing your data on your device whenever possible:</p>
-          <ul class="list-disc pl-5 space-y-1 mt-3">
-            <li><strong>Speech-to-text transcription</strong> uses Apple's on-device Speech framework. Your audio never leaves your device for transcription.</li>
-            <li><strong>AI categorization</strong> (Premium) uses on-device processing to suggest categories for your loci.</li>
-            <li><strong>Geofence monitoring</strong> is handled entirely by iOS — we do not track your location in the background.</li>
-          </ul>
-        </div>
-
-        <!-- 7. Data Retention -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">7. Data Retention</h2>
-          <ul class="list-disc pl-5 space-y-1">
-            <li><strong>On-device data:</strong> Retained until you delete it or uninstall the app.</li>
-            <li><strong>Cloud data:</strong> Retained while your account is active. Deleted within 30 days of account deletion request.</li>
-            <li><strong>Analytics:</strong> TelemetryDeck retains anonymous signals for up to 24 months.</li>
-          </ul>
-        </div>
-
-        <!-- 8. Children's Privacy -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">8. Children's Privacy</h2>
-          <p>Lociate is not directed at children under 13. We do not knowingly collect data from children under 13. If you believe a child has provided us with personal information, please contact us and we will promptly delete it.</p>
-        </div>
-
-        <!-- 9. Changes to This Policy -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">9. Changes to This Policy</h2>
-          <p>We may update this privacy policy from time to time. When we make material changes, we will notify you through the app or by updating the "Last Updated" date at the top of this page. Your continued use of Lociate after changes constitutes acceptance of the updated policy.</p>
-        </div>
-
-        <!-- 10. Contact Us -->
-        <div>
-          <h2 class="text-xl font-semibold text-gray-900 mb-3">10. Contact Us</h2>
-          <p>If you have questions about this privacy policy or your data, contact us:</p>
-          <ul class="list-none pl-0 space-y-1 mt-3">
-            <li><strong>Email:</strong> <a href="mailto:hello@lociate.app" class="text-brand-600 hover:text-brand-700 underline">hello@lociate.app</a></li>
-            <li><strong>Website:</strong> <a href="/support" class="text-brand-600 hover:text-brand-700 underline">lociate.app/support</a></li>
-          </ul>
-        </div>
-
-      </div>
-    </div>
-  </section>
-</BaseLayout>
+  <h2>Changes and contact</h2>
+  <p>
+    If this policy changes in a way that matters, we'll say so in the app before it
+    takes effect, and update the date at the top. Questions and requests go to
+    <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+  </p>
+</LegalPage>

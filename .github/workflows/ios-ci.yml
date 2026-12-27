@@ -1,0 +1,275 @@
+name: iOS CI
+
+# Branches and pull requests run on GitHub's hosted Macs, which are free for a public
+# repository and use the same image as the release builds. Only master runs on the
+# self-hosted Mac named by the repo variable RUNNER_MACOS. A pull request's ref is
+# refs/pull/N/merge, so the runs-on expression below never sends one to that machine;
+# check-workflows.py accepts this exact expression and no other. See SECURITY.md for the
+# repository settings this depends on.
+on:
+  push:
+    branches:
+      - master
+      - 'claude/*'
+      - 'feature/*'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ci-${{ github.event_name }}-${{ github.ref }}
+  # Release workflows wait for the master run of the exact commit, so let it finish.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  interface-and-logic:
+    name: Interface checks and logic tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # US-303, US-306: controls have names and 44 points, and every view is used.
+      - name: Check the views
+        run: python3 scripts/check-views.py
+
+      # US-304: text and icons stand out from what is behind them, in light and dark.
+      - name: Check the contrast of the colors
+        run: python3 scripts/check-contrast.py
+
+      # US-308: the runner image comes with Swift.
+      - name: Test the logic that needs only Foundation
+        run: scripts/test-swift-linux.sh
+
+  swiftlint:
+    name: SwiftLint
+    runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
+    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
+    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install SwiftLint
+        run: command -v swiftlint || brew install swiftlint
+
+      - name: Run SwiftLint
+        run: swiftlint --config Lociate/.swiftlint.yml --strict
+
+  build:
+    name: Build (iOS Simulator)
+    runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
+    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
+    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate BuildSecrets.swift
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
+          CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
+          CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
+        run: .github/scripts/ios-ci-secrets.sh
+
+      - name: Verify the Swift toolchain
+        run: .github/scripts/check-swift-version.sh
+
+      - name: Cache SPM Dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Resolve Package Dependencies
+        run: |
+          xcodebuild -project Lociate/Lociate.xcodeproj \
+            -scheme Lociate \
+            -resolvePackageDependencies
+
+      # The committed Package.resolved pins every version. Xcode rewrites the file when a
+      # package range in the project no longer fits it, and would then build other versions
+      # than the release does. originHash differs between machines, so only pins count.
+      - name: Verify the pinned package versions
+        run: |
+          resolved=Lociate/Lociate.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          pins='import json, sys; print(json.dumps(json.load(sys.stdin)["pins"], indent=1, sort_keys=True))'
+          if ! diff <(git show "HEAD:$resolved" | python3 -c "$pins") <(python3 -c "$pins" < "$resolved"); then
+            echo "::error::Package.resolved is out of date. Commit the package-resolved artifact of this run."
+            exit 1
+          fi
+
+      - name: Upload resolved package versions
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-resolved
+          path: Lociate/Lociate.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          if-no-files-found: warn
+          retention-days: 14
+
+      # `generic/platform=iOS Simulator` rather than a named device: compiling needs
+      # no bootable simulator, and a named one breaks on any runner whose Xcode does
+      # not ship that device type.
+      - name: Build for Simulator
+        run: |
+          xcodebuild -project Lociate/Lociate.xcodeproj \
+            -scheme Lociate \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            build \
+            CODE_SIGNING_ALLOWED=NO
+
+  test:
+    name: Unit Tests
+    runs-on: ${{ github.ref == 'refs/heads/master' && vars.RUNNER_MACOS || 'macos-26' }}
+    # On master, skips until RUNNER_MACOS names a registered self-hosted Mac.
+    if: github.ref != 'refs/heads/master' || vars.RUNNER_MACOS != ''
+    needs: build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate BuildSecrets.swift
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
+          CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
+          CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
+        run: .github/scripts/ios-ci-secrets.sh
+
+      - name: Verify the Swift toolchain
+        run: .github/scripts/check-swift-version.sh
+
+      - name: Cache SPM Dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Resolve Package Dependencies
+        run: |
+          xcodebuild -project Lociate/Lociate.xcodeproj \
+            -scheme Lociate \
+            -resolvePackageDependencies
+
+      # Tests need a real bootable simulator, so pick whichever iPhone this image
+      # actually has instead of hardcoding one that a future Xcode may drop.
+      - name: Choose a simulator
+        run: |
+          # `simctl list devices available` prints "    iPhone 16 (UUID) (Shutdown)"
+          # under a "-- iOS 18.0 --" heading; take the first iPhone's name.
+          device=$(xcrun simctl list devices available \
+            | sed -n 's/^[[:space:]]*\(iPhone[^(]*\) (.*/\1/p' \
+            | sed 's/[[:space:]]*$//' \
+            | head -1)
+          if [ -z "$device" ]; then
+            echo "::error::No available iPhone simulator on this runner."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Using simulator: $device"
+          echo "SIMULATOR_NAME=$device" >> "$GITHUB_ENV"
+
+      - name: Run Unit Tests
+        run: |
+          xcodebuild -project Lociate/Lociate.xcodeproj \
+            -scheme Lociate \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,name=$SIMULATOR_NAME" \
+            -configuration Debug \
+            test \
+            CODE_SIGNING_ALLOWED=NO \
+            -resultBundlePath build/test-results.xcresult
+
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: build/test-results.xcresult
+          retention-days: 14
+
+  # Every main screen as an image, to look at before a release. Also starts the app for
+  # real on each one, which the unit tests do not.
+  screenshots:
+    name: Screenshots (${{ matrix.set }})
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [phone, small]
+    if: github.ref != 'refs/heads/master'
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate BuildSecrets.swift
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
+          CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
+          CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
+        run: .github/scripts/ios-ci-secrets.sh
+
+      - name: Verify the Swift toolchain
+        run: .github/scripts/check-swift-version.sh
+
+      - name: Build the app
+        run: |
+          xcodebuild -project Lociate/Lociate.xcodeproj \
+            -scheme Lociate \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build/screenshots \
+            build \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            ARCHS=arm64
+
+      - name: Take the screenshots
+        env:
+          SET: ${{ matrix.set }}
+        run: .github/scripts/ios-screenshots.sh "$SET" build/screenshots/Build/Products/Debug-iphonesimulator/Lociate.app build/images
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-screenshots-${{ matrix.set }}
+          path: build/images
+          if-no-files-found: warn
+          retention-days: 14

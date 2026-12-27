@@ -5,11 +5,12 @@
  * The committed AASA file contained the literal string `TEAM_ID`, which makes
  * every iOS universal link fail silently, and there was no assetlinks.json at
  * all, so Android App Links could not be verified. Both are generated from
- * environment variables at build time so the real values live in the Cloudflare
- * Pages project settings rather than in the repo.
+ * environment variables at build time. For Cloudflare Pages those are the [vars]
+ * in web/wrangler.toml.
  *
  *   APPLE_TEAM_ID          10-char Apple Developer Team ID (e.g. A1B2C3D4E5)
- *   ANDROID_SHA256_CERT_FP Play App Signing SHA-256 fingerprint, colon-separated
+ *   ANDROID_SHA256_CERT_FP Play App Signing SHA-256 fingerprints, each colon-separated,
+ *                          with commas between them. Play lists three for a new app.
  *
  * In production (CF_PAGES=1 or NODE_ENV=production) a missing value is a hard
  * error: shipping a placeholder is worse than failing the build, because broken
@@ -30,35 +31,48 @@ const PATHS = ['/open/*', '/locus/*'];
 const isProduction =
   process.env.CF_PAGES === '1' || process.env.NODE_ENV === 'production';
 
-function required(name, placeholder) {
-  const value = process.env[name];
-  if (value && value.trim()) return value.trim();
+function required(name, placeholder, format, expected) {
+  const value = process.env[name]?.trim();
+  if (value) {
+    if (!format.test(value)) {
+      console.error(`[association] ${name} is malformed: expected ${expected}.`);
+      process.exit(1);
+    }
+    return value;
+  }
 
   if (isProduction) {
     console.error(
       `[association] ${name} is not set. Universal links / App Links cannot be ` +
-        `verified without it. Set it in the Cloudflare Pages project settings.`
+        `verified without it. Set it under [vars] in web/wrangler.toml.`
     );
     process.exit(1);
   }
 
   console.warn(
-    `[association] ${name} is not set — writing a development placeholder. ` +
+    `[association] ${name} is not set, writing a development placeholder. ` +
       `Deep links will NOT verify against this file.`
   );
   return placeholder;
 }
 
-const teamId = required('APPLE_TEAM_ID', 'DEVTEAMID0');
-const fingerprint = required(
+const teamId = required(
+  'APPLE_TEAM_ID',
+  'DEVTEAMID0',
+  /^[A-Z0-9]{10}$/,
+  '10 uppercase letters and digits'
+);
+const fingerprints = required(
   'ANDROID_SHA256_CERT_FP',
   'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:' +
-    'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99'
+    'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+  /^[0-9A-F]{2}(:[0-9A-F]{2}){31}(\s*,\s*[0-9A-F]{2}(:[0-9A-F]{2}){31})*$/i,
+  'fingerprints of 32 colon-separated hex pairs, with commas between them'
 );
 
 const aasa = {
   applinks: {
-    // `apps` must be present and empty — Apple's spec, not a placeholder.
+    // `apps` must be present and empty: Apple's spec, not a placeholder.
     apps: [],
     details: [
       {
@@ -78,10 +92,10 @@ const assetlinks = [
     target: {
       namespace: 'android_app',
       package_name: ANDROID_PACKAGE,
-      // Must be the Play App Signing certificate, not the local upload keystore —
+      // Must be the Play App Signing certificate, not the local upload keystore:
       // Play re-signs the bundle, so the upload fingerprint never matches in
       // production.
-      sha256_cert_fingerprints: [fingerprint.toUpperCase()],
+      sha256_cert_fingerprints: fingerprints.toUpperCase().split(/\s*,\s*/),
     },
   },
 ];

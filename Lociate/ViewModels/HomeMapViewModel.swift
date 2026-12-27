@@ -3,6 +3,34 @@ import Foundation
 import MapKit
 import SwiftData
 
+/// Whose notes to show, for people who are in a household.
+enum AuthorFilter: CaseIterable, Identifiable {
+    case everyone
+    case mine
+    case family
+
+    var id: Self { self }
+
+    var displayName: String {
+        switch self {
+        case .everyone: String(localized: "Everyone")
+        case .mine: String(localized: "Only Mine")
+        case .family: String(localized: "Only Family")
+        }
+    }
+
+    /// - Parameter isFromFamily: Whether someone else shares the note. One that another
+    ///   account recorded on this phone is nobody's in the family.
+    func includes(isFromFamily: Bool) -> Bool {
+        switch self {
+        case .everyone: true
+        case .mine: !isFromFamily
+        case .family: isFromFamily
+        }
+    }
+}
+
+@MainActor
 @Observable
 final class HomeMapViewModel {
     // MARK: - Constants
@@ -11,14 +39,12 @@ final class HomeMapViewModel {
     private static let viewportPaddingFactor: Double = 0.10
     /// Maximum annotations rendered before forcing additional clustering.
     private static let maxAnnotations: Int = 100
-    /// Debounce interval for map region changes in seconds.
-    private static let regionDebounceInterval: TimeInterval = 0.2
 
     // MARK: - State
 
     var mapRegion: MKCoordinateRegion
     var selectedCategories: Set<LocusCategory> = Set(LocusCategory.allCases)
-    var showFamilyLoci: Bool = true
+    var authors = AuthorFilter.everyone
 
     /// The debounced map region used for computing visible loci.
     /// Updated 200ms after the last `mapRegion` change via `scheduleRegionUpdate()`.
@@ -27,10 +53,6 @@ final class HomeMapViewModel {
     // MARK: - Dependencies
 
     private let locationService: LocationService
-
-    // MARK: - SwiftData
-
-    var modelContext: ModelContext?
 
     // MARK: - Debounce
 
@@ -45,7 +67,7 @@ final class HomeMapViewModel {
         let locusCount: Int
         let maxUpdatedAt: Double
         let selectedCategoriesHash: Int
-        let showFamilyLoci: Bool
+        let authors: AuthorFilter
         let centerLat: Double
         let centerLon: Double
         let spanLat: Double
@@ -97,21 +119,42 @@ final class HomeMapViewModel {
     /// Returns all non-archived loci matching the selected category and family filters.
     func filteredLoci(from allLoci: [Locus]) -> [Locus] {
         allLoci.filter { locus in
-            !locus.isArchived
+            // First, because the fields of a deleted note can no longer be read.
+            !locus.isDeleted && locus.modelContext != nil
+                && !locus.isArchived
+                && locus.deletedAt == nil
                 && selectedCategories.contains(locus.category)
-                && (showFamilyLoci || !locus.isShared || locus.createdByName == nil)
+                && authors.includes(isFromFamily: locus.isReadOnly)
+        }
+    }
+
+    func clearFilters() {
+        selectedCategories = Set(LocusCategory.allCases)
+        authors = .everyone
+    }
+
+    /// The latitude/longitude box used for viewport filtering.
+    struct ViewportBounds {
+        let minLat: Double
+        let maxLat: Double
+        let minLon: Double
+        let maxLon: Double
+
+        func contains(latitude: Double, longitude: Double) -> Bool {
+            latitude >= minLat && latitude <= maxLat
+                && longitude >= minLon && longitude <= maxLon
         }
     }
 
     /// Returns the padded region used for viewport filtering.
     /// Adds a 10% margin around the debounced region for smooth scrolling.
-    private func paddedRegion() -> (minLat: Double, maxLat: Double, minLon: Double, maxLon: Double) {
+    private func paddedRegion() -> ViewportBounds {
         let center = debouncedMapRegion.center
         let span = debouncedMapRegion.span
         let latPad = span.latitudeDelta * Self.viewportPaddingFactor
         let lonPad = span.longitudeDelta * Self.viewportPaddingFactor
 
-        return (
+        return ViewportBounds(
             minLat: center.latitude - span.latitudeDelta / 2 - latPad,
             maxLat: center.latitude + span.latitudeDelta / 2 + latPad,
             minLon: center.longitude - span.longitudeDelta / 2 - lonPad,
@@ -125,8 +168,7 @@ final class HomeMapViewModel {
         let bounds = paddedRegion()
 
         return filtered.filter { locus in
-            locus.latitude >= bounds.minLat && locus.latitude <= bounds.maxLat
-                && locus.longitude >= bounds.minLon && locus.longitude <= bounds.maxLon
+            bounds.contains(latitude: locus.latitude, longitude: locus.longitude)
         }
     }
 
@@ -135,7 +177,7 @@ final class HomeMapViewModel {
     /// until the total count (singles + clusters) fits within the budget.
     ///
     /// US-183: Result is memoised on a fingerprint of (loci identity,
-    /// category filter, family toggle, viewport, screen width). Unrelated
+    /// category filter, author filter, viewport, screen width). Unrelated
     /// SwiftUI body re-renders hit the cache instead of re-running
     /// filtering + clustering (previously O(n) on every @Query update).
     func viewportAnnotations(
@@ -150,7 +192,7 @@ final class HomeMapViewModel {
             locusCount: allLoci.count,
             maxUpdatedAt: maxUpdatedAt,
             selectedCategoriesHash: selectedCategories.hashValue,
-            showFamilyLoci: showFamilyLoci,
+            authors: authors,
             centerLat: debouncedMapRegion.center.latitude,
             centerLon: debouncedMapRegion.center.longitude,
             spanLat: debouncedMapRegion.span.latitudeDelta,
@@ -163,7 +205,8 @@ final class HomeMapViewModel {
         }
 
         let visible = visibleLoci(from: allLoci)
-        var threshold: CGFloat = 60
+        // A pin is 32 points wide.
+        var threshold: CGFloat = 44
         var result = LocusClusterEngine.cluster(
             loci: visible,
             region: debouncedMapRegion,
@@ -187,24 +230,6 @@ final class HomeMapViewModel {
         cachedClusterKey = key
         cachedClusterResult = result
         return result
-    }
-
-    // MARK: - Category Filtering
-
-    func toggleCategory(_ category: LocusCategory) {
-        if selectedCategories.contains(category) {
-            selectedCategories.remove(category)
-        } else {
-            selectedCategories.insert(category)
-        }
-    }
-
-    func selectAllCategories() {
-        selectedCategories = Set(LocusCategory.allCases)
-    }
-
-    func clearAllCategories() {
-        selectedCategories.removeAll()
     }
 
     // MARK: - Map Actions

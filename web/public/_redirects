@@ -1,0 +1,4 @@
+# People without the app land here from a shared link. The address bar keeps the
+# original path, which is where the page script reads the note id from.
+/open/* /open/ 200
+/locus/* /open/ 200

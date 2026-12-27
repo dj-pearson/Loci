@@ -28,7 +28,7 @@ APP_ICON_SVG = os.path.join(REPO, "design", "AppIcon.svg")
 LAUNCH_ICON_SVG = os.path.join(REPO, "design", "LaunchIcon.svg")
 APPICON_DIR = os.path.join(REPO, "Lociate", "Assets.xcassets", "AppIcon.appiconset")
 LAUNCH_DIR = os.path.join(REPO, "Lociate", "Assets.xcassets", "LaunchIcon.imageset")
-STORE_DIR = os.path.join(REPO, "Lociate", "fastlane", "metadata", "store-assets")
+STORE_DIR = os.path.join(REPO, "Lociate", "fastlane", "store-assets")
 
 # The iOS 17 asset catalog takes a single 1024pt universal icon; the system
 # derives every other size. The launch icon is used at up to 3x of 180pt.

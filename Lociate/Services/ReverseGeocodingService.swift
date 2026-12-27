@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 
+@MainActor
 @Observable
 final class ReverseGeocodingService {
     // MARK: - Properties

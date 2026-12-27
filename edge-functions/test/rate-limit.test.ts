@@ -1,16 +1,32 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * `ioredis` is imported at module load. Stubbing it keeps these tests on the
- * in-memory store, which is also the production fallback path — so this covers
- * the behaviour a deployment gets when Redis is down.
- */
+/** A Redis that can be taken away and given back, as ioredis reports it. */
+const redis = vi.hoisted(() => ({
+  status: 'connecting',
+  counts: new Map<string, number>(),
+  listeners: new Map<string, (error?: Error) => void>(),
+  options: undefined as undefined | { retryStrategy: (n: number) => number | null; enableOfflineQueue: boolean },
+  created: 0,
+  broken: false,
+}));
+
 vi.mock('ioredis', () => ({
   default: class {
-    on() {}
-    async incr() {
-      throw new Error('redis unavailable');
+    constructor(_url: string, options: NonNullable<typeof redis.options>) {
+      redis.options = options;
+      redis.created++;
+    }
+    get status() {
+      return redis.status;
+    }
+    on(event: string, listener: () => void) {
+      redis.listeners.set(event, listener);
+    }
+    async incr(key: string) {
+      if (redis.broken || redis.status !== 'ready') throw new Error('redis unavailable');
+      redis.counts.set(key, (redis.counts.get(key) ?? 0) + 1);
+      return redis.counts.get(key);
     }
     async expire() {}
     async ttl() {
@@ -37,7 +53,12 @@ async function hit(app: Hono, ip = '203.0.113.7') {
 
 beforeEach(() => {
   delete process.env.REDIS_URL;
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  redis.status = 'connecting';
+  redis.counts.clear();
+  redis.created = 0;
+  redis.broken = false;
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -69,7 +90,10 @@ describe('rate limiting', () => {
 
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
-    await expect(blocked.json()).resolves.toMatchObject({ error: 'Too Many Requests' });
+    await expect(blocked.json()).resolves.toMatchObject({
+      error: 'rate_limited',
+      retryAfter: expect.any(Number),
+    });
   });
 
   it('counts per IP, so one client cannot exhaust another', async () => {
@@ -106,8 +130,19 @@ describe('rate limiting', () => {
     expect((await hit(app)).status).toBe(200);
   });
 
-  it('degrades to in-memory counting when the Redis store throws', async () => {
-    // REDIS_URL is set, but the stubbed client fails every incr. Requests must
+  it('counts in memory when a connected Redis rejects the command', async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    redis.status = 'ready';
+    redis.broken = true;
+    const { createRateLimiter } = await loadLimiters();
+    const app = appWith(createRateLimiter({ max: 1, windowMs: 60_000, endpoint: 'test-broken' }));
+
+    expect((await hit(app)).status).toBe(200);
+    expect((await hit(app)).status).toBe(429);
+  });
+
+  it('degrades to in-memory counting when Redis is not connected', async () => {
+    // REDIS_URL is set, but the server is not there. Requests must
     // still be counted rather than erroring or passing through unlimited.
     process.env.REDIS_URL = 'redis://localhost:6379';
     const { createRateLimiter } = await loadLimiters();
@@ -117,6 +152,57 @@ describe('rate limiting', () => {
     expect((await hit(app)).status).toBe(429);
   });
 
+  it('goes back to Redis once Redis is back', async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    const { createRateLimiter } = await loadLimiters();
+    const app = appWith(createRateLimiter({ max: 9, windowMs: 60_000, endpoint: 'test-return' }));
+    const key = 'ratelimit:test-return:ip:203.0.113.7';
+    const counted = () => redis.counts.get(key) ?? 0;
+
+    redis.status = 'ready';
+    redis.listeners.get('ready')?.();
+    await hit(app);
+    expect(counted()).toBe(1);
+
+    redis.status = 'reconnecting';
+    redis.listeners.get('error')?.(new Error('ECONNRESET'));
+    expect((await hit(app)).status).toBe(200);
+    expect(counted()).toBe(1);
+
+    redis.status = 'ready';
+    redis.listeners.get('ready')?.();
+    await hit(app);
+    expect(counted()).toBe(2);
+    expect(redis.created).toBe(1);
+  });
+
+  it('never stops trying to reconnect, and never queues requests meanwhile', async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    const { getRedisClient } = await loadLimiters();
+    getRedisClient();
+    expect(redis.options?.retryStrategy(1)).toBe(200);
+    expect(redis.options?.retryStrategy(10_000)).toBe(30_000);
+    expect(redis.options?.enableOfflineQueue).toBe(false);
+  });
+
+  it('counts per user once someone is signed in', async () => {
+    const { createRateLimiter } = await loadLimiters();
+    const app = new Hono<{ Variables: { user: { id: string } } }>();
+    app.use('/x', async (c, next) => {
+      c.set('user', { id: c.req.header('x-user') ?? '' });
+      await next();
+    });
+    app.use('/x', createRateLimiter({ max: 1, windowMs: 60_000, endpoint: 'test-user' }));
+    app.get('/x', (c) => c.json({ ok: true }));
+    // Two people behind one household router.
+    const as = async (user: string) =>
+      (await app.request('/x', { headers: { 'x-user': user, 'x-forwarded-for': '1.1.1.1' } })).status;
+
+    expect(await as('ann')).toBe(200);
+    expect(await as('ben')).toBe(200);
+    expect(await as('ann')).toBe(429);
+  });
+
   it('configures the documented limits for each endpoint class', async () => {
     const limiters = await loadLimiters();
     const cases: Array<[keyof typeof limiters, string]> = [
@@ -124,7 +210,7 @@ describe('rate limiting', () => {
       ['rateLimitInvite', '5'],
       ['rateLimitWebhook', '100'],
       ['rateLimitHealth', '10'],
-      ['rateLimitAuth', '5'],
+      ['rateLimitIp', '300'],
     ];
 
     for (const [name, expected] of cases) {

@@ -3,6 +3,7 @@ package app.lociate.android
 import android.app.Application
 import android.content.Context
 import androidx.test.runner.AndroidJUnitRunner
+import androidx.work.testing.WorkManagerTestInitHelper
 import dagger.hilt.android.testing.HiltTestApplication
 
 /**
@@ -21,4 +22,13 @@ class HiltTestRunner : AndroidJUnitRunner() {
         className: String?,
         context: Context?
     ): Application = super.newApplication(classLoader, HiltTestApplication::class.java.name, context)
+
+    /**
+     * US-311: the manifest no longer initializes WorkManager, and HiltTestApplication
+     * does not configure it, so the first enqueue in a test would throw.
+     */
+    override fun callApplicationOnCreate(app: Application) {
+        super.callApplicationOnCreate(app)
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+    }
 }

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { getSupabaseAdmin } from '../middleware/auth.js';
-import { getRedisClientForHealthCheck } from '../middleware/rate-limit.js';
+import { hasInternalToken } from '../middleware/internal-auth.js';
+import { getRedisClient } from '../middleware/rate-limit.js';
 import { log } from '../lib/logger.js';
 
 const health = new Hono();
@@ -61,7 +62,12 @@ async function withTimeout<T>(probe: PromiseLike<T>, label: string): Promise<T> 
   }
 }
 
-// GET /api/health — no authentication required
+// GET /api/health/live: the process answers. Docker and Traefik use this one, so an
+// outage elsewhere does not take the webhook route out of service.
+health.get('/live', (c) => c.json({ status: 'ok' }));
+
+// GET /api/health: readiness. Anyone may see up or down; which dependency failed and
+// why is for holders of INTERNAL_JOB_TOKEN.
 health.get('/', async (c) => {
   const supabase = getSupabaseAdmin();
 
@@ -81,8 +87,9 @@ health.get('/', async (c) => {
     .filter(([, value]) => value.status === 'unhealthy')
     .map(([name]) => name);
 
-  const body = {
-    status: unhealthy.length === 0 ? 'ok' : 'degraded',
+  const status = unhealthy.length === 0 ? 'ok' : 'degraded';
+  const detail = {
+    status,
     version: VERSION,
     nodeVersion: process.version,
     uptime: Math.floor((Date.now() - startTime) / 1000),
@@ -99,17 +106,15 @@ health.get('/', async (c) => {
     });
   }
 
-  return c.json(body, unhealthy.length === 0 ? 200 : 503);
+  return c.json(hasInternalToken(c) ? detail : { status }, unhealthy.length === 0 ? 200 : 503);
 });
 
 async function checkRedis(): Promise<ServiceStatus> {
-  const client = getRedisClientForHealthCheck();
+  const client = getRedisClient();
   if (!client) {
     return {
       status: 'skipped',
-      error: process.env.REDIS_URL
-        ? 'Redis unavailable — rate limiting degraded to in-memory'
-        : 'REDIS_URL not configured',
+      error: 'REDIS_URL not configured',
     };
   }
 
@@ -130,13 +135,7 @@ async function checkDatabase(supabase: ReturnType<typeof getSupabaseAdmin>): Pro
       Promise.resolve(supabase.rpc('health_check_ping')),
       'database'
     );
-    // Fallback: if the RPC doesn't exist, try a simple query
-    if (error?.message?.includes('function') || error?.message?.includes('not found')) {
-      const { error: selectError } = await supabase.from('users').select('id').limit(1);
-      if (selectError) throw selectError;
-    } else if (error) {
-      throw error;
-    }
+    if (error) throw error;
     return { status: 'healthy', latencyMs: Date.now() - start };
   } catch (e) {
     return { status: 'unhealthy', latencyMs: Date.now() - start, error: describeError(e) };

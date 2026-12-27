@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import app.lociate.android.LociateApplication
 import app.lociate.android.R
 import app.lociate.android.ui.MainActivity
@@ -11,12 +12,8 @@ import app.lociate.android.util.DeepLinkValidator
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import timber.log.Timber
 import javax.inject.Inject
+import timber.log.Timber
 
 /**
  * Receives Firebase Cloud Messaging payloads (US-197).
@@ -30,15 +27,14 @@ class LociateMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var pushRegistrationService: PushRegistrationService
 
-    // The service can be torn down mid-flight, so the token upsert runs on its own
-    // supervisor scope rather than a lifecycle-bound one.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
 
     override fun onNewToken(token: String) {
         // FCM rotates tokens (app restore, data clear, reinstall). Without this the
         // server keeps a token that silently stops delivering.
         Timber.d("FCM token rotated")
-        scope.launch { pushRegistrationService.onTokenReceived(token) }
+        pushRegistrationService.requestReconcile()
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
@@ -48,6 +44,9 @@ class LociateMessagingService : FirebaseMessagingService() {
         val title = data["title"] ?: message.notification?.title ?: return
         val body = data["body"] ?: message.notification?.body ?: ""
         val locusId = data["locus_id"]
+
+        // Gets the shared note, so it is usually here before the notification is tapped.
+        if (locusId != null) syncScheduler.requestSync()
 
         sendNotification(title = title, body = body, locusId = locusId)
     }
@@ -62,7 +61,7 @@ class LociateMessagingService : FirebaseMessagingService() {
 
         val intent = Intent(this, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            if (safeLocusId != null) putExtra("locus_id", safeLocusId)
+            if (safeLocusId != null) putExtra(DeepLinkValidator.EXTRA_LOCUS_ID, safeLocusId)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
@@ -73,12 +72,26 @@ class LociateMessagingService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(this, LociateApplication.CHANNEL_GEOFENCE)
+        // The payload has no type. A share always names its note, the summary never does.
+        val isSummary = locusId == null
+        val channel = if (isSummary) {
+            LociateApplication.CHANNEL_DIGEST
+        } else {
+            LociateApplication.CHANNEL_SHARED
+        }
+        val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(this, R.color.brand))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (isSummary) {
+                    NotificationCompat.PRIORITY_LOW
+                } else {
+                    NotificationCompat.PRIORITY_DEFAULT
+                }
+            )
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

@@ -1,0 +1,25 @@
+# Cloudflare Pages project for lociate.app, deployed through the Pages Git
+# integration (connect the repo, root directory "web", build command "npm run build").
+#
+# With this file in place, Pages reads the variables below and nothing from the
+# dashboard, where they can no longer be edited. They apply to production and preview,
+# and all of them are public: they end up in the pages or in /.well-known/. Never put a
+# secret here.
+#
+# Do not add NODE_ENV=production: npm ci would skip devDependencies.
+name = "lociate-web"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+
+[vars]
+NODE_VERSION = "24"
+# Required; the build stops while one is empty.
+APPLE_TEAM_ID = ""
+# The Play App Signing certificates, not the upload key: each 32 hex pairs with colons, and
+# commas between them. Play lists three for a new app.
+ANDROID_SHA256_CERT_FP = ""
+# Fill these in when the app is live in that store; its button appears with the next deploy.
+# The digits from the App Store address, without "id".
+PUBLIC_APP_STORE_ID = ""
+# https://play.google.com/store/apps/details?id=app.lociate.android
+PUBLIC_PLAY_STORE_URL = ""

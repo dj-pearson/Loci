@@ -1,16 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lociate</string>
-    <string name="app_tagline">Your Spatial Memory</string>
-
-    <!-- Permissions -->
-    <string name="location_permission_title">Enable Location</string>
-    <string name="location_permission_description">Lociate pins your voice notes to your current location so you can find them later.</string>
-    <string name="background_location_rationale">Background location lets Lociate notify you when you return to a saved spot.</string>
-    <string name="microphone_permission_title">Enable Microphone</string>
-    <string name="microphone_permission_description">Lociate records voice notes — your voice is the primary input.</string>
-    <string name="notification_permission_title">Enable Notifications</string>
-    <string name="notification_permission_description">Get reminded of your notes when you return to saved locations.</string>
 
     <!-- Navigation -->
     <string name="nav_map">Map</string>
@@ -18,17 +8,11 @@
     <string name="nav_settings">Settings</string>
 
     <!-- Recording -->
-    <string name="record_button_label">Record a voice note</string>
-    <string name="recording_in_progress">Recording…</string>
+    <string name="record_button_label">Record voice note</string>
     <string name="stop_recording">Stop recording</string>
     <string name="transcription_placeholder">Your words will appear here…</string>
 
-    <!-- Map -->
-    <string name="map_empty_state_title">No loci yet</string>
-    <string name="map_empty_state_description">Tap the record button to pin your first voice note.</string>
-
     <!-- Detail -->
-    <string name="locus_detail">Locus Detail</string>
     <string name="edit_locus">Edit</string>
     <string name="delete_locus">Delete</string>
     <string name="archive_locus">Archive</string>
@@ -36,58 +20,50 @@
     <string name="undo">Undo</string>
 
     <!-- Auth -->
-    <string name="sign_in">Sign In</string>
-    <string name="sign_up">Sign Up</string>
-    <string name="sign_out">Sign Out</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_up">Sign up</string>
+    <string name="sign_out">Sign out</string>
     <string name="email_label">Email</string>
     <string name="password_label">Password</string>
-    <string name="confirm_password_label">Confirm Password</string>
-    <string name="display_name_label">Display Name</string>
+    <string name="confirm_password_label">Confirm password</string>
+    <string name="display_name_label">Display name</string>
     <string name="forgot_password">Forgot password?</string>
     <string name="invalid_credentials">Invalid email or password</string>
-    <string name="sign_in_with_google">Sign in with Google</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="account_section">Account</string>
     <string name="notifications_section">Notifications</string>
     <string name="security_section">Security</string>
-    <string name="data_section">Data &amp; Privacy</string>
+    <string name="data_section">Data and privacy</string>
     <string name="about_section">About</string>
-    <string name="biometric_lock">Biometric Lock</string>
+    <string name="biometric_lock">Biometric lock</string>
     <string name="biometric_lock_description">Require Face Unlock, fingerprint, or your device passcode to open Lociate.</string>
     <string name="biometric_prompt_title">Unlock Lociate</string>
     <string name="biometric_prompt_subtitle">Authenticate to access your notes</string>
     <string name="biometric_unlock">Unlock</string>
     <string name="biometric_locked_message">Lociate is locked</string>
     <string name="biometric_not_enrolled">Set up Face Unlock, a fingerprint, or a screen lock in system settings to use this.</string>
-    <string name="quiet_hours">Quiet Hours</string>
-    <string name="export_data">Export Data</string>
-    <string name="delete_account">Delete Account</string>
+    <string name="quiet_hours">Quiet hours</string>
+    <string name="delete_account">Delete account</string>
 
     <!-- Subscription -->
     <string name="free_tier">Free</string>
     <string name="premium_tier">Premium</string>
     <string name="family_tier">Family</string>
     <string name="upgrade">Upgrade</string>
-    <string name="free_limit_reached">You\'ve reached the free limit of %d loci. Upgrade to Premium for unlimited.</string>
-
-    <!-- Errors -->
-    <string name="error_generic">Something went wrong. Please try again.</string>
-    <string name="error_network">No internet connection. Your data is saved locally.</string>
-    <string name="error_location_unavailable">Location unavailable. Please check your settings.</string>
 
     <!-- Security audit log (US-216) -->
-    <string name="security_audit_log">Security Activity</string>
+    <string name="security_audit_log">Security activity</string>
     <string name="security_audit_log_subtitle">Recent sign-ins and unlocks on this device</string>
     <string name="security_audit_log_empty">No security activity recorded yet.</string>
 
     <!-- Widget (US-213) -->
     <string name="widget_description">See your nearest voice notes at a glance.</string>
-    <string name="widget_title">Nearby Loci</string>
-    <string name="widget_empty">No nearby loci</string>
+    <string name="widget_title">Nearby notes</string>
+    <string name="widget_empty">No notes nearby</string>
     <string name="widget_locked_title">Upgrade to Premium</string>
-    <string name="widget_locked_body">See nearby loci on your home screen</string>
+    <string name="widget_locked_body">See nearby notes on your home screen</string>
 
     <!-- Categories -->
     <string name="category_general">General</string>
@@ -100,4 +76,449 @@
     <string name="category_warning">Warning</string>
     <string name="category_home">Home</string>
     <string name="category_outdoor">Outdoor</string>
+    <!-- Sign in, sign up, password reset (US-312) -->
+    <string name="sign_in_title">Sign in to Lociate</string>
+    <string name="sign_in_subtitle">Your notes stay on this phone either way. Signing in backs them up and lets you share with your household.</string>
+    <string name="sign_up_title">Create an account</string>
+    <string name="go_to_sign_up">Create an account</string>
+    <string name="go_to_sign_in">I already have an account</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="new_password_label">New password</string>
+    <string name="back">Back</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="password_rule_length">At least 8 characters</string>
+    <string name="password_rule_upper">An uppercase letter</string>
+    <string name="password_rule_lower">A lowercase letter</string>
+    <string name="password_rule_digit">A number</string>
+    <string name="password_rule_common">Not a commonly used password</string>
+    <string name="password_rule_met">Met: %1$s</string>
+    <string name="password_rule_unmet">Still needed: %1$s</string>
+    <string name="passwords_do_not_match">The two passwords don\'t match.</string>
+    <string name="check_email_title">Check your email</string>
+    <string name="check_email_sign_up">We sent a link to %1$s. Open it on this phone to finish creating your account. If you already have an account with that address, sign in or reset your password instead.</string>
+    <string name="check_email_reset">If %1$s has an account, a reset link is on its way. Open it on this phone.</string>
+    <string name="reset_password_title">Reset your password</string>
+    <string name="reset_password_body">Enter the email you signed up with and we\'ll send a link to choose a new password.</string>
+    <string name="send_reset_link">Send reset link</string>
+    <string name="new_password_title">Choose a new password</string>
+    <string name="save_password">Save password</string>
+    <string name="email_confirmed_title">Email confirmed</string>
+    <string name="email_confirmed_body">Your account is ready and you\'re signed in.</string>
+    <string name="email_link_failed_title">That link didn\'t work</string>
+    <string name="auth_error_invalid_email">Enter a valid email address.</string>
+    <string name="auth_error_name_required">Enter the name your household will see.</string>
+    <string name="auth_error_email_not_confirmed">Confirm your email first. Open the link we sent you, or create the account again to get a new one.</string>
+    <string name="auth_error_network">Couldn\'t reach Lociate. Check your connection and try again. Your notes are safe on this phone.</string>
+    <string name="auth_error_rate_limited">Too many attempts. Wait a few minutes and try again.</string>
+    <string name="auth_error_weak_password">Choose a stronger password.</string>
+    <string name="auth_error_same_password">That\'s your current password. Choose a different one.</string>
+    <string name="auth_error_sign_up_disabled">New accounts aren\'t open right now.</string>
+    <string name="auth_error_link_invalid">It may have expired, been used already, or been requested on another phone. Request a new one and open it here.</string>
+    <string name="auth_error_session_invalid">Your session has ended. Sign in again.</string>
+    <string name="auth_error_server">Something went wrong on our side. Try again in a few minutes.</string>
+    <plurals name="auth_error_locked_out">
+        <item quantity="one">Too many failed attempts. Try again in %1$d minute.</item>
+        <item quantity="other">Too many failed attempts. Try again in %1$d minutes.</item>
+    </plurals>
+    <string name="account_sign_in_subtitle">Back up your notes and share with your household</string>
+    <string name="account_signed_in_as">Signed in as %1$s</string>
+    <string name="sign_out_confirm_title">Sign out?</string>
+    <string name="sign_out_confirm_body">Notes on this phone stay here. Backup and household sharing stop until you sign in again.</string>
+
+    <!-- Permission requests (US-314) -->
+    <string name="open_settings">Open settings</string>
+    <string name="not_now">Not now</string>
+    <string name="continue_label">Continue</string>
+    <string name="mic_rationale_title">Lociate needs the microphone</string>
+    <string name="mic_rationale_body">Notes are recorded with your voice. The microphone is only used while you\'re recording.</string>
+    <string name="mic_blocked_title">Microphone access is off</string>
+    <string name="mic_blocked_body">To record a note, open settings, tap Permissions, then allow Microphone.</string>
+    <string name="recording_start_failed">Couldn\'t start recording. Another app may be using the microphone. Close it and try again.</string>
+
+    <!-- Nearby reminders (US-314) -->
+    <string name="reminders_title">Nearby reminders</string>
+    <string name="reminders_body">Lociate can notify you when you return to a place where you left a note.</string>
+    <string name="reminders_disclosure_title">How your location is used</string>
+    <string name="reminders_disclosure">Lociate collects location data to remind you of nearby notes even when the app is closed or not in use. Your phone compares your position with your saved places. Your movements aren\'t sent to us or used for ads.</string>
+    <string name="reminders_step_location">Precise location</string>
+    <string name="reminders_step_location_body">An approximate position can be a mile off, too far to know you\'re back at the same spot.</string>
+    <string name="reminders_step_background">Location all the time</string>
+    <string name="reminders_step_background_body">On the next screen choose \"Allow all the time\". Without it, reminders can\'t arrive while Lociate is closed.</string>
+    <string name="reminders_step_notifications">Notifications</string>
+    <string name="reminders_step_notifications_body">So the reminder can appear.</string>
+    <string name="reminders_step_done">%1$s: allowed</string>
+    <string name="reminders_step_needed">%1$s: not allowed yet</string>
+    <string name="reminders_allow_location">Allow precise location</string>
+    <string name="reminders_allow_background">Allow location all the time</string>
+    <string name="reminders_allow_notifications">Allow notifications</string>
+    <string name="reminders_ready">Reminders are on. You\'ll hear from Lociate when you\'re back near a note.</string>
+    <string name="reminders_settings_on">On</string>
+    <string name="reminders_settings_off">Off. Tap to set up.</string>
+
+    <!-- Onboarding (US-315) -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_progress">Page %1$d of %2$d</string>
+    <string name="onboarding_intro_title">Leave a note where it matters</string>
+    <string name="onboarding_intro_body">Say it out loud and Lociate pins it to the spot you\'re standing on: where you parked, which plumbing valve sticks, what to order next time.</string>
+    <string name="onboarding_get_started">Get started</string>
+    <string name="onboarding_location_title">Pin notes to the right place</string>
+    <string name="onboarding_location_body">Lociate reads your location when you record, so the note lands where you are.</string>
+    <string name="onboarding_location_allow">Allow location</string>
+    <string name="onboarding_mic_title">Talk instead of typing</string>
+    <string name="onboarding_mic_body">The microphone is only on while you\'re recording. Recordings are saved on this phone.</string>
+    <string name="onboarding_mic_allow">Allow microphone</string>
+    <string name="onboarding_notifications_title">Hear about it when you\'re back</string>
+    <string name="onboarding_notifications_body">Lociate can notify you near a place where you left a note. After your first note we\'ll help you turn that on.</string>
+    <string name="onboarding_notifications_allow">Allow notifications</string>
+    <string name="onboarding_ready_title">Leave your first note</string>
+    <string name="onboarding_ready_body">Pin something about where you are right now. It takes ten seconds.</string>
+    <string name="onboarding_record_first">Record my first note</string>
+    <string name="onboarding_open_map">Go to the map</string>
+    <!-- Recording (US-317, US-318, US-319) -->
+    <string name="close">Close</string>
+    <string name="discard">Discard</string>
+    <string name="tap_to_record">Tap to record</string>
+    <string name="tap_to_stop">Tap to stop</string>
+    <string name="recording_time">%1$s / %2$s</string>
+    <string name="recording_time_description">%1$s recorded of %2$s</string>
+    <string name="recording_too_short">That was too short to save. Tap record and speak for a moment longer.</string>
+    <string name="recording_time_limit">Recording stopped at the 5-minute limit.</string>
+    <string name="recording_ended_by_call">Recording stopped because of a call.</string>
+    <string name="recording_recovered">You recorded this earlier and hadn\'t saved it.</string>
+    <string name="recording_save_failed">Couldn\'t save the note. Your recording is still here. Try again.</string>
+    <string name="recording_notification_title">Recording a note</string>
+    <string name="recording_notification_body">The microphone is on.</string>
+    <string name="transcription_unavailable">Transcription isn\'t available on this phone. Your voice is still being recorded, and you can type the text afterwards.</string>
+    <string name="discard_recording_title">Discard this recording?</string>
+    <string name="discard_recording_body">It hasn\'t been saved, and it can\'t be recovered.</string>
+    <string name="keep_recording">Keep it</string>
+    <string name="location_blocked_title">Location access is off</string>
+    <string name="location_blocked_body">To pin this note where you are, open settings, tap Permissions, then allow Location. You can also choose the place on the map.</string>
+
+    <!-- Reviewing a recording (US-321) -->
+    <string name="review_title">New voice note</string>
+    <string name="save_note">Save note</string>
+    <string name="saving_note">Saving</string>
+    <string name="play_preview">Play</string>
+    <string name="pause_preview">Pause</string>
+    <string name="transcript_label">Transcript</string>
+    <string name="transcript_empty">No words were recognized. You can type them here.</string>
+    <string name="category_label">Category</string>
+    <string name="category_suggested">Suggested from what you said: %1$s</string>
+    <string name="place_finding">Finding your location</string>
+    <string name="place_coordinates">%1$.5f, %2$.5f</string>
+    <string name="place_unavailable_title">This note has no place yet</string>
+    <string name="place_unavailable_body">Check that location is turned on, or choose the place yourself. Your recording is safe.</string>
+    <string name="place_approximate">This position is approximate and may be some distance off.</string>
+    <string name="place_use_current">Use my current location</string>
+    <string name="place_pick_on_map">Choose on map</string>
+    <string name="place_picker_title">Choose a place</string>
+    <string name="place_picker_body">Zoom in and move the map until the pin points at the right spot.</string>
+    <string name="place_picker_confirm">Pin it here</string>
+
+    <!-- Nearby reminder notification (US-320) -->
+    <string name="nearby_notification_title">You\'re near one of your notes</string>
+    <string name="nearby_notification_title_at">You left a note at %1$s</string>
+    <string name="nearby_notification_body">Tap to listen</string>
+
+    <!-- Links and app lock (US-322, US-323) -->
+    <string name="note_not_found_title">Note not found</string>
+    <string name="note_not_found_body">It may have been deleted, or it belongs to someone who no longer shares it with you.</string>
+    <string name="note_searching">Getting the note…</string>
+    <string name="note_unreachable_title">This note isn\'t on this phone yet</string>
+    <string name="note_unreachable_body">Lociate couldn\'t reach the server to get it. Check your connection and try again.</string>
+    <string name="biometric_credential_missing">This phone no longer has a screen lock, so Lociate can\'t check that it\'s you. Set one up to open your notes. They are still here.</string>
+    <string name="set_up_screen_lock">Set up a screen lock</string>
+    <string name="set_up_screen_lock_subtitle">Opens this phone\'s security settings</string>
+
+    <!-- Plans (US-328, US-329). %s prices come formatted from Google Play. -->
+    <string name="paywall_title">Plans</string>
+    <string name="paywall_intro">Free keeps up to %1$d active notes on this phone. A plan removes the limit and adds the rest.</string>
+    <string name="paywall_term_monthly">Monthly</string>
+    <string name="paywall_term_yearly">Yearly</string>
+    <string name="paywall_term_lifetime">One-time</string>
+    <string name="paywall_feature_unlimited">As many notes as you like</string>
+    <string name="paywall_feature_backup">Backup, and the same notes on your other devices</string>
+    <string name="paywall_feature_search">Search what you said and where</string>
+    <string name="paywall_feature_categories">Category suggestions from what you said</string>
+    <string name="paywall_feature_widget">Nearby notes on your home screen</string>
+    <string name="paywall_feature_all_premium">Everything in Premium</string>
+    <string name="paywall_feature_household">Notes shared with a household of up to %1$d people</string>
+    <string name="paywall_current_plan">Your current plan</string>
+    <string name="paywall_included">Included in your plan</string>
+    <string name="paywall_subscribe">Subscribe</string>
+    <string name="paywall_start_trial">Start free trial</string>
+    <string name="paywall_buy">Buy</string>
+    <string name="paywall_price_per_day">%1$s per day</string>
+    <string name="paywall_price_per_week">%1$s per week</string>
+    <string name="paywall_price_per_month">%1$s per month</string>
+    <string name="paywall_price_per_year">%1$s per year</string>
+    <!-- "$9.99 every 3 months" -->
+    <string name="paywall_price_every">%1$s every %2$s</string>
+    <!-- "7 days free, then $3.99 per month" -->
+    <string name="paywall_terms_trial">%1$s free, then %2$s</string>
+    <string name="paywall_terms_intro">%1$s, then %2$s</string>
+    <string name="paywall_terms_trial_intro">%1$s free, then %2$s, then %3$s</string>
+    <string name="paywall_terms_once">Pay once. It doesn\'t renew.</string>
+    <!-- "$0.99 for 1 month", or "$0.99 per month for 3 months" -->
+    <string name="paywall_intro_for">%1$s for %2$s</string>
+    <plurals name="duration_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="duration_weeks">
+        <item quantity="one">%d week</item>
+        <item quantity="other">%d weeks</item>
+    </plurals>
+    <plurals name="duration_months">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
+    </plurals>
+    <plurals name="duration_years">
+        <item quantity="one">%d year</item>
+        <item quantity="other">%d years</item>
+    </plurals>
+    <string name="paywall_renewal_terms">A subscription renews automatically at the price shown until you cancel. A free trial becomes a paid subscription when it ends unless you cancel first. You can cancel any time in Google Play under Payments and subscriptions, and you keep the plan until the end of the period you paid for. Google charges your Google Play account.</string>
+    <string name="paywall_once_terms">A one-time purchase is charged to your Google Play account and doesn\'t renew. If you already have a subscription, cancel it in Google Play so it doesn\'t renew as well.</string>
+    <string name="paywall_unavailable">Plans can\'t be shown right now. Try again later.</string>
+    <string name="paywall_unavailable_network">Plans need an internet connection. Check yours and try again.</string>
+    <string name="try_again">Try again</string>
+    <string name="paywall_restore">Restore purchases</string>
+    <string name="paywall_manage">Manage subscription</string>
+    <string name="terms_of_service">Terms</string>
+    <string name="privacy_policy">Privacy</string>
+    <string name="paywall_purchased">Thank you. Your plan is active.</string>
+    <string name="paywall_pending">Google is waiting for your payment. Your plan starts once it arrives.</string>
+    <string name="paywall_not_active_yet">Your payment went through, but the plan isn\'t active yet. Try Restore purchases in a moment.</string>
+    <string name="paywall_purchase_failed">The purchase didn\'t go through, and you weren\'t charged. Try again.</string>
+    <string name="paywall_restored">Your plan is active again.</string>
+    <string name="paywall_nothing_to_restore">No purchases were found for this Google account.</string>
+    <string name="paywall_restore_failed">Couldn\'t check your purchases. Try again later.</string>
+    <string name="paywall_no_connection">Couldn\'t reach Google Play. Check your connection and try again.</string>
+    <string name="search_title">Search</string>
+    <string name="search_locked_title">Search is part of Premium</string>
+    <string name="search_locked_body">Find a note by what you said or where you left it.</string>
+    <string name="recording_limit_reached">You have %1$d active notes, the most the free plan keeps. Archive or delete one, or upgrade to keep adding.</string>
+
+    <!-- Households (US-326, US-327) -->
+    <string name="household_title">Household</string>
+    <string name="household_create">Create a household</string>
+    <string name="household_create_body">Everyone in it can read and hear the notes that are shared with it. You can invite people afterwards.</string>
+    <string name="household_name_label">Household name</string>
+    <string name="household_join">Join a household</string>
+    <string name="household_join_body">Enter the 6-character code from the person who set it up.</string>
+    <string name="household_code_label">Invite code</string>
+    <string name="household_join_confirm">Join %1$s?</string>
+    <string name="household_join_what_is_shared">You\'ll see the notes its members share. Yours stay private until you share one.</string>
+    <string name="household_other_code">Use another code</string>
+    <plurals name="household_member_count">
+        <item quantity="one">%d person is in it</item>
+        <item quantity="other">%d people are in it</item>
+    </plurals>
+    <string name="household_sign_in_body">Sign in first, so your household knows who you are.</string>
+    <string name="household_locked_title">Sharing is part of Family</string>
+    <string name="household_locked_body">Set up a household of up to %1$d people and share notes with it. The people you invite don\'t need a plan of their own.</string>
+    <string name="household_none_title">You\'re not in a household yet</string>
+    <string name="household_none_body">Create one to share notes with your family, or join one with an invite code.</string>
+    <string name="household_owner">Owner</string>
+    <string name="household_member_you">%1$s (you)</string>
+    <string name="household_remove">Remove</string>
+    <string name="household_remove_member">Remove %1$s</string>
+    <string name="household_remove_title">Remove %1$s?</string>
+    <string name="household_remove_body">They stop seeing shared notes, and the notes they shared become private again.</string>
+    <string name="household_leave">Leave household</string>
+    <string name="household_leave_title">Leave this household?</string>
+    <string name="household_leave_body">Notes others shared are removed from this phone. Notes you shared become private again. You need a new invite to come back.</string>
+    <string name="household_delete">Delete household</string>
+    <string name="household_delete_title">Delete this household?</string>
+    <string name="household_delete_body">It ends for everyone in it. Shared notes go back to being private to the person who recorded them.</string>
+    <string name="household_invite_title">Invite someone</string>
+    <string name="household_invite_none">There is no invite code right now.</string>
+    <string name="household_invite_expires">Works until %1$s</string>
+    <string name="household_invite_create">Create a code</string>
+    <string name="household_invite_replace">New code</string>
+    <string name="household_invite_share">Share</string>
+    <string name="household_invite_message">Join \"%1$s\" on Lociate with this code: %2$s\nIn the app, open Settings and tap Join a household. Get Lociate at https://lociate.app</string>
+    <string name="household_error_invalid_code">That code doesn\'t belong to any household. Check it and try again.</string>
+    <string name="household_error_expired_code">That code has expired. Ask for a new one.</string>
+    <string name="household_error_full">This household is full. Someone has to leave before another person can join.</string>
+    <string name="household_error_already_in">You\'re already in a household. Leave it before you create or join another one.</string>
+    <string name="household_error_owner_plan">The owner\'s Family plan has ended, so nobody can join right now.</string>
+    <string name="household_error_family_needed">Creating a household needs the Family plan.</string>
+    <string name="household_error_plan_pending">Your new plan hasn\'t reached our server yet. Try again in a few minutes.</string>
+    <string name="household_error_name">Enter a name of up to 50 characters.</string>
+    <string name="household_error_not_owner">Only the owner can do that.</string>
+    <string name="household_error_offline">Couldn\'t reach Lociate. Check your connection and try again.</string>
+    <string name="household_error_failed">That didn\'t work, and nothing was changed. Try again in a moment.</string>
+
+    <!-- Notification channels (US-331) -->
+    <string name="channel_nearby">Notes nearby</string>
+    <string name="channel_nearby_description">When you come back to a place where you left a note</string>
+    <string name="channel_shared">Shared notes</string>
+    <string name="channel_shared_description">When someone in your household shares a note</string>
+    <string name="channel_recording">Recording</string>
+    <string name="channel_recording_description">Shown while a note is being recorded</string>
+    <string name="digest_title">Weekly summary</string>
+    <string name="digest_subtitle">Sunday mornings, what you noted that week</string>
+    <string name="digest_needs_sync">Covers notes that sync, which is part of Premium and Family</string>
+
+    <!-- Backup, account and data (US-330) -->
+    <string name="sync_title">Backup and sync</string>
+    <string name="sync_locked">Part of Premium and Family</string>
+    <string name="sync_running">Syncing now</string>
+    <string name="sync_never">Not synced yet. Tap to start.</string>
+    <string name="sync_last">Last synced %1$s</string>
+    <string name="sync_problem_offline">Waiting for a connection. Your notes are safe on this phone.</string>
+    <string name="sync_problem_session">Sign in again to go on syncing.</string>
+    <string name="sync_problem_limit">The Free plan keeps 10 notes online. The others stay on this phone.</string>
+    <string name="sync_problem_plan">Your new plan hasn\'t reached our server yet. Syncing resumes by itself.</string>
+    <string name="sync_problem_server">Some notes couldn\'t be synced. Tap to try again.</string>
+    <string name="name_title">Your name</string>
+    <string name="name_missing">Not set</string>
+    <string name="save">Save</string>
+    <string name="error_offline">Couldn\'t reach Lociate. Check your connection and try again.</string>
+    <string name="error_try_later">That didn\'t work, and nothing was changed. Try again in a moment.</string>
+    <string name="data_title">Your data</string>
+    <string name="data_subtitle">Export your notes or delete your account</string>
+    <string name="data_subtitle_signed_out">Export your notes</string>
+    <string name="export_title">Export your notes</string>
+    <string name="export_body">Saves a zip file with every note as text and every recording as an M4A file, archived notes included.</string>
+    <string name="export_action">Choose where to save</string>
+    <string name="export_failed">The export didn\'t finish, so don\'t rely on that file. Check the free space and try again.</string>
+    <plurals name="export_done">
+        <item quantity="one">Exported %d note.</item>
+        <item quantity="other">Exported %d notes.</item>
+    </plurals>
+    <string name="delete_account_body">Deletes your account, all your notes and their recordings, from our server and from this phone. This can\'t be undone.</string>
+    <string name="delete_account_other_notes">Notes that another account recorded on this phone stay here, with their recordings.</string>
+    <string name="delete_account_household">You own the household \"%1$s\". It\'s deleted too, for everyone in it.</string>
+    <string name="delete_account_subscription">A subscription keeps renewing until you cancel it in Google Play.</string>
+    <string name="delete_account_word">DELETE</string>
+    <string name="delete_account_confirm_label">Type %1$s to confirm</string>
+    <string name="delete_account_action">Delete my account</string>
+    <string name="delete_account_sign_in_body">To make sure it\'s you, enter the password for %1$s.</string>
+    <string name="delete_account_failed">Your account wasn\'t deleted, and your notes are still here. Try again.</string>
+    <string name="delete_account_leftovers">Your account is deleted, but some of its data is still on this phone. It\'s removed the next time Lociate starts.</string>
+    <string name="help_support">Help and support</string>
+    <string name="app_version">Lociate %1$s</string>
+    <string name="subscription_section">Subscription</string>
+    <string name="household_manage">Members and invites</string>
+    <string name="plan_upgrade">See plans</string>
+    <string name="plan_upgrade_subtitle">Unlimited notes, backup, search and sharing</string>
+    <string name="plan_manage">Your plan</string>
+
+    <string name="note_shared_by">Shared by %1$s</string>
+    <string name="note_from_another_account">This note was recorded with another account. To share it or back up changes, sign in to that account.</string>
+    <string name="note_share_with">Share with %1$s</string>
+
+    <string name="household_create_subtitle">Share notes with your family</string>
+    <string name="household_join_subtitle">Enter an invite code</string>
+    <!-- Notes: list, map, search, detail -->
+    <string name="loading">Loading</string>
+    <string name="notes_title">Notes</string>
+    <string name="notes_empty_title">No notes yet</string>
+    <string name="notes_empty_body">Record one with the microphone button on the map. It stays pinned to where you are.</string>
+    <string name="notes_none_in_category">You have no notes in this category.</string>
+    <string name="note_title">Note</string>
+    <string name="note_untitled">Voice note</string>
+    <string name="note_distance_and_time">%1$s away, %2$s</string>
+    <string name="filter_all">All</string>
+    <string name="sort_notes">Sort notes</string>
+    <string name="sort_nearest">Nearest first</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="period_today">Today</string>
+    <string name="period_this_week">This week</string>
+    <string name="period_earlier">Earlier</string>
+    <string name="more_options">More options</string>
+    <string name="select_notes">Select notes</string>
+    <string name="stop_selecting">Stop selecting</string>
+    <plurals name="notes_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="notes_archived">
+        <item quantity="one">Note archived</item>
+        <item quantity="other">%1$d notes archived</item>
+    </plurals>
+    <plurals name="delete_notes_title">
+        <item quantity="one">Delete this note?</item>
+        <item quantity="other">Delete %1$d notes?</item>
+    </plurals>
+    <plurals name="delete_notes_body">
+        <item quantity="one">Its recording is deleted too. This can\'t be undone.</item>
+        <item quantity="other">Their recordings are deleted too. This can\'t be undone.</item>
+    </plurals>
+    <string name="location_unknown">Your location isn\'t available. Check that location is on, then try again.</string>
+    <string name="offline_banner">You\'re offline. Your notes still work.</string>
+    <string name="sync_problem_server_short">Some notes couldn\'t be synced.</string>
+    <string name="map_recentre">Show my location</string>
+    <string name="map_location_blocked_body">To see where you are on the map, open settings, tap Permissions, then allow Location.</string>
+    <string name="map_type">Map type</string>
+    <string name="map_type_standard">Standard</string>
+    <string name="map_type_satellite">Satellite</string>
+    <string name="map_type_terrain">Terrain</string>
+    <string name="notes_here_title">Notes at this spot</string>
+    <string name="search_placeholder">Words or a place</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_no_results">No results for \"%1$s\"</string>
+    <string name="note_is_archived">This note is archived. It doesn\'t appear on the map and won\'t remind you.</string>
+    <string name="no_transcript">This note has no text.</string>
+    <string name="playback_position">Position in the recording</string>
+    <string name="playback_position_state">%1$s of %2$s</string>
+    <string name="playback_not_downloaded">This recording hasn\'t been downloaded to this phone yet. It arrives with the next sync.</string>
+    <string name="playback_missing">The recording is missing from this phone.</string>
+    <string name="playback_unplayable">This recording can\'t be played. The file may be damaged.</string>
+    <string name="edit_note_title">Edit note</string>
+    <string name="place_name_label">Place</string>
+    <string name="discard_edit_title">Discard your changes?</string>
+    <string name="keep_editing">Keep editing</string>
+
+    <!-- Archive -->
+    <string name="archived_title">Archived notes</string>
+    <string name="archived_subtitle">Restore or delete them</string>
+    <string name="archived_empty">Notes you archive are kept here. You can restore them at any time.</string>
+    <string name="restore_note">Restore</string>
+    <string name="restore_limit_title">Your list is full</string>
+    <string name="restore_limit_body">The Free plan holds %1$d notes. Archive or delete one first, or upgrade.</string>
+
+    <!-- Place alerts -->
+    <string name="nearby_action_view">View</string>
+    <string name="alerts_title">Place alerts</string>
+    <string name="alerts_off_body">Lociate won\'t notify you when you\'re back near a note.</string>
+    <string name="alerts_settings_off">Off</string>
+    <string name="alerts_settings_quiet">On, quiet from %1$s to %2$s</string>
+    <string name="quiet_hours_body">Alerts wait until these hours are over.</string>
+    <string name="quiet_hours_start">From</string>
+    <string name="quiet_hours_end">To</string>
+
+    <!-- Data and about -->
+    <string name="storage_used">Your recordings use %1$s on this phone.</string>
+    <string name="licenses_title">Open-source licenses</string>
+    <string name="licenses_subtitle">The software Lociate is built with</string>
+    <string name="licenses_apache">Apache License 2.0</string>
+    <string name="licenses_mit">MIT License</string>
+    <string name="licenses_read">Read the Apache License</string>
+    <string name="licenses_ofl">SIL Open Font License 1.1</string>
+
+    <!-- Before the first word of a recording -->
+    <string name="record_title">What should you remember here?</string>
+    <string name="record_body">Say it out loud. The note is pinned to where you are now, and finds you when you come back.</string>
+    <string name="place_label">Place</string>
+
+    <!-- Security activity (US-216) -->
+    <string name="audit_sign_in">Signed in</string>
+    <string name="audit_sign_in_failed">Failed sign-in attempt</string>
+    <string name="audit_sign_up">Account created</string>
+    <string name="audit_sign_out">Signed out</string>
+    <string name="audit_password_reset">Password reset requested</string>
+    <string name="audit_session_expired">Session expired</string>
+    <string name="audit_account_deleted">Account deleted</string>
+    <string name="audit_unlocked">App unlocked</string>
+    <string name="audit_unlock_failed">Failed attempt to unlock the app</string>
+    <!-- 1: phone model and Android version. 2: app version -->
+    <string name="audit_device_and_version">%1$s, app version %2$s</string>
 </resources>

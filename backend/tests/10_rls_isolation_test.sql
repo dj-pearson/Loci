@@ -184,10 +184,11 @@ BEGIN
         affected, 0, 'a household B member cannot update a household A locus'
     );
 
-    DELETE FROM public.loci WHERE id = 'eeeeeeee-0000-0000-0000-00000000000a';
-    GET DIAGNOSTICS affected = ROW_COUNT;
-    PERFORM tests.assert_equals(
-        affected, 0, 'a household B member cannot delete a household A locus'
+    -- 012 withdrew DELETE entirely: clients write tombstones.
+    PERFORM tests.assert_error(
+        $q$DELETE FROM public.loci WHERE id = 'eeeeeeee-0000-0000-0000-00000000000a'$q$,
+        '42501',
+        'a household B member cannot delete a household A locus'
     );
 END
 $$;

@@ -1,423 +1,492 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon, { type IconName } from '../components/Icon.astro';
+import NotePanel from '../components/NotePanel.astro';
+import Notification from '../components/Notification.astro';
+import Pin from '../components/Pin.astro';
+import RecordingPanel from '../components/RecordingPanel.astro';
+import StoreCta from '../components/StoreCta.astro';
+import TownDefs from '../components/TownDefs.astro';
+import { CONTACT_EMAIL, LIMITS, PRICES, SITE_URL, stores } from '../config';
+
+const words = 'They moved the tahini to aisle 9, next to the olive oil.';
+const place = 'Harbor Market';
+
+// The walk to the shop. global.css moves the dot along the same points.
+const route = 'M1855 184L1728 211L1746 290L1635 314L1568 328';
+
+const offer = (name: string, price: string, description: string, period?: string) => ({
+  '@type': 'Offer',
+  name,
+  price,
+  priceCurrency: 'USD',
+  description,
+  ...(period && {
+    priceSpecification: {
+      '@type': 'UnitPriceSpecification',
+      price,
+      priceCurrency: 'USD',
+      billingDuration: period,
+    },
+  }),
+});
+
+const storeUrls = [stores.appStoreUrl, stores.playStoreUrl].filter(
+  (url): url is string => url !== null
+);
 
 const jsonLd = [
   {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    "name": "Lociate",
-    "url": "https://lociate.app",
-    "logo": "https://lociate.app/og-image.png",
-    "description": "Lociate is a voice-first iOS app that pins voice notes to GPS coordinates with proximity-triggered notifications.",
-    "contactPoint": {
-      "@type": "ContactPoint",
-      "email": "hello@lociate.app",
-      "contactType": "customer support"
-    }
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'Lociate',
+    url: `${SITE_URL}/`,
+    logo: `${SITE_URL}/logo.png`,
+    email: CONTACT_EMAIL,
+    parentOrganization: { '@type': 'Organization', name: 'Pearson Media' },
   },
   {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Lociate — Your Spatial Memory",
-    "operatingSystem": "iOS 17+",
-    "applicationCategory": "UtilitiesApplication",
-    "description": "Pin voice notes to GPS locations. Get notified when you return. Share with family. Privacy-first, offline-first voice memo app with location-based reminders.",
-    "url": "https://lociate.app",
-    "downloadUrl": "https://apps.apple.com/app/lociate",
-    "screenshot": "https://lociate.app/og-image.png",
-    "author": {
-      "@type": "Organization",
-      "name": "Pearson Media"
-    },
-    "offers": [
-      {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD",
-        "name": "Free",
-        "description": "Up to 10 loci, voice recording, proximity notifications, map view"
-      },
-      {
-        "@type": "Offer",
-        "price": "3.99",
-        "priceCurrency": "USD",
-        "name": "Premium",
-        "description": "Unlimited loci, AI categorization, cloud sync, widget, search",
-        "priceSpecification": {
-          "@type": "UnitPriceSpecification",
-          "billingDuration": "P1M"
-        }
-      },
-      {
-        "@type": "Offer",
-        "price": "5.99",
-        "priceCurrency": "USD",
-        "name": "Family",
-        "description": "Everything in Premium plus household sharing for up to 6 members",
-        "priceSpecification": {
-          "@type": "UnitPriceSpecification",
-          "billingDuration": "P1M"
-        }
-      }
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: 'Lociate',
+    url: `${SITE_URL}/`,
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'Lociate',
+    operatingSystem: 'iOS 17 or later, Android 8 or later',
+    applicationCategory: 'UtilitiesApplication',
+    description:
+      'Voice notes pinned to the place where you recorded them, with an alert when you come back.',
+    url: `${SITE_URL}/`,
+    ...(storeUrls.length > 0 && { downloadUrl: storeUrls }),
+    author: { '@type': 'Organization', name: 'Pearson Media' },
+    offers: [
+      offer('Free', '0', `Up to ${LIMITS.freeNotes} active notes`),
+      offer('Premium, monthly', PRICES.premium.month, 'Unlimited notes, search, sync, widget and suggested categories', 'P1M'),
+      offer('Premium, yearly', PRICES.premium.year, 'Unlimited notes, search, sync, widget and suggested categories', 'P1Y'),
+      offer('Family, monthly', PRICES.family.month, `Premium plus sharing in a household of up to ${LIMITS.householdMembers}`, 'P1M'),
+      offer('Family, yearly', PRICES.family.year, `Premium plus sharing in a household of up to ${LIMITS.householdMembers}`, 'P1Y'),
     ],
-    "aggregateRating": {
-      "@type": "AggregateRating",
-      "ratingValue": "5",
-      "ratingCount": "3",
-      "bestRating": "5"
-    }
   },
-  {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "Lociate",
-    "url": "https://lociate.app",
-    "potentialAction": {
-      "@type": "SearchAction",
-      "target": "https://lociate.app/?q={search_term_string}",
-      "query-input": "required name=search_term_string"
-    }
-  }
+];
+
+const pinned: { icon: IconName; where: string; said: string; x: number; y: number }[] = [
+  { icon: 'parking', where: 'Quay Street garage', said: 'Level 3, by the blue pillar. East stairs.', x: 1335, y: 835 },
+  { icon: 'food', where: 'Taco window on 5th', said: 'Order at the window, not the counter. Ask for the green sauce.', x: 1580, y: 940 },
+  { icon: 'warning', where: 'Library steps', said: 'North side ices over before nine. Use the ramp.', x: 1470, y: 1115 },
+  { icon: 'outdoor', where: 'Ridge trail fork', said: 'Left is steeper, but it has the view.', x: 1790, y: 1035 },
+  { icon: 'home', where: 'Home', said: "Water shutoff is behind the dryer. It's stiff, turn it clockwise.", x: 1690, y: 1215 },
+];
+
+type Cell = true | false | string;
+const rows: [string, Cell, Cell, Cell][] = [
+  ['Active notes', String(LIMITS.freeNotes), 'Unlimited', 'Unlimited'],
+  ['Recording and on-device transcription', true, true, true],
+  ['Alerts when you return', true, true, true],
+  ['Map and list', true, true, true],
+  ['Search', false, true, true],
+  ['Suggested categories', false, true, true],
+  ['Sync and backup', false, true, true],
+  ['Home Screen widget', false, true, true],
+  [`Shared notes, household of up to ${LIMITS.householdMembers}`, false, false, true],
 ];
 ---
 
 <BaseLayout
-  title="Lociate — Voice Notes Pinned to Places | Location-Based Reminders App"
-  description="Pin voice notes to GPS locations and get notified when you return. Lociate is a privacy-first iOS app for location-based voice memos, reminders, and family sharing."
+  title="Lociate: voice notes pinned to places"
+  description="Record a voice note where you're standing. When you come back to that spot, your phone shows you what you said. For iPhone and Android."
   jsonLd={jsonLd}
 >
-  <!-- Hero -->
-  <section class="relative overflow-hidden bg-gradient-to-b from-brand-50 to-white">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-24 sm:py-32 text-center">
-      <h1 class="text-5xl sm:text-6xl lg:text-7xl font-bold tracking-tight text-gray-900">
-        Your Spatial Memory
-      </h1>
-      <p class="mt-6 text-xl sm:text-2xl text-gray-600 max-w-3xl mx-auto leading-relaxed">
-        Voice notes pinned to places that find you when you return.
-      </p>
-      <div class="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-        <a
-          href="https://apps.apple.com/app/lociate"
-          class="inline-flex items-center gap-3 bg-gray-900 text-white px-6 py-3 rounded-xl hover:bg-gray-800 transition-colors"
-          aria-label="Download on the App Store"
-        >
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M18.71 19.5C17.88 20.74 17 21.95 15.66 21.97C14.32 22 13.89 21.18 12.37 21.18C10.84 21.18 10.37 21.95 9.09 22C7.79 22.05 6.8 20.68 5.96 19.47C4.25 16.56 2.93 11.3 4.69 7.95C5.56 6.29 7.29 5.22 9.17 5.2C10.45 5.18 11.67 6.08 12.45 6.08C13.23 6.08 14.72 4.99 16.26 5.15C16.88 5.18 18.75 5.42 19.95 7.17C19.86 7.23 17.58 8.57 17.6 11.3C17.63 14.56 20.47 15.63 20.5 15.64C20.47 15.71 20.03 17.24 18.71 19.5ZM13 3.5C13.73 2.67 14.94 2.04 15.94 2C16.07 3.17 15.6 4.35 14.9 5.19C14.21 6.04 13.07 6.7 11.95 6.61C11.8 5.46 12.36 4.26 13 3.5Z" />
-          </svg>
-          <div class="text-left">
-            <div class="text-[10px] leading-none opacity-80">Download on the</div>
-            <div class="text-lg font-semibold leading-tight">App Store</div>
-          </div>
-        </a>
-        <a href="#how-it-works" class="text-brand-600 font-semibold hover:text-brand-700 transition-colors">
-          See how it works &darr;
-        </a>
+  <TownDefs
+    areas={[
+      { x: 1100, y: 0, w: 1300, h: 760 },
+      { x: 1090, y: 690, w: 1310, h: 700 },
+    ]}
+  />
+
+  <section class="relative overflow-hidden bg-water xl:h-[45rem]">
+    <svg
+      class="map absolute left-1/2 top-0 hidden w-[max(2400px,100vw)] max-w-none -translate-x-1/2 xl:block"
+      viewBox="0 0 2400 760"
+      aria-hidden="true"
+    >
+      <use href="#town" width="2400" height="1500" />
+      <g id="hero-scene">
+        <circle class="map-ring walk-ring" cx="1505" cy="385" r="125" />
+        <path class="map-route" d={route} />
+        <text class="map-label" transform="translate(1700 452) rotate(-12)">Ferry Street</text>
+        <text class="map-label" transform="translate(1668 128) rotate(-12)">Alder Street</text>
+        <Pin x={1505} y={385} icon="shopping" scale={1.25} />
+        <circle class="map-you walker" r="11" />
+      </g>
+    </svg>
+
+    <div class="wrap relative pb-6 pt-12 sm:pt-16 xl:pt-24">
+      <div class="max-w-[34rem]">
+        <h1>Notes that wait where you left them.</h1>
+        <p class="mb-8 mt-6 max-w-[31rem] text-lg">
+          Record a voice note and Lociate pins it to the spot you're standing on.
+          Come back, and your phone shows you what you said.
+        </p>
+        <StoreCta />
       </div>
     </div>
-  </section>
 
-  <!-- How It Works -->
-  <section id="how-it-works" class="py-20 sm:py-28 bg-white">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-      <h2 class="text-3xl sm:text-4xl font-bold text-center text-gray-900">How It Works</h2>
-      <p class="mt-4 text-lg text-gray-500 text-center max-w-2xl mx-auto">Three steps to never forget what matters where.</p>
-      <div class="mt-16 grid grid-cols-1 md:grid-cols-3 gap-12 text-center">
-        <!-- Step 1: Record -->
-        <div class="flex flex-col items-center">
-          <div class="w-16 h-16 rounded-2xl bg-brand-100 text-brand-600 flex items-center justify-center text-2xl font-bold">1</div>
-          <h3 class="mt-6 text-xl font-semibold text-gray-900">Record</h3>
-          <p class="mt-3 text-gray-500 leading-relaxed">
-            Tap and speak. Lociate captures your voice note and pins it to your exact GPS location.
-          </p>
-        </div>
-        <!-- Step 2: Walk Away -->
-        <div class="flex flex-col items-center">
-          <div class="w-16 h-16 rounded-2xl bg-brand-100 text-brand-600 flex items-center justify-center text-2xl font-bold">2</div>
-          <h3 class="mt-6 text-xl font-semibold text-gray-900">Walk Away</h3>
-          <p class="mt-3 text-gray-500 leading-relaxed">
-            Go about your life. Your notes live on the map, organized by place and category.
-          </p>
-        </div>
-        <!-- Step 3: Get Notified -->
-        <div class="flex flex-col items-center">
-          <div class="w-16 h-16 rounded-2xl bg-brand-100 text-brand-600 flex items-center justify-center text-2xl font-bold">3</div>
-          <h3 class="mt-6 text-xl font-semibold text-gray-900">Get Notified</h3>
-          <p class="mt-3 text-gray-500 leading-relaxed">
-            Return to that spot and Lociate nudges you with your note. The right memory, at the right place.
-          </p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Features -->
-  <section id="features" class="py-20 sm:py-28 bg-gray-50">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-      <h2 class="text-3xl sm:text-4xl font-bold text-center text-gray-900">Everything You Need</h2>
-      <p class="mt-4 text-lg text-gray-500 text-center max-w-2xl mx-auto">Powerful features that keep your memories where they belong.</p>
-      <div class="mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-        <!-- Voice Recording -->
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="w-12 h-12 rounded-xl bg-red-100 text-red-600 flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-            </svg>
-          </div>
-          <h3 class="mt-5 text-lg font-semibold text-gray-900">Voice Recording</h3>
-          <p class="mt-2 text-gray-500 leading-relaxed">Tap once to record. Your voice is automatically transcribed on-device for instant search.</p>
-        </div>
-        <!-- Proximity Triggers -->
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="w-12 h-12 rounded-xl bg-brand-100 text-brand-600 flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-            </svg>
-          </div>
-          <h3 class="mt-5 text-lg font-semibold text-gray-900">Proximity Triggers</h3>
-          <p class="mt-2 text-gray-500 leading-relaxed">Notes find you. Get a gentle notification when you return to a place where you left a memory.</p>
-        </div>
-        <!-- Family Sharing -->
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="w-12 h-12 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
-            </svg>
-          </div>
-          <h3 class="mt-5 text-lg font-semibold text-gray-900">Family Sharing</h3>
-          <p class="mt-2 text-gray-500 leading-relaxed">Share notes with your household. Leave a voice note at the grocery store for your partner.</p>
-        </div>
-        <!-- AI Categories -->
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="w-12 h-12 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z" />
-            </svg>
-          </div>
-          <h3 class="mt-5 text-lg font-semibold text-gray-900">AI Categories</h3>
-          <p class="mt-2 text-gray-500 leading-relaxed">Notes are auto-categorized by AI so you can filter by errands, ideas, reminders, and more.</p>
-        </div>
-        <!-- Map View -->
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="w-12 h-12 rounded-xl bg-green-100 text-green-600 flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" />
-            </svg>
-          </div>
-          <h3 class="mt-5 text-lg font-semibold text-gray-900">Map View</h3>
-          <p class="mt-2 text-gray-500 leading-relaxed">See all your notes on a beautiful map. Explore your memories by location, not by date.</p>
-        </div>
-        <!-- Privacy-First -->
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="w-12 h-12 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-            </svg>
-          </div>
-          <h3 class="mt-5 text-lg font-semibold text-gray-900">Privacy-First</h3>
-          <p class="mt-2 text-gray-500 leading-relaxed">Transcription happens on your device. Your data is encrypted and never shared publicly.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Pricing -->
-  <section id="pricing" class="py-20 sm:py-28 bg-white">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-      <h2 class="text-3xl sm:text-4xl font-bold text-center text-gray-900">Simple Pricing</h2>
-      <p class="mt-4 text-lg text-gray-500 text-center max-w-2xl mx-auto">Start free. Upgrade when you need more.</p>
-      <div class="mt-16 grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-        <!-- Free -->
-        <div class="rounded-2xl border border-gray-200 p-8">
-          <h3 class="text-lg font-semibold text-gray-900">Free</h3>
-          <div class="mt-4">
-            <span class="text-4xl font-bold text-gray-900">$0</span>
-            <span class="text-gray-500">/month</span>
-          </div>
-          <p class="mt-4 text-sm text-gray-500">Get started with the basics.</p>
-          <ul class="mt-8 space-y-3 text-sm text-gray-600">
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Up to 10 loci
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Voice recording &amp; transcription
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Proximity notifications
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Map view
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-gray-300 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-              <span class="text-gray-400">Cloud sync</span>
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-gray-300 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-              <span class="text-gray-400">Family sharing</span>
-            </li>
-          </ul>
-          <a href="https://apps.apple.com/app/lociate" class="mt-8 block w-full text-center py-3 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50 transition-colors">
-            Get Started
-          </a>
-        </div>
-        <!-- Premium -->
-        <div class="rounded-2xl border-2 border-brand-600 p-8 relative shadow-lg">
-          <div class="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand-600 text-white text-xs font-bold px-3 py-1 rounded-full">Most Popular</div>
-          <h3 class="text-lg font-semibold text-gray-900">Premium</h3>
-          <div class="mt-4">
-            <span class="text-4xl font-bold text-gray-900">$3.99</span>
-            <span class="text-gray-500">/month</span>
-          </div>
-          <p class="mt-4 text-sm text-gray-500">Unlimited loci with smart features.</p>
-          <ul class="mt-8 space-y-3 text-sm text-gray-600">
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              <strong>Unlimited</strong> loci
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              AI auto-categorization
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Cloud sync across devices
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Home screen widget
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Full-text search
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-gray-300 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-              <span class="text-gray-400">Family sharing</span>
-            </li>
-          </ul>
-          <a href="https://apps.apple.com/app/lociate" class="mt-8 block w-full text-center py-3 rounded-xl bg-brand-600 text-white font-semibold hover:bg-brand-700 transition-colors">
-            Start 7-Day Free Trial
-          </a>
-        </div>
-        <!-- Family -->
-        <div class="rounded-2xl border border-gray-200 p-8">
-          <h3 class="text-lg font-semibold text-gray-900">Family</h3>
-          <div class="mt-4">
-            <span class="text-4xl font-bold text-gray-900">$5.99</span>
-            <span class="text-gray-500">/month</span>
-          </div>
-          <p class="mt-4 text-sm text-gray-500">Share with up to 6 family members.</p>
-          <ul class="mt-8 space-y-3 text-sm text-gray-600">
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Everything in Premium
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Household sharing (up to 6)
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Shared family loci
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Creator attribution on notes
-            </li>
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-              Invite-only household groups
-            </li>
-          </ul>
-          <a href="https://apps.apple.com/app/lociate" class="mt-8 block w-full text-center py-3 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50 transition-colors">
-            Start Family Trial
-          </a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Social Proof / Testimonials -->
-  <section class="py-20 sm:py-28 bg-gray-50">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-      <h2 class="text-3xl sm:text-4xl font-bold text-center text-gray-900">What People Are Saying</h2>
-      <p class="mt-4 text-lg text-gray-500 text-center max-w-2xl mx-auto">Early users love the magic of location-triggered memories.</p>
-      <div class="mt-16 grid grid-cols-1 md:grid-cols-3 gap-8">
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="flex items-center gap-1 text-amber-400">
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-          </div>
-          <p class="mt-4 text-gray-600 leading-relaxed">"I leave voice notes at the grocery store and they pop up next time I'm there. It's like having a second brain for errands."</p>
-          <div class="mt-6 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center font-semibold text-sm">SR</div>
-            <div>
-              <div class="text-sm font-semibold text-gray-900">Sarah R.</div>
-              <div class="text-xs text-gray-400">Beta tester</div>
-            </div>
-          </div>
-        </div>
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="flex items-center gap-1 text-amber-400">
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-          </div>
-          <p class="mt-4 text-gray-600 leading-relaxed">"The family sharing is a game-changer. My wife leaves notes at places and I get them when I arrive. No more forgotten pickups!"</p>
-          <div class="mt-6 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center font-semibold text-sm">MK</div>
-            <div>
-              <div class="text-sm font-semibold text-gray-900">Marcus K.</div>
-              <div class="text-xs text-gray-400">Beta tester</div>
-            </div>
-          </div>
-        </div>
-        <div class="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-          <div class="flex items-center gap-1 text-amber-400">
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-          </div>
-          <p class="mt-4 text-gray-600 leading-relaxed">"I use it for work ideas. Walking through the office, I record thoughts and they come back when I'm in the same meeting room."</p>
-          <div class="mt-6 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-green-100 text-green-600 flex items-center justify-center font-semibold text-sm">JL</div>
-            <div>
-              <div class="text-sm font-semibold text-gray-900">Jamie L.</div>
-              <div class="text-xs text-gray-400">Beta tester</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Final CTA -->
-  <section class="py-20 sm:py-28 bg-brand-600">
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-      <h2 class="text-3xl sm:text-4xl font-bold text-white">Ready to Remember Better?</h2>
-      <p class="mt-4 text-lg text-brand-100 max-w-2xl mx-auto">Download Lociate and start pinning voice notes to the places that matter.</p>
-      <a
-        href="https://apps.apple.com/app/lociate"
-        class="mt-8 inline-flex items-center gap-3 bg-white text-brand-600 px-6 py-3 rounded-xl font-semibold hover:bg-brand-50 transition-colors"
-        aria-label="Download on the App Store"
+    <!-- Same scale as above, centred on the pin (x 1505). -->
+    <div class="relative h-[21rem] overflow-hidden xl:hidden">
+      <svg
+        class="map absolute left-[calc(50%-1505px)] top-[-215px] w-[2400px] max-w-none"
+        viewBox="0 0 2400 760"
+        aria-hidden="true"
       >
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M18.71 19.5C17.88 20.74 17 21.95 15.66 21.97C14.32 22 13.89 21.18 12.37 21.18C10.84 21.18 10.37 21.95 9.09 22C7.79 22.05 6.8 20.68 5.96 19.47C4.25 16.56 2.93 11.3 4.69 7.95C5.56 6.29 7.29 5.22 9.17 5.2C10.45 5.18 11.67 6.08 12.45 6.08C13.23 6.08 14.72 4.99 16.26 5.15C16.88 5.18 18.75 5.42 19.95 7.17C19.86 7.23 17.58 8.57 17.6 11.3C17.63 14.56 20.47 15.63 20.5 15.64C20.47 15.71 20.03 17.24 18.71 19.5ZM13 3.5C13.73 2.67 14.94 2.04 15.94 2C16.07 3.17 15.6 4.35 14.9 5.19C14.21 6.04 13.07 6.7 11.95 6.61C11.8 5.46 12.36 4.26 13 3.5Z" />
+        <use href="#town" width="2400" height="1500" />
+        <use href="#hero-scene" />
+      </svg>
+    </div>
+
+    <div class="wrap relative -mt-16 pb-10 sm:max-w-md xl:absolute xl:left-1/2 xl:top-[34rem] xl:mt-0 xl:ml-[7.5rem] xl:w-[25rem] xl:p-0">
+      <Notification
+        class="walk-alert"
+        title={place}
+        subtitle={['Shopping ', '4 days ago']}
+        body={words}
+      />
+    </div>
+  </section>
+
+  <section id="one-note" class="wrap py-20 lg:py-28">
+    <h2 class="max-w-[16ch]">One note, from Tuesday to Saturday.</h2>
+    <p class="mt-5 max-w-[56ch] text-lg text-ink-2">
+      You're in a shop, and the thing you want has moved. You'll have forgotten by
+      next week. Here is what happens if you say so out loud.
+    </p>
+
+    <ol class="stops mt-14">
+      <li>
+        <div>
+          <p class="font-semibold text-blue-deep">Tuesday, 6:40 pm</p>
+          <h3 class="mt-1">You say it on the spot</h3>
+          <p class="mt-3">
+            Tap record and talk, for up to {LIMITS.recordingMinutes} minutes. There's
+            nothing to name and no folder to choose. The pin goes down where you
+            are.
+          </p>
+        </div>
+        <figure>
+          <RecordingPanel place={place} words={words} timer="0:07" />
+          <figcaption class="mt-3 text-sm text-ink-2">
+            Drawing of the recording screen
+          </figcaption>
+        </figure>
+      </li>
+      <li>
+        <div>
+          <p class="font-semibold text-blue-deep">Tuesday, 6:41 pm</p>
+          <h3 class="mt-1">Your phone writes it down</h3>
+          <p class="mt-3">
+            Speech becomes text on the phone itself. The recording isn't sent
+            anywhere to be transcribed. Fix a word if you need to, pick a
+            category, and save.
+          </p>
+          <p class="mt-3 text-ink-2">
+            If your phone can't transcribe on the device, the audio is still saved
+            and you can type the text.
+          </p>
+        </div>
+        <NotePanel
+          place={place}
+          when="Today at 6:41 pm"
+          words={words}
+          category="Shopping"
+          icon="shopping"
+          length="0:07"
+        />
+      </li>
+      <li>
+        <div>
+          <p class="font-semibold text-blue-deep">Wednesday to Friday</p>
+          <h3 class="mt-1">Nothing happens</h3>
+          <p class="mt-3">
+            No 9 am reminder, no badge to clear. Your phone is only watching the
+            edge of a circle, about {LIMITS.radiusMeters} meters around the pin, and
+            you haven't crossed it.
+          </p>
+        </div>
+        <svg
+          class="map w-full rounded-2xl"
+          viewBox="1380 205 620 300"
+          role="img"
+          aria-label="Map of a walk that stays well outside the circle around the pin"
+        >
+          <use href="#town" width="2400" height="1500" />
+          <circle class="map-ring" cx="1505" cy="385" r="70" />
+          <Pin x={1505} y={385} icon="shopping" />
+          <path class="map-route" d="M1728 211L1779 451L1902 424L1890 348L2003 324" />
+          <circle class="map-you" cx="1890" cy="348" r="11" />
         </svg>
-        Download on the App Store
-      </a>
+      </li>
+      <li>
+        <div>
+          <p class="font-semibold text-blue-deep">Saturday, 10:05 am</p>
+          <h3 class="mt-1">You walk back in, and there it is</h3>
+          <p class="mt-3">
+            The alert carries your own words, so there's often no need to open the
+            app. Tap it to hear the recording, or archive it from the lock screen
+            when you're done.
+          </p>
+        </div>
+        <div class="rounded-2xl bg-ink px-5 pb-6 pt-8">
+          <p class="text-center font-semibold text-[#c3cee2]">Saturday</p>
+          <p class="text-center text-7xl font-bold leading-none tracking-tight text-white">
+            10:05
+          </p>
+          <Notification
+            class="mx-auto mt-7 max-w-md"
+            title={place}
+            subtitle={['Shopping ', '4 days ago']}
+            body={words}
+            actions
+          />
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="night relative overflow-hidden bg-[#0b1428] text-white">
+    <svg
+      class="map map-night absolute left-1/2 top-0 hidden w-[max(2400px,100vw)] max-w-none -translate-x-1/2 xl:block"
+      viewBox="0 700 2400 700"
+      aria-hidden="true"
+    >
+      <use href="#town" width="2400" height="1500" />
+      <g id="night-pins">
+        {pinned.map(({ icon, x, y }) => <Pin x={x} y={y} icon={icon} scale={1.15} />)}
+      </g>
+    </svg>
+    {[
+      ['sm:hidden', '1220 730 640 520'],
+      ['hidden sm:block xl:hidden', '1080 740 960 520'],
+    ].map(([visibility, viewBox]) => (
+      <svg class:list={['map map-night w-full', visibility]} viewBox={viewBox} aria-hidden="true">
+        <use href="#town" width="2400" height="1500" />
+        <use href="#night-pins" />
+      </svg>
+    ))}
+    <div class="wrap relative py-14 xl:min-h-[43.75rem] xl:py-20">
+      <div class="max-w-[28rem]">
+        <h2>Some things only matter in one place.</h2>
+        <ul class="mt-9 space-y-5">
+          {pinned.map(({ icon, where, said }) => (
+            <li class="flex gap-4">
+              <Icon name={icon} size={24} class="mt-0.5 shrink-0 text-blue-night" />
+              <p class="leading-snug">
+                <strong>{where}</strong>
+                <span class="block text-[#c3cee2]">{said}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap grid items-center gap-12 py-20 lg:grid-cols-2 lg:gap-20 lg:py-28">
+    <div class="relative order-last lg:order-first">
+      <div class="panel flex items-center gap-4 p-5 lg:mr-24">
+        <Icon name="users" size={26} class="text-blue" />
+        <p class="flex-1 leading-snug">
+          <strong>Share with Family</strong>
+          <span class="block text-sm text-ink-2">Everyone in your household</span>
+        </p>
+        <span class="flex h-8 w-13 items-center justify-end rounded-full bg-blue p-1">
+          <span class="size-6 rounded-full bg-white"></span>
+        </span>
+      </div>
+      <Notification
+        class="mt-5 lg:ml-16"
+        title="Priya left a note here:"
+        subtitle={['Shoreline Vet ', 'Health']}
+        body="Pepper's tablets are paid for. Ask for the chewable ones."
+        time="now"
+      />
+    </div>
+    <div>
+      <h2>Leave one for someone else.</h2>
+      <p class="mt-5 text-lg">
+        On the Family plan you can share a note with your household. Whoever gets
+        there first sees it, with your name on it. Every note starts private, and
+        you choose the ones to share.
+      </p>
+      <a href="/features/family-sharing/" class="tap link mt-4">How households work</a>
+    </div>
+  </section>
+
+  <section class="border-y border-line bg-white">
+    <div class="wrap grid gap-12 py-20 lg:grid-cols-[1fr_1fr_1fr] lg:gap-16">
+      <div>
+        <h2>What leaves your phone.</h2>
+        <a href="/privacy/" class="tap link mt-5">Read the privacy policy</a>
+      </div>
+      <div>
+        <h3>On the Free plan</h3>
+        <p class="mt-3">
+          Your recordings, transcripts and saved places stay on the phone. You
+          don't need an account, and recording, playback and alerts work with no
+          signal.
+        </p>
+        <p class="mt-3 text-ink-2">
+          Looking up a street address and drawing the map use Apple or Google
+          services. Crash reports and usage counts come to us without your notes
+          in them.
+        </p>
+      </div>
+      <div>
+        <h3>If you turn on sync</h3>
+        <p class="mt-3">
+          Premium and Family can copy your notes and audio to our server so they
+          reach your other devices. We run that server ourselves. We don't sell
+          the data, show ads, or run your transcripts through a cloud AI service.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section id="plans" class="wrap py-20 lg:py-28">
+    <h2>Free for ten notes. Paid when you want more.</h2>
+    <div class="mt-10 overflow-hidden">
+      <table class="plans w-full text-left">
+        <caption class="sr-only">What each plan includes, with prices in US dollars</caption>
+        <thead>
+          <tr>
+            <td class="w-[34%]"></td>
+            <th scope="col" class="w-[16%] sm:w-[22%]">Free</th>
+            <th scope="col">Premium</th>
+            <th scope="col">Family</th>
+          </tr>
+          <tr class="align-top">
+            <th scope="row">Price</th>
+            <td><strong>$0</strong></td>
+            {[PRICES.premium, PRICES.family].map((price) => (
+              <td>
+                <strong>${price.month}</strong>
+                <span>a month</span>
+                <span>or ${price.year} a year</span>
+              </td>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, ...cells]) => (
+            <tr>
+              <th scope="row">{label}</th>
+              {cells.map((cell) => (
+                <td>
+                  {cell === true ? (
+                    <><Icon name="check" size={22} class="text-blue" /><span class="sr-only">Included</span></>
+                  ) : cell === false ? (
+                    <span class="text-ink-2">No</span>
+                  ) : (
+                    cell
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-6 max-w-[70ch] text-sm text-ink-2">
+      Archived notes don't count toward the ten. Subscriptions renew until you
+      cancel in the App Store or Google Play, which show the price in your
+      currency before you confirm.
+    </p>
+    <div class="mt-10">
+      <StoreCta />
     </div>
   </section>
 </BaseLayout>
+
+<style>
+  /* One route line runs through the four stops. */
+  .stops > li {
+    position: relative;
+    display: grid;
+    gap: 1.75rem;
+    padding: 0 0 4rem 2.5rem;
+  }
+  .stops > li:last-child {
+    padding-bottom: 0;
+  }
+  .stops > li::before {
+    position: absolute;
+    top: 0.5rem;
+    bottom: -0.5rem;
+    left: 0.5625rem;
+    width: 0.375rem;
+    background: var(--color-blue);
+    content: '';
+  }
+  .stops > li:last-child::before {
+    display: none;
+  }
+  .stops > li::after {
+    position: absolute;
+    top: 0.125rem;
+    left: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 0.375rem solid var(--color-blue);
+    border-radius: 999px;
+    background: var(--color-white);
+    content: '';
+  }
+  @media (min-width: 64rem) {
+    .stops > li {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      gap: 5rem;
+      padding: 0 0 5.5rem 4rem;
+    }
+  }
+
+  .plans {
+    table-layout: fixed;
+  }
+  .plans tr {
+    border-bottom: 1px solid var(--color-line);
+  }
+  .plans th,
+  .plans td {
+    padding: 0.875rem 0.5rem 0.75rem 0;
+    vertical-align: top;
+  }
+  .plans thead th[scope='col'] {
+    font-size: 1.25rem;
+    font-weight: 800;
+  }
+  .plans th[scope='row'] {
+    font-weight: 500;
+  }
+  .plans thead strong {
+    display: block;
+    font-size: clamp(1.25rem, 0.9rem + 1.6vw, 2.25rem);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .plans thead td span {
+    display: block;
+    color: var(--color-ink-2);
+    font-size: 0.9375rem;
+    line-height: 1.35;
+  }
+  @media (max-width: 40rem) {
+    .plans {
+      font-size: 0.9375rem;
+      line-height: 1.35;
+    }
+    .plans thead th[scope='col'] {
+      font-size: 1rem;
+    }
+  }
+</style>

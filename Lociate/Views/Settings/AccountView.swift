@@ -1,39 +1,27 @@
-import SwiftData
 import SwiftUI
-import UIKit
 
-/// US-179: Dedicated account management hub. Accessible from the Settings
-/// account header card. Lets the signed-in user edit their display name,
-/// review their email + subscription, and jump to destructive flows like
-/// sign out or account deletion without hunting through Settings sections.
+/// The signed-in user: name, email, password, and the ways out (US-179).
 struct AccountView: View {
     @Environment(AuthService.self) private var authService
     @Environment(SubscriptionService.self) private var subscriptionService
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-
-    @Bindable var viewModel: SettingsViewModel
 
     @State private var isEditingName = false
     @State private var draftDisplayName: String = ""
-    @State private var currentEmail: String?
     @State private var showSignOutConfirmation = false
-    @State private var showDeleteAccountConfirmation = false
-    @State private var isDeletingAccount = false
+    @State private var showSignOutEverywhereConfirmation = false
     @State private var errorMessage: String?
 
     @FocusState private var nameFieldFocused: Bool
 
     var body: some View {
-        Form {
+        PaperForm {
             profileSection
-            subscriptionSection
             securitySection
             dangerSection
         }
         .navigationTitle(String(localized: "Account"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadEmail() }
         .alert(
             String(localized: "Account"),
             isPresented: Binding(
@@ -47,38 +35,23 @@ struct AccountView: View {
         }
     }
 
+    /// Read from the services on every render, never copied.
+    private var account: AccountSummary {
+        AccountSummary(auth: authService, tier: subscriptionService.currentTier)
+    }
+
     // MARK: - Profile Section
 
     private var profileSection: some View {
-        Section(String(localized: "Profile")) {
-            HStack(spacing: DesignSystem.Space.md) {
-                RoundedRectangle(cornerRadius: DesignSystem.Radius.md, style: .continuous)
-                    .fill(DesignSystem.Gradients.primary)
-                    .frame(width: 64, height: 64)
-                    .overlay(
-                        Text(initial)
-                            .font(.title.weight(.bold))
-                            .foregroundStyle(.white)
-                    )
-                    .elevation(.level2)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.currentUser?.displayName ?? String(localized: "Guest"))
-                        .font(.headline)
-                    if let currentEmail {
-                        Text(currentEmail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-
-                Spacer()
-            }
-            .padding(.vertical, DesignSystem.Space.xxs)
+        Section {
+            IdentityRow(
+                title: account.displayName,
+                subtitle: account.email ?? String(localized: "Signed in"),
+                icon: .letter(account.initial)
+            )
 
             if isEditingName {
-                HStack(spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     TextField(String(localized: "Display name"), text: $draftDisplayName)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
@@ -86,14 +59,19 @@ struct AccountView: View {
                         .submitLabel(.done)
                         .onSubmit { commitDisplayName() }
 
-                    Button(String(localized: "Save")) { commitDisplayName() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(draftDisplayName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    HStack(spacing: Space.lg) {
+                        Button(String(localized: "Save")) { commitDisplayName() }
+                            .fontWeight(.semibold)
+                            .disabled(draftDisplayName.trimmingCharacters(in: .whitespaces).isEmpty)
 
-                    Button(String(localized: "Cancel"), role: .cancel) {
-                        isEditingName = false
-                        nameFieldFocused = false
+                        Button(String(localized: "Cancel"), role: .cancel) {
+                            isEditingName = false
+                            nameFieldFocused = false
+                        }
                     }
+                    .buttonStyle(.borderless)
+                    .rowAction()
+                    .frame(minHeight: TapTarget.minimum)
                 }
             } else {
                 Button {
@@ -101,26 +79,7 @@ struct AccountView: View {
                 } label: {
                     Label(String(localized: "Edit Display Name"), systemImage: "pencil")
                 }
-                .disabled(viewModel.currentUser == nil)
-            }
-        }
-    }
-
-    // MARK: - Subscription Section
-
-    private var subscriptionSection: some View {
-        Section(String(localized: "Subscription")) {
-            HStack {
-                Label(String(localized: "Current Tier"), systemImage: tierIcon)
-                Spacer()
-                Text(tierDisplayName)
-                    .foregroundStyle(.secondary)
-            }
-
-            NavigationLink {
-                ManageSubscriptionView()
-            } label: {
-                Label(String(localized: "Manage Subscription"), systemImage: "creditcard")
+                .disabled(authService.currentUser == nil)
             }
         }
     }
@@ -134,7 +93,7 @@ struct AccountView: View {
             } label: {
                 Label(String(localized: "Send Password Reset Email"), systemImage: "key")
             }
-            .disabled(currentEmail == nil)
+            .disabled(account.email == nil)
         }
     }
 
@@ -146,6 +105,7 @@ struct AccountView: View {
                 showSignOutConfirmation = true
             } label: {
                 Label(String(localized: "Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
+                    .rowAction(Palette.signal)
             }
             .confirmationDialog(
                 String(localized: "Sign Out"),
@@ -156,109 +116,74 @@ struct AccountView: View {
                     Task { await signOut() }
                 }
             } message: {
-                Text(String(localized: "Your local data will be kept, but cloud sync will stop."))
+                Text(String(localized: "Your notes stay on this iPhone, but sync stops here. Your other devices stay signed in."))
             }
 
             Button(role: .destructive) {
-                showDeleteAccountConfirmation = true
+                showSignOutEverywhereConfirmation = true
             } label: {
-                if isDeletingAccount {
-                    HStack {
-                        Label(String(localized: "Deleting Account..."), systemImage: "trash")
-                        Spacer()
-                        ProgressView()
-                    }
-                } else {
-                    Label(String(localized: "Delete Account"), systemImage: "trash")
-                }
+                Label(String(localized: "Sign Out on All Devices"), systemImage: "iphone.slash")
+                    .rowAction(Palette.signal)
             }
-            .disabled(isDeletingAccount || IntegrityCheckService.shared.shouldBlockSensitiveOperations)
             .confirmationDialog(
-                String(localized: "Delete Account"),
-                isPresented: $showDeleteAccountConfirmation,
+                String(localized: "Sign Out on All Devices"),
+                isPresented: $showSignOutEverywhereConfirmation,
                 titleVisibility: .visible
             ) {
-                Button(String(localized: "Delete Everything"), role: .destructive) {
-                    Task { await deleteAccount() }
+                Button(String(localized: "Sign Out on All Devices"), role: .destructive) {
+                    Task { await signOut(everywhere: true) }
                 }
             } message: {
-                Text(String(localized: "This permanently deletes your account, voice notes, and audio. This cannot be undone."))
+                Text(String(localized: "Use this if you lost a device. The others can take up to an hour to sign out. Notes stay on each device."))
             }
+
+            DeleteAccountButton { dismiss() }
         }
     }
 
     // MARK: - Helpers
 
-    private var initial: String {
-        let name = viewModel.currentUser?.displayName ?? "G"
-        return String(name.prefix(1)).uppercased()
-    }
-
-    private var tierDisplayName: String {
-        switch subscriptionService.currentTier {
-        case .free: String(localized: "Free")
-        case .premium: String(localized: "Premium")
-        case .family: String(localized: "Family")
-        }
-    }
-
-    private var tierIcon: String {
-        switch subscriptionService.currentTier {
-        case .free: "sparkles"
-        case .premium: "crown.fill"
-        case .family: "person.3.fill"
-        }
-    }
-
     private func beginEditingName() {
-        draftDisplayName = viewModel.currentUser?.displayName ?? ""
+        draftDisplayName = authService.currentUser?.displayName ?? ""
         isEditingName = true
         nameFieldFocused = true
     }
 
     private func commitDisplayName() {
-        let sanitized = InputSanitizer.sanitizeDisplayName(draftDisplayName)
-        guard !sanitized.isEmpty, let user = viewModel.currentUser else {
-            isEditingName = false
-            return
+        isEditingName = false
+        nameFieldFocused = false
+        let name = draftDisplayName
+        Task {
+            do {
+                try await authService.setDisplayName(name)
+                HapticManager.saveSuccess()
+            } catch {
+                errorMessage = String(localized: "Your name could not be saved. Please try again.")
+            }
         }
-        user.displayName = sanitized
-        do {
-            try modelContext.save()
-            isEditingName = false
-            nameFieldFocused = false
-            HapticManager.saveSuccess()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func loadEmail() async {
-        currentEmail = try? authService.supabaseEmail
     }
 
     private func requestPasswordReset() async {
-        guard let email = currentEmail else { return }
-        try? await authService.resetPassword(email: email)
-        HapticManager.saveSuccess()
-        errorMessage = String(localized: "If this email is registered, a password reset link has been sent.")
-    }
-
-    private func signOut() async {
-        try? await authService.signOut()
-        viewModel.signOut()
-        dismiss()
-    }
-
-    private func deleteAccount() async {
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
+        guard let email = account.email else { return }
         do {
-            try await authService.deleteAccount(modelContext: modelContext)
-            viewModel.signOut()
+            try await authService.resetPassword(email: email)
+            HapticManager.saveSuccess()
+            errorMessage = String(localized: "We sent you a link. Open it on this iPhone to choose a new password.")
+        } catch {
+            errorMessage = authService.errorMessage
+        }
+    }
+
+    private func signOut(everywhere: Bool = false) async {
+        do {
+            if everywhere {
+                try await authService.signOutEverywhere()
+            } else {
+                try await authService.signOut()
+            }
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = String(localized: "Could not sign out. Please try again.")
         }
     }
 }

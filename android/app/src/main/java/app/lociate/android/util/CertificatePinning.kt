@@ -2,64 +2,33 @@ package app.lociate.android.util
 
 import app.lociate.android.BuildConfig
 import okhttp3.CertificatePinner
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * Certificate pinning configuration for Supabase API traffic.
+ * Certificate pins for the app's own server (US-332).
  *
- * Pins are read from BuildConfig (sourced from local.properties / CI env vars
- * via scripts/generate-secrets.sh). Attached to the Ktor OkHttp engine in
- * SupabaseClientProvider so every outbound Supabase request is pinned.
- *
- * Extract production hashes with:
- *
- *   openssl s_client -connect <host>:443 -servername <host> </dev/null 2>/dev/null \
- *     | openssl x509 -pubkey -noout \
- *     | openssl pkey -pubin -outform DER \
- *     | openssl dgst -sha256 -binary \
- *     | base64
+ * The pins are SPKI SHA-256 hashes from the build configuration; local.properties.example
+ * says how to get them. They apply to the host of SUPABASE_URL, which is what every request
+ * goes to: OkHttp silently ignores pins for any other host.
  */
 object CertificatePinning {
 
-    private const val SUPABASE_DOMAIN_PATTERN = "*.supabase.co"
-
     /**
-     * Builds an OkHttp CertificatePinner using BuildConfig-injected SPKI pins.
-     * Returns an empty pinner (no-op) if no pins are configured — this matches
-     * the iOS behaviour of disabling pinning when `BuildSecrets.certificatePinHash`
-     * is empty.
+     * Without a primary pin nothing is pinned, as on iOS. A release build with a primary
+     * and no backup does not get this far; app/build.gradle.kts refuses it.
      */
     fun createCertificatePinner(
-        domainPattern: String = SUPABASE_DOMAIN_PATTERN,
+        serverUrl: String = BuildConfig.SUPABASE_URL,
         primaryPin: String = BuildConfig.CERT_PIN_HASH,
-        backupPin: String = BuildConfig.CERT_BACKUP_PIN_HASH,
+        backupPin: String = BuildConfig.CERT_BACKUP_PIN_HASH
     ): CertificatePinner {
         val builder = CertificatePinner.Builder()
-        if (primaryPin.isNotEmpty()) {
-            builder.add(domainPattern, "sha256/$primaryPin")
-        }
-        if (backupPin.isNotEmpty()) {
-            builder.add(domainPattern, "sha256/$backupPin")
+        val host = serverUrl.toHttpUrlOrNull()?.host
+        if (host != null && primaryPin.isNotEmpty()) {
+            listOf(primaryPin, backupPin)
+                .filter { it.isNotEmpty() }
+                .forEach { builder.add(host, "sha256/$it") }
         }
         return builder.build()
-    }
-
-    /**
-     * True when at least one SPKI pin is configured. Callers can use this to
-     * decide whether pinning is active in the current build.
-     */
-    fun isPinningEnabled(): Boolean =
-        BuildConfig.CERT_PIN_HASH.isNotEmpty() || BuildConfig.CERT_BACKUP_PIN_HASH.isNotEmpty()
-
-    /**
-     * Validates that a URL targets one of the expected API hosts. Prevents
-     * accidental egress to arbitrary domains.
-     */
-    fun isAllowedDomain(url: String): Boolean {
-        val allowedDomains = listOf(
-            "supabase.co",
-            "supabase.com",
-            "googleapis.com",
-        )
-        return allowedDomains.any { domain -> url.contains(domain, ignoreCase = true) }
     }
 }

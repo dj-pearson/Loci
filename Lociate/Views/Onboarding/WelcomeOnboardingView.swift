@@ -1,66 +1,38 @@
 import SwiftUI
 
 struct WelcomeOnboardingView: View {
-    let onFinish: () -> Void
-    let onSkip: () -> Void
-
-    @State private var currentPage = 0
-
-    private let pages: [(systemImage: String, headline: String, body: String)] = [
-        (
-            "mappin.and.ellipse",
-            String(localized: "Your Spatial Memory"),
-            String(localized: "Record voice notes and pin them to your current location. Your memories live where they happened.")
-        ),
-        (
-            "bell.badge",
-            String(localized: "Notes Find You"),
-            String(localized: "When you return to a saved location, Lociate notifies you automatically. Never forget what you wanted to remember.")
-        ),
-        (
-            "person.2.fill",
-            String(localized: "Share with Family"),
-            String(localized: "Create a household and share voice notes with your family. Leave tips, reminders, and memories for each other.")
-        ),
-    ]
+    let onContinue: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            TabView(selection: $currentPage) {
-                ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
-                    OnboardingPageView(
-                        systemImage: page.systemImage,
-                        headline: page.headline,
-                        bodyText: page.body,
-                        ctaTitle: index < pages.count - 1
-                            ? String(localized: "Next")
-                            : String(localized: "Get Started")
-                    ) {
-                        if index < pages.count - 1 {
-                            withAnimation {
-                                currentPage = index + 1
-                            }
-                        } else {
-                            onFinish()
-                        }
-                    }
-                    .tag(index)
-                }
+        OnboardingPage(
+            title: String(localized: "Leave Notes Where They Matter"),
+            text: String(localized: "Lociate pins your voice notes to places.")
+        ) {
+            VStack(alignment: .leading, spacing: Space.md) {
+                OnboardingPoint(
+                    systemImage: "mic.fill",
+                    title: String(localized: "Say it"),
+                    text: String(localized: "Tap once and talk. The words are written down on your iPhone.")
+                )
+                OnboardingPoint(
+                    systemImage: "bell.fill",
+                    title: String(localized: "Come back to it"),
+                    text: String(localized: "When you return to the place, the note finds you.")
+                )
+                OnboardingPoint(
+                    systemImage: "person.2.fill",
+                    title: String(localized: "Share it with family"),
+                    text: String(localized: "Only the notes you choose, and only with people you invite.")
+                )
             }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
-
-            Button(String(localized: "Skip")) {
-                onSkip()
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.top, Theme.Spacing.md)
+            .padding(.top, Space.xs)
+        } actions: {
+            Button(String(localized: "Get Started"), action: onContinue)
+                .buttonStyle(.primary)
         }
     }
 }
 
 #Preview {
-    WelcomeOnboardingView(onFinish: { }, onSkip: { })
+    WelcomeOnboardingView {}
 }

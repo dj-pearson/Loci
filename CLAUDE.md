@@ -27,7 +27,7 @@ The app's internal domain language still uses "locus" (singular) and "loci" (plu
 - **Auth**: Supabase Auth (Apple Sign In + Email)
 - **Storage**: Supabase Storage for M4A audio files
 - **API**: PostgREST auto-generated REST
-- **Edge Functions**: Node.js 20 LTS + Hono framework in Docker sidecar (**NOT** Supabase/Deno Edge Functions)
+- **Edge Functions**: Node.js 24 LTS + Hono framework in Docker sidecar (**NOT** Supabase/Deno Edge Functions)
 
 ### Marketing Website
 - **Framework**: Astro (static export)
@@ -35,7 +35,7 @@ The app's internal domain language still uses "locus" (singular) and "loci" (plu
 - **Styling**: Tailwind CSS
 
 ### CI/CD
-- **Repo**: GitHub (pearsonmedia/lociate-ios)
+- **Repo**: GitHub (dj-pearson/loci)
 - **CI**: GitHub Actions (SwiftLint, xcodebuild, TestFlight)
 - **Signing**: Fastlane match
 
@@ -115,7 +115,7 @@ Lociate/
 # iOS build (simulator)
 xcodebuild -project Lociate/Lociate.xcodeproj -scheme Lociate \
   -sdk iphonesimulator \
-  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   build 2>&1 | tail -5
 
 # Swift lint

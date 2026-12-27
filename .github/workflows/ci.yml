@@ -1,8 +1,8 @@
-name: CI — Build & Lint
+name: CI
 
-# US-193: this repository's default branch is `master`. The previous triggers
-# (push to develop/feature/*, PRs into main) matched no branch that exists here,
-# so no workflow had ever gated a change.
+# Runs on pull requests, including those from forks, so every job here must use a
+# GitHub-hosted runner. The iOS checks live in ios-ci.yml, which uses the self-hosted
+# Mac for master only. .github/scripts/check-workflows.py enforces the split.
 on:
   push:
     branches:
@@ -13,17 +13,51 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  workflows:
+    name: Workflow Policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml==6.0.3
+
+      - name: Test the checks
+        run: python3 -B -m unittest discover -s .github/scripts/tests -v
+
+      - name: Check runner routing, action pins and shell inputs
+        run: python3 .github/scripts/check-workflows.py
+
+      - name: Check documented secrets, triggers and links
+        run: python3 .github/scripts/check-docs.py
+
+      # Built from source by module version; the Go checksum database verifies it.
+      - name: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+
+      - name: shellcheck
+        run: |
+          shellcheck -x .github/scripts/*.sh scripts/*.sh backend/kong-start.sh backend/tests/*.sh
+
   xcode-project:
     name: Xcode Project Up To Date
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # US-185: the project file drifted so far by hand that 72 of 104 Swift
       # sources had no target membership and the app could not compile. This
@@ -39,8 +73,8 @@ jobs:
       - name: Verify generated app icons match the source artwork
         run: python3 scripts/generate-app-icons.py --check
 
-      # US-217: §4 of the launch checklist is derived from prd.json. Letting it
-      # drift is how the gate came to green-light an unshippable build.
+      # US-217: section 4 of the launch checklist is derived from prd.json. Letting
+      # it drift is how the gate came to green-light an unshippable build.
       - name: Verify launch checklist matches prd.json
         run: python3 scripts/sync-launch-checklist.py --check
 
@@ -57,166 +91,54 @@ jobs:
       - name: Validate store listing metadata
         run: python3 scripts/check-store-metadata.py
 
-  swiftlint:
-    name: SwiftLint
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-14' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
+  fastlane:
+    name: Fastlane Config
+    runs-on: ubuntu-latest
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/Lociate/fastlane/Gemfile
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+      FASTLANE_OPT_OUT_USAGE: '1'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install SwiftLint
-        run: brew install swiftlint
-
-      - name: Run SwiftLint
-        run: swiftlint --config Lociate/.swiftlint.yml --strict
-
-  build:
-    name: Build (iOS Simulator)
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-14' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
-    needs: [swiftlint, xcode-project]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Generate BuildSecrets.swift
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
-          TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
-          CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
-          CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
-          REQUEST_SIGNING_KEY: ${{ secrets.REQUEST_SIGNING_KEY }}
-        run: |
-          # Placeholders keep a fork PR (which cannot read secrets) building; they
-          # are never shipped because release.yml requires the real values.
-          export SUPABASE_URL="${SUPABASE_URL:-http://localhost:54321}"
-          export SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-ci-placeholder-anon-key}"
-          export REVENUECAT_API_KEY="${REVENUECAT_API_KEY:-appl_ci_placeholder}"
-          export TELEMETRYDECK_APP_ID="${TELEMETRYDECK_APP_ID:-ci-placeholder}"
-          export CERT_PIN_HASH="${CERT_PIN_HASH:-}"
-          bash scripts/generate-secrets.sh --ios
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
-
-      - name: Cache SPM Dependencies
-        uses: actions/cache@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-            ~/Library/Caches/org.swift.swiftpm
-          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: |
-            spm-${{ runner.os }}-
+          persist-credentials: false
 
-      - name: Resolve Package Dependencies
-        run: |
-          xcodebuild -project Lociate/Lociate.xcodeproj \
-            -scheme Lociate \
-            -resolvePackageDependencies
-
-      - name: Build for Simulator
-        run: |
-          xcodebuild -project Lociate/Lociate.xcodeproj \
-            -scheme Lociate \
-            -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 15' \
-            -configuration Debug \
-            build \
-            CODE_SIGNING_ALLOWED=NO
-
-  test:
-    name: Unit Tests
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-14' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
-    needs: build
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Generate BuildSecrets.swift
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
-          TELEMETRYDECK_APP_ID: ${{ secrets.TELEMETRYDECK_APP_ID }}
-          CERT_PIN_HASH: ${{ secrets.CERT_PIN_HASH }}
-          CERT_BACKUP_PIN_HASH: ${{ secrets.CERT_BACKUP_PIN_HASH }}
-          REQUEST_SIGNING_KEY: ${{ secrets.REQUEST_SIGNING_KEY }}
-        run: |
-          # Placeholders keep a fork PR (which cannot read secrets) building; they
-          # are never shipped because release.yml requires the real values.
-          export SUPABASE_URL="${SUPABASE_URL:-http://localhost:54321}"
-          export SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-ci-placeholder-anon-key}"
-          export REVENUECAT_API_KEY="${REVENUECAT_API_KEY:-appl_ci_placeholder}"
-          export TELEMETRYDECK_APP_ID="${TELEMETRYDECK_APP_ID:-ci-placeholder}"
-          export CERT_PIN_HASH="${CERT_PIN_HASH:-}"
-          bash scripts/generate-secrets.sh --ios
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
-
-      - name: Cache SPM Dependencies
-        uses: actions/cache@v4
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-            ~/Library/Caches/org.swift.swiftpm
-          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: |
-            spm-${{ runner.os }}-
+          ruby-version: '3.4'
+          bundler-cache: true
 
-      - name: Resolve Package Dependencies
-        run: |
-          xcodebuild -project Lociate/Lociate.xcodeproj \
-            -scheme Lociate \
-            -resolvePackageDependencies
-
-      - name: Run Unit Tests
-        run: |
-          xcodebuild -project Lociate/Lociate.xcodeproj \
-            -scheme Lociate \
-            -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 15' \
-            -configuration Debug \
-            test \
-            CODE_SIGNING_ALLOWED=NO \
-            -resultBundlePath build/test-results.xcresult
-
-      - name: Upload Test Results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: build/test-results.xcresult
-          retention-days: 14
+      # Loading the Fastfile is what catches a renamed lane or a syntax error; the
+      # lanes themselves need a Mac.
+      - name: Load the lanes
+        working-directory: Lociate
+        run: bundle exec fastlane lanes
 
   edge-functions:
-    name: Edge Functions — Typecheck & Test
+    name: Edge Functions - Typecheck & Test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: edge-functions/package-lock.json
 
       - name: Install Dependencies
         working-directory: edge-functions
         run: npm ci
+
+      - name: Audit production dependencies
+        working-directory: edge-functions
+        run: npm audit --omit=dev --audit-level=moderate
 
       - name: Typecheck
         working-directory: edge-functions
@@ -231,14 +153,18 @@ jobs:
         run: npm run build
 
   backend:
-    name: Backend — Migrations & RLS Isolation
+    name: Backend - Migrations & RLS Isolation
     runs-on: ubuntu-latest
     services:
       postgres:
         # PostGIS is required: 002_create_loci.sql declares a GEOGRAPHY column.
         image: postgis/postgis:16-3.4
         env:
-          POSTGRES_PASSWORD: postgres
+          # No password anywhere in this job. The container is ephemeral, is
+          # reachable only from this runner, and is destroyed with the job, so a
+          # password literal buys nothing and trips every secret scanner. `trust`
+          # is the entrypoint's supported way to say "no authentication".
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_USER: postgres
           POSTGRES_DB: postgres
         ports:
@@ -250,33 +176,65 @@ jobs:
           --health-retries 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Install psql client
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+      - name: Install psql and age
+        # The client must match the server's major version, as it does in production. A
+        # newer pg_restore sends settings that an older server rejects. Ubuntu carries one
+        # major version only, so this one comes from the PostgreSQL project's repository.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+
+      # US-248 to US-251: health checks the images can run, no missing or undocumented
+      # variable, Kong keys that come from the environment, and a runbook that agrees.
+      - name: Check the compose files, the Kong config and the runbook
+        run: python3 backend/tests/compose_test.py
 
       # US-207: applies every migration to a scratch database, then asserts that
       # one household cannot read, write, or delete another's loci, profiles,
-      # membership, or audio objects.
+      # membership, or audio objects. It also backs up the seeded database, restores it and
+      # compares the two (US-250).
       - name: Apply migrations and run the RLS isolation suite
         env:
           PGHOST: localhost
           PGPORT: '5432'
           PGUSER: postgres
-          PGPASSWORD: postgres
         run: bash scripts/run-backend-tests.sh
+
+  backend-stack:
+    name: Backend - Production Stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # US-248: boots docker-compose.prod.yml from nothing, signs up through a real email
+      # link, syncs a note with its recording, then destroys the data and restores it.
+      - name: Boot and use the production stack
+        run: python3 backend/tests/stack/stack_test.py
 
   web-build:
     name: Build Marketing Site
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: web/package-lock.json
 
@@ -284,25 +242,60 @@ jobs:
         working-directory: web
         run: npm ci
 
+      # High, not moderate: Astro's build-time svgo has open moderate findings and no fix.
+      - name: Audit production dependencies
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Test
+        working-directory: web
+        run: npm test
+
       - name: Build
         working-directory: web
         run: npm run build
 
+      - name: Verify the committed images match the artwork
+        working-directory: web
+        run: npm run images -- --check
+
+      - name: Check links, headers and metadata
+        working-directory: web
+        run: npm run check:site
+
+      # The production build must refuse to publish placeholder association files.
+      - name: Verify a production build needs the real identifiers
+        working-directory: web
+        env:
+          CF_PAGES: '1'
+        run: |
+          if node scripts/generate-association-files.mjs; then
+            echo "::error::A production build accepted missing association values."
+            exit 1
+          fi
+
   secret-scan:
     name: Secret Scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The action lists the commits of a pull request before scanning them.
+      pull-requests: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # gitleaks needs history to scan commits, not just the working tree.
           fetch-depth: 0
 
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+          # Commenting would need pull-requests: write; the job log has the findings.
+          GITLEAKS_ENABLE_COMMENTS: 'false'
 
       # US-210: a generated secret file must never be tracked. The pre-rename
       # Loci/Configuration/BuildSecrets.swift was committed exactly this way.
@@ -312,7 +305,7 @@ jobs:
             '**/Configuration/BuildSecrets.swift' \
             '**/local.properties' \
             '**/google-services.json' \
-            '**/*.p8' '**/*.p12' '**/*.jks' '**/*.keystore' || true)
+            '**/*.p8' '**/*.p12' '**/*.jks' '**/*.keystore')
           if [ -n "$tracked" ]; then
             echo "::error::Generated secret files are tracked by git:"
             echo "$tracked"

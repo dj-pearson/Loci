@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Full-screen onboarding flow that gates the main app on first launch.
 /// Steps through welcome pages, permission requests, and first-locus prompt.
@@ -9,77 +10,90 @@ struct OnboardingFlowView: View {
 
     @State private var audioService = AudioService()
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        ZStack {
-            switch viewModel.currentStep {
-            case .welcome:
-                WelcomeOnboardingView(
-                    onFinish: { viewModel.advance() },
-                    onSkip: { viewModel.advance() }
-                )
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+        VStack(spacing: 0) {
+            if viewModel.currentStep != .complete {
+                progressIndicator
+                    .padding(.vertical, Space.sm)
+            }
 
-            case .locationPermission:
-                LocationPermissionView(
-                    locationService: locationService,
-                    onComplete: { viewModel.advance() },
-                    onSkip: { viewModel.skip() }
-                )
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+            ZStack {
+                step
+                    .transition(reduceMotion
+                        ? .opacity
+                        : .asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+            }
+            .frame(maxHeight: .infinity)
+            .clipped()
+        }
+        .background(Palette.paper.ignoresSafeArea())
+        .animation(Motion.smooth, value: viewModel.currentStep)
+        .onChange(of: viewModel.currentStep) {
+            // The new screen takes the place of the old one without VoiceOver noticing.
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+    }
 
-            case .notificationPermission:
-                NotificationPermissionView(
-                    notificationService: notificationService,
-                    onComplete: { viewModel.advance() },
-                    onSkip: { viewModel.skip() }
-                )
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+    @ViewBuilder
+    private var step: some View {
+        switch viewModel.currentStep {
+        case .welcome:
+            WelcomeOnboardingView { viewModel.advance() }
 
-            case .microphonePermission:
-                MicrophonePermissionView(
-                    audioService: audioService,
-                    onComplete: { viewModel.advance() },
-                    onSkip: { viewModel.skip() }
-                )
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+        case .locationPermission:
+            LocationPermissionView(
+                locationService: locationService,
+                onComplete: { viewModel.advance() },
+                onSkip: { viewModel.skip() }
+            )
 
-            case .firstLocus:
-                OnboardingPageView(
-                    systemImage: "waveform.circle.fill",
-                    headline: String(localized: "Drop Your First Locus"),
-                    bodyText: String(localized: "Tap the microphone button on the map to record your first voice note. It will be pinned right where you are."),
-                    ctaTitle: String(localized: "Let's Go!")
-                ) {
+        case .notificationPermission:
+            NotificationPermissionView(
+                notificationService: notificationService,
+                onComplete: { viewModel.advance() },
+                onSkip: { viewModel.skip() }
+            )
+
+        case .microphonePermission:
+            MicrophonePermissionView(
+                audioService: audioService,
+                onComplete: { viewModel.advance() },
+                onSkip: { viewModel.skip() }
+            )
+
+        case .firstLocus:
+            OnboardingPage(
+                symbol: "checkmark",
+                title: String(localized: "Ready for Your First Note"),
+                text: String(localized: "Tap the microphone on the map and say something you want to remember here.")
+            ) {
+                Button(String(localized: "Open the Map")) {
                     viewModel.completeOnboarding()
                 }
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+                .buttonStyle(.primary)
+            }
 
-            case .complete:
-                EmptyView()
-            }
-        }
-        .animation(.easeInOut(duration: 0.35), value: viewModel.currentStep)
-        .overlay(alignment: .top) {
-            if viewModel.currentStep != .welcome && viewModel.currentStep != .complete {
-                progressIndicator
-                    .padding(.top, Theme.Spacing.md)
-            }
+        case .complete:
+            EmptyView()
         }
     }
 
     // MARK: - Progress Indicator
 
     private var progressIndicator: some View {
-        let totalSteps = OnboardingStep.allCases.count - 1 // exclude .complete
-        let currentIndex = OnboardingStep.allCases.firstIndex(of: viewModel.currentStep) ?? 0
+        let total = OnboardingStep.allCases.count - 1 // exclude .complete
+        let current = (OnboardingStep.allCases.firstIndex(of: viewModel.currentStep) ?? 0) + 1
 
-        return HStack(spacing: 6) {
-            ForEach(0..<totalSteps, id: \.self) { index in
+        return HStack(spacing: Space.xxs) {
+            ForEach(1...total, id: \.self) { index in
                 Capsule()
-                    .fill(index <= currentIndex ? Theme.primary : Theme.primary.opacity(0.2))
-                    .frame(width: index == currentIndex ? 20 : 8, height: 4)
-                    .animation(.easeInOut(duration: 0.2), value: currentIndex)
+                    .fill(index <= current ? Palette.brand : Palette.line)
+                    .frame(width: 24, height: 4)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "Step \(current.formatted()) of \(total.formatted())"))
     }
 }

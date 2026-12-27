@@ -33,29 +33,30 @@ enum LocusCategory: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .general: "mappin"
         case .food: "fork.knife"
-        case .shopping: "cart"
-        case .parking: "car"
-        case .health: "heart"
+        case .shopping: "cart.fill"
+        case .parking: "car.fill"
+        case .health: "heart.fill"
         case .travel: "airplane"
-        case .tip: "lightbulb"
-        case .warning: "exclamationmark.triangle"
-        case .home: "house"
-        case .outdoor: "leaf"
+        case .tip: "lightbulb.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .home: "house.fill"
+        case .outdoor: "tree.fill"
         }
     }
 
+    /// Behind the symbol, or on `Palette.card` as the symbol itself.
     var color: Color {
         switch self {
-        case .general: Color(.systemBlue)
-        case .food: Color(.systemOrange)
-        case .shopping: Color(.systemPurple)
-        case .parking: Color(.systemIndigo)
-        case .health: Color(.systemRed)
-        case .travel: Color(.systemTeal)
-        case .tip: Color(.systemYellow)
-        case .warning: Color(.systemPink)
-        case .home: Color(.systemGreen)
-        case .outdoor: Color(.systemMint)
+        case .general: Color(.categoryGeneral)
+        case .food: Color(.categoryFood)
+        case .shopping: Color(.categoryShopping)
+        case .parking: Color(.categoryParking)
+        case .health: Color(.categoryHealth)
+        case .travel: Color(.categoryTravel)
+        case .tip: Color(.categoryTip)
+        case .warning: Color(.categoryWarning)
+        case .home: Color(.categoryHome)
+        case .outdoor: Color(.categoryOutdoor)
         }
     }
 }

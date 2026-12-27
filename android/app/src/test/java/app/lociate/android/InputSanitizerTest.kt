@@ -1,7 +1,7 @@
 package app.lociate.android
 
-import com.google.common.truth.Truth.assertThat
 import app.lociate.android.util.InputSanitizer
+import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class InputSanitizerTest {
@@ -22,11 +22,20 @@ class InputSanitizerTest {
     }
 
     @Test
-    fun `sanitize escapes HTML entities`() {
-        val input = "Tom & Jerry <friends>"
-        val sanitized = InputSanitizer.sanitize(input)
-        assertThat(sanitized).contains("&lt;")
-        assertThat(sanitized).contains("&gt;")
+    fun `sanitize stores what the user typed, without HTML escaping`() {
+        assertThat(InputSanitizer.sanitize("Tom & Jerry <friends>")).isEqualTo("Tom & Jerry")
+        assertThat(InputSanitizer.sanitize("2 < 3 & \"ok\"")).isEqualTo("2 < 3 & \"ok\"")
+    }
+
+    @Test
+    fun `sanitizeDisplayName keeps names intact and single line`() {
+        assertThat(InputSanitizer.sanitizeDisplayName("O'Brien")).isEqualTo("O'Brien")
+        assertThat(InputSanitizer.sanitizeDisplayName("Ana\n  Mar\u00eda")).isEqualTo("Ana Mar\u00eda")
+        assertThat(InputSanitizer.sanitizeDisplayName("a\u200Bb\u0007")).isEqualTo("ab")
+        assertThat(InputSanitizer.sanitizeDisplayName("x".repeat(80))).hasLength(50)
+        // An emoji straddling the limit is dropped whole.
+        assertThat(InputSanitizer.sanitizeDisplayName("x".repeat(49) + "\uD83D\uDE00"))
+            .isEqualTo("x".repeat(49))
     }
 
     @Test

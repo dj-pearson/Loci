@@ -1,8 +1,9 @@
+import CryptoKit
 import Foundation
-import Security
 
 /// Tracks failed login attempts per email and enforces exponential backoff lockouts
 /// to mitigate brute force attacks on the client side. (US-143)
+@MainActor
 @Observable
 final class LoginAttemptTracker {
     // MARK: - Configuration
@@ -24,8 +25,16 @@ final class LoginAttemptTracker {
     private(set) var failedAttemptCount: Int = 0
     private(set) var shouldSuggestPasswordReset = false
 
-    private var lockoutTimer: Timer?
-    private var currentEmail: String?
+    @ObservationIgnored private var lockoutTimer: Timer?
+    private let keychain: KeychainItemStore
+
+    init(keychain: KeychainItemStore = KeychainService.store) {
+        self.keychain = keychain
+    }
+
+    deinit {
+        lockoutTimer?.invalidate()
+    }
 
     // MARK: - Public API
 
@@ -33,7 +42,6 @@ final class LoginAttemptTracker {
     /// Returns nil if allowed, or a user-facing message if locked out.
     func checkAllowed(email: String) -> String? {
         let record = loadRecord(for: email)
-        currentEmail = email
         failedAttemptCount = record.count
 
         guard let lockoutEnd = record.lockoutEnd, lockoutEnd > Date() else {
@@ -104,23 +112,25 @@ final class LoginAttemptTracker {
 
     private func startLockoutTimer(until end: Date) {
         lockoutTimer?.invalidate()
-        lockoutTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
-            }
-            let remaining = end.timeIntervalSinceNow
-            Task { @MainActor in
-                if remaining <= 0 {
-                    self.isLockedOut = false
-                    self.remainingLockoutSeconds = 0
-                    timer.invalidate()
-                    self.lockoutTimer = nil
-                } else {
-                    self.remainingLockoutSeconds = remaining
-                }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.lockoutTimerFired(end: end)
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        lockoutTimer = timer
+    }
+
+    private func lockoutTimerFired(end: Date) {
+        let remaining = end.timeIntervalSinceNow
+        guard remaining <= 0 else {
+            remainingLockoutSeconds = remaining
+            return
+        }
+        isLockedOut = false
+        remainingLockoutSeconds = 0
+        lockoutTimer?.invalidate()
+        lockoutTimer = nil
     }
 
     // MARK: - Time Formatting
@@ -148,14 +158,17 @@ final class LoginAttemptTracker {
         var lockoutEnd: Date?
     }
 
-    private func keychainKey(for email: String) -> String {
-        Self.keychainPrefix + email.lowercased().data(using: .utf8)!
-            .map { String(format: "%02x", $0) }.joined().suffix(32)
+    /// One record per address. The key is a full digest because the previous one kept
+    /// only the end of the address, so people sharing an ending shared a lockout.
+    static func keychainKey(for email: String) -> String {
+        let normalized = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return keychainPrefix + SHA256.hash(data: Data(normalized.utf8))
+            .map { String(format: "%02x", $0) }.joined()
     }
 
     private func loadRecord(for email: String) -> AttemptRecord {
-        let key = keychainKey(for: email)
-        guard let data = try? KeychainService.load(key: key),
+        let key = Self.keychainKey(for: email)
+        guard let data = try? keychain.load(key: key),
               let record = try? JSONDecoder().decode(AttemptRecord.self, from: data) else {
             return AttemptRecord(count: 0)
         }
@@ -163,7 +176,7 @@ final class LoginAttemptTracker {
         // Auto-expire records older than 24 hours with no active lockout
         if let lastAttempt = record.lastAttempt,
            Date().timeIntervalSince(lastAttempt) > 86400,
-           record.lockoutEnd == nil || record.lockoutEnd! < Date() {
+           (record.lockoutEnd ?? .distantPast) < Date() {
             deleteRecord(for: email)
             return AttemptRecord(count: 0)
         }
@@ -172,13 +185,13 @@ final class LoginAttemptTracker {
     }
 
     private func saveRecord(_ record: AttemptRecord, for email: String) {
-        let key = keychainKey(for: email)
+        let key = Self.keychainKey(for: email)
         guard let data = try? JSONEncoder().encode(record) else { return }
-        try? KeychainService.save(key: key, data: data)
+        try? keychain.save(key: key, data: data)
     }
 
     private func deleteRecord(for email: String) {
-        let key = keychainKey(for: email)
-        try? KeychainService.delete(key: key)
+        let key = Self.keychainKey(for: email)
+        try? keychain.delete(key: key)
     }
 }

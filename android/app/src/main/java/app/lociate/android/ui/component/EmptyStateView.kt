@@ -1,90 +1,60 @@
 package app.lociate.android.ui.component
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.lociate.android.ui.theme.DesignTokens
-import app.lociate.android.ui.theme.LociateGradients
+import app.lociate.android.R
 
-/**
- * Premium empty state (US-171).
- *
- * Hero icon sitting on a gradient halo backdrop, headline, supporting
- * copy. Used on empty map, empty list, empty search.
- */
+/** Where notes will be once there are any: what goes here, and how to make the first one. */
 @Composable
 fun EmptyStateView(
     title: String,
     description: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Default.LocationOff
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(DesignTokens.Space.XL),
+        modifier = modifier.padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
     ) {
-        // Hero icon on a gradient halo.
-        Box(
-            modifier = Modifier.size(220.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(220.dp)
-                    .clip(CircleShape)
-                    .background(LociateGradients.PrimaryHalo)
-            )
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(CircleShape)
-                    .background(LociateGradients.Primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp),
-                    tint = Color.White
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(DesignTokens.Space.MD))
-
+        BrandMark(size = 88.dp, modifier = Modifier.padding(bottom = 16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() }
         )
-
-        Spacer(modifier = Modifier.height(DesignTokens.Space.XS))
-
         Text(
             text = description,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(max = 420.dp)
         )
     }
+}
+
+/** The pin and sound waves of the app icon. */
+@Composable
+fun BrandMark(size: Dp, modifier: Modifier = Modifier) {
+    Icon(
+        painter = painterResource(R.drawable.brand_mark),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = modifier.size(size)
+    )
 }

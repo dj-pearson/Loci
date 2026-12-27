@@ -1,222 +1,186 @@
-import { Hono } from 'hono';
+import { randomInt } from 'node:crypto';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { authMiddleware, getSupabaseAdmin, type AuthEnv } from '../middleware/auth.js';
-import { isValidUUID, isValidInviteCode } from '../middleware/validate.js';
+import { rateLimitInvite } from '../middleware/rate-limit.js';
+import { isValidUUID, normalizeInviteCode } from '../middleware/validate.js';
+import { apiError, internalError, invalidRequest, readJsonObject } from '../lib/http.js';
+import { log } from '../lib/logger.js';
 
 const householdInvite = new Hono<AuthEnv>();
 
-householdInvite.use('/*', authMiddleware);
+householdInvite.use('/*', authMiddleware, rateLimitInvite);
 
 const MAX_HOUSEHOLD_MEMBERS = 6;
 const INVITE_CODE_LENGTH = 6;
-const INVITE_EXPIRY_HOURS = 48;
+const INVITE_EXPIRY_MS = 48 * 60 * 60 * 1000;
+// No I, O, 0 or 1: people read these aloud.
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const UNIQUE_VIOLATION = '23505';
 
-function generateInviteCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1 to avoid confusion
-  let code = '';
-  for (let i = 0; i < INVITE_CODE_LENGTH; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+/** Why an invite cannot be used. The keys are API: clients branch on them. */
+const INVITE_ERRORS: Record<string, [ContentfulStatusCode, string]> = {
+  invalid_code: [404, 'That invite code is not valid.'],
+  expired: [410, 'That invite code has expired. Ask for a new one.'],
+  full: [409, 'That household already has 6 members.'],
+  already_in_household: [409, 'You are already in a household. Leave it before joining another.'],
+  owner_plan_inactive: [409, "The household owner's Family plan is not active."],
+};
+
+function inviteError(c: Context, code: keyof typeof INVITE_ERRORS) {
+  const [status, message] = INVITE_ERRORS[code];
+  return apiError(c, status, code, message);
+}
+
+function failed(c: Context, action: string, error: { message: string; code?: string }) {
+  log.error(`household ${action} failed`, { error: error.message, code: error.code });
+  return internalError(c);
+}
+
+export function generateInviteCode(): string {
+  return Array.from(
+    { length: INVITE_CODE_LENGTH },
+    () => INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)]
+  ).join('');
+}
+
+/** The household in the body, once the caller is known to own it; else the response to send. */
+async function ownedHouseholdId(c: Context<AuthEnv>): Promise<string | Response> {
+  const body = await readJsonObject(c);
+  if (!body) return invalidRequest(c);
+  if (!isValidUUID(body.householdId)) {
+    return invalidRequest(c, 'householdId must be a UUID.');
   }
-  return code;
+
+  const { data: household, error } = await getSupabaseAdmin()
+    .from('households')
+    .select('owner_id')
+    .eq('id', body.householdId)
+    .maybeSingle();
+  if (error) return failed(c, 'lookup', error);
+  if (!household) return apiError(c, 404, 'household_not_found', 'No such household.');
+  if (household.owner_id !== c.get('userId')) {
+    return apiError(c, 403, 'not_owner', 'Only the household owner can manage invites.');
+  }
+  return body.householdId;
+}
+
+/** The normalized code in the body, else the response to send. */
+async function requestedCode(c: Context<AuthEnv>): Promise<string | Response> {
+  const body = await readJsonObject(c);
+  if (!body) return invalidRequest(c);
+  if (typeof body.code !== 'string') return invalidRequest(c, 'code must be a string.');
+  return normalizeInviteCode(body.code) ?? inviteError(c, 'invalid_code');
 }
 
 // POST /api/household/invite/generate
 householdInvite.post('/generate', async (c) => {
-  const userId = c.get('userId');
-  const { householdId } = await c.req.json<{ householdId: string }>();
+  const householdId = await ownedHouseholdId(c);
+  if (householdId instanceof Response) return householdId;
 
-  if (!isValidUUID(householdId)) {
-    return c.json({ error: 'householdId must be a valid UUID' }, 400);
+  const expiresAt = new Date(Date.now() + INVITE_EXPIRY_MS).toISOString();
+
+  // Codes are unique across households, so a collision means drawing again.
+  for (let attempt = 1; ; attempt++) {
+    const code = generateInviteCode();
+    const { error } = await getSupabaseAdmin()
+      .from('households')
+      .update({ invite_code: code, invite_expires_at: expiresAt })
+      .eq('id', householdId);
+    if (!error) return c.json({ code, expiresAt });
+    if (error.code !== UNIQUE_VIOLATION || attempt === 5) return failed(c, 'generate', error);
   }
+});
 
-  const supabase = getSupabaseAdmin();
+// POST /api/household/invite/revoke
+householdInvite.post('/revoke', async (c) => {
+  const householdId = await ownedHouseholdId(c);
+  if (householdId instanceof Response) return householdId;
 
-  // Verify caller is the household owner
-  const { data: household, error: hError } = await supabase
+  const { error } = await getSupabaseAdmin()
     .from('households')
-    .select('id, owner_id')
-    .eq('id', householdId)
-    .single();
-
-  if (hError || !household) {
-    return c.json({ error: 'Household not found' }, 404);
-  }
-
-  if (household.owner_id !== userId) {
-    return c.json({ error: 'Only the household owner can generate invite codes' }, 403);
-  }
-
-  const code = generateInviteCode();
-  const expiresAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000).toISOString();
-
-  const { error: updateError } = await supabase
-    .from('households')
-    .update({ invite_code: code, invite_expires_at: expiresAt })
+    .update({ invite_code: null, invite_expires_at: null })
     .eq('id', householdId);
-
-  if (updateError) {
-    return c.json({ error: 'Failed to generate invite code' }, 500);
-  }
-
-  return c.json({ code, expiresAt });
+  if (error) return failed(c, 'revoke', error);
+  return c.json({ status: 'revoked' });
 });
 
 // POST /api/household/invite/validate
+// A preview for the join screen. `accept` checks everything again under a lock.
 householdInvite.post('/validate', async (c) => {
-  const { code } = await c.req.json<{ code: string }>();
-
-  if (!isValidInviteCode(code)) {
-    return c.json({ error: 'Invalid invite code format' }, 400);
-  }
+  const code = await requestedCode(c);
+  if (code instanceof Response) return code;
 
   const supabase = getSupabaseAdmin();
+  const userId = c.get('userId');
 
   const { data: household, error } = await supabase
     .from('households')
-    .select('id, name, invite_code, invite_expires_at')
-    .eq('invite_code', code.toUpperCase())
-    .single();
+    .select('id, name, owner_id, invite_expires_at')
+    .eq('invite_code', code)
+    .maybeSingle();
+  if (error) return failed(c, 'validate', error);
+  if (!household) return inviteError(c, 'invalid_code');
 
-  if (error || !household) {
-    return c.json({ error: 'Invalid invite code' }, 404);
-  }
+  const [members, mine, owner] = await Promise.all([
+    supabase
+      .from('household_members')
+      .select('id', { count: 'exact', head: true })
+      .eq('household_id', household.id),
+    supabase.from('household_members').select('household_id').eq('user_id', userId),
+    supabase.from('users').select('subscription_tier').eq('id', household.owner_id).maybeSingle(),
+  ]);
+  const queryError = members.error ?? mine.error ?? owner.error;
+  if (queryError) return failed(c, 'validate', queryError);
 
-  if (new Date(household.invite_expires_at) < new Date()) {
-    return c.json({ error: 'Invite code has expired' }, 410);
-  }
+  const memberCount = members.count ?? 0;
+  const mineIds = (mine.data ?? []).map((row) => row.household_id as string);
 
-  // Check member count
-  const { count } = await supabase
-    .from('household_members')
-    .select('id', { count: 'exact', head: true })
-    .eq('household_id', household.id);
-
-  if ((count ?? 0) >= MAX_HOUSEHOLD_MEMBERS) {
-    return c.json({ error: 'Household is full (maximum 6 members)' }, 409);
+  if (!mineIds.includes(household.id)) {
+    const expiresAt = Date.parse(household.invite_expires_at ?? '');
+    if (!(expiresAt > Date.now())) return inviteError(c, 'expired');
+    if (mineIds.length) return inviteError(c, 'already_in_household');
+    if (owner.data?.subscription_tier !== 'family') return inviteError(c, 'owner_plan_inactive');
+    if (memberCount >= MAX_HOUSEHOLD_MEMBERS) return inviteError(c, 'full');
   }
 
   return c.json({
     valid: true,
     householdId: household.id,
     householdName: household.name,
-    memberCount: count ?? 0,
+    memberCount,
   });
 });
 
 // POST /api/household/invite/accept
 householdInvite.post('/accept', async (c) => {
-  const userId = c.get('userId');
-  const { code } = await c.req.json<{ code: string }>();
+  const code = await requestedCode(c);
+  if (code instanceof Response) return code;
 
-  if (!isValidInviteCode(code)) {
-    return c.json({ error: 'Invalid invite code format' }, 400);
-  }
-
-  const supabase = getSupabaseAdmin();
-
-  // Validate the code
-  const { data: household, error: hError } = await supabase
-    .from('households')
-    .select('id, name, invite_code, invite_expires_at')
-    .eq('invite_code', code.toUpperCase())
-    .single();
-
-  if (hError || !household) {
-    return c.json({ error: 'Invalid invite code' }, 404);
-  }
-
-  if (new Date(household.invite_expires_at) < new Date()) {
-    return c.json({ error: 'Invite code has expired' }, 410);
-  }
-
-  // Check member count
-  const { count } = await supabase
-    .from('household_members')
-    .select('id', { count: 'exact', head: true })
-    .eq('household_id', household.id);
-
-  if ((count ?? 0) >= MAX_HOUSEHOLD_MEMBERS) {
-    return c.json({ error: 'Household is full (maximum 6 members)' }, 409);
-  }
-
-  // Check if already a member
-  const { data: existing } = await supabase
-    .from('household_members')
-    .select('id')
-    .eq('household_id', household.id)
-    .eq('user_id', userId)
-    .single();
-
-  if (existing) {
-    return c.json({ error: 'You are already a member of this household' }, 409);
-  }
-
-  // Get user's display name
-  const { data: user } = await supabase
-    .from('users')
-    .select('display_name')
-    .eq('id', userId)
-    .single();
-
-  // Add user to household
-  const { error: insertError } = await supabase
-    .from('household_members')
-    .insert({
-      household_id: household.id,
-      user_id: userId,
-      display_name: user?.display_name ?? 'Member',
-      role: 'member',
-    });
-
-  if (insertError) {
-    return c.json({ error: 'Failed to join household' }, 500);
-  }
-
-  return c.json({
-    householdId: household.id,
-    householdName: household.name,
-    role: 'member',
+  const { data, error } = await getSupabaseAdmin().rpc('accept_household_invite', {
+    p_code: code,
+    p_user_id: c.get('userId'),
   });
-});
+  if (error) return failed(c, 'accept', error);
 
-// POST /api/household/invite/regenerate
-householdInvite.post('/regenerate', async (c) => {
-  const userId = c.get('userId');
-  const { householdId } = await c.req.json<{ householdId: string }>();
-
-  if (!isValidUUID(householdId)) {
-    return c.json({ error: 'householdId must be a valid UUID' }, 400);
+  const result = data as {
+    status: string;
+    household_id?: string;
+    household_name?: string;
+    role?: string;
+  };
+  if (result.status === 'ok') {
+    return c.json({
+      householdId: result.household_id,
+      householdName: result.household_name,
+      role: result.role,
+    });
   }
-
-  const supabase = getSupabaseAdmin();
-
-  // Verify caller is owner
-  const { data: household, error: hError } = await supabase
-    .from('households')
-    .select('id, owner_id')
-    .eq('id', householdId)
-    .single();
-
-  if (hError || !household) {
-    return c.json({ error: 'Household not found' }, 404);
+  if (result.status === 'profile_missing') {
+    return apiError(c, 404, 'profile_not_found', 'No profile exists for this account.');
   }
-
-  if (household.owner_id !== userId) {
-    return c.json({ error: 'Only the household owner can regenerate invite codes' }, 403);
-  }
-
-  const code = generateInviteCode();
-  const expiresAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000).toISOString();
-
-  const { error: updateError } = await supabase
-    .from('households')
-    .update({ invite_code: code, invite_expires_at: expiresAt })
-    .eq('id', householdId);
-
-  if (updateError) {
-    return c.json({ error: 'Failed to regenerate invite code' }, 500);
-  }
-
-  return c.json({ code, expiresAt });
+  if (result.status in INVITE_ERRORS) return inviteError(c, result.status);
+  return failed(c, 'accept', { message: `unexpected status ${result.status}` });
 });
 
 export default householdInvite;

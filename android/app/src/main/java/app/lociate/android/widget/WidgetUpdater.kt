@@ -4,9 +4,13 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import app.lociate.android.util.SecurePreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import timber.log.Timber
 
 /**
  * Feeds the widget (US-213).
@@ -21,6 +25,19 @@ class WidgetUpdater @Inject constructor(
     @ApplicationContext private val context: Context,
     private val securePreferences: SecurePreferences,
 ) {
+    private val _location = MutableStateFlow<Pair<Double, Double>?>(null)
+
+    /** The latest coordinate recorded by this process. */
+    val location: StateFlow<Pair<Double, Double>?> = _location.asStateFlow()
+
+    private val _version = MutableStateFlow(0)
+
+    /**
+     * Goes up with every update. A widget that is still composed since the last one is not
+     * asked for its content again, so it watches this instead.
+     */
+    val version: StateFlow<Int> = _version.asStateFlow()
+
     /**
      * Records the device's latest coordinate.
      *
@@ -31,6 +48,15 @@ class WidgetUpdater @Inject constructor(
     fun recordLocation(latitude: Double, longitude: Double) {
         securePreferences.putString(WidgetDataSource.KEY_LAST_LATITUDE, latitude.toString())
         securePreferences.putString(WidgetDataSource.KEY_LAST_LONGITUDE, longitude.toString())
+        _location.value = latitude to longitude
+    }
+
+    /** The coordinate last recorded, or null if there has never been one. */
+    fun lastRecordedLocation(): Pair<Double, Double>? {
+        val latitude = securePreferences.getString(WidgetDataSource.KEY_LAST_LATITUDE)
+        val longitude = securePreferences.getString(WidgetDataSource.KEY_LAST_LONGITUDE)
+        return (latitude?.toDoubleOrNull() ?: return null) to
+            (longitude?.toDoubleOrNull() ?: return null)
     }
 
     /**
@@ -40,6 +66,7 @@ class WidgetUpdater @Inject constructor(
      * caller, which is usually a save flow the user is waiting on.
      */
     suspend fun requestUpdate() {
+        _version.update { it + 1 }
         try {
             NearbyLociWidget().updateAll(context)
         } catch (e: Exception) {

@@ -1,32 +1,23 @@
-FROM node:20-alpine AS builder
-
+# node:24-alpine, pinned by digest. Dependabot moves the tag and digest together.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 WORKDIR /app
+COPY package.json package-lock.json ./
 
-COPY package.json package-lock.json* ./
-RUN npm ci --production=false
-
+FROM base AS builder
+RUN npm ci
 COPY tsconfig.json ./
 COPY src/ ./src/
-
 RUN npm run build
 
-FROM node:20-alpine
-
-WORKDIR /app
-
-COPY package.json package-lock.json* ./
-RUN npm ci --production
-
+FROM base
+ENV NODE_ENV=production
+RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 COPY healthcheck.mjs ./
 
+USER node
 EXPOSE 3000
 
-ENV NODE_ENV=production
-
-# US-215: the image previously declared no HEALTHCHECK, so Docker could not tell a
-# wedged process from a healthy one. Uses node rather than curl because
-# node:20-alpine ships neither curl nor wget.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
     CMD ["node", "healthcheck.mjs"]
 

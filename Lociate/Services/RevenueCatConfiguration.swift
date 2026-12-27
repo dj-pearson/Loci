@@ -41,13 +41,21 @@ enum RevenueCatConfiguration {
         Purchases.configure(withAPIKey: apiKey)
     }
 
-    /// Sets the RevenueCat app user ID after authentication.
-    static func identify(userId: String) async throws {
-        _ = try await Purchases.shared.logIn(userId)
+    /// Ties purchases to the account. `userId` is the auth uid in lowercase; the server
+    /// matches webhook events on that exact string.
+    static func identify(userId: String) async throws -> CustomerInfo {
+        guard Purchases.shared.appUserID != userId else {
+            return try await Purchases.shared.customerInfo()
+        }
+        return try await Purchases.shared.logIn(userId).customerInfo
     }
 
-    /// Clears the RevenueCat user on sign-out.
-    static func resetUser() async throws {
-        _ = try await Purchases.shared.logOut()
+    /// Detaches purchases from the account on sign-out. RevenueCat reports an error when
+    /// nobody is logged in, so that case is answered directly.
+    static func resetUser() async throws -> CustomerInfo {
+        guard !Purchases.shared.isAnonymous else {
+            return try await Purchases.shared.customerInfo()
+        }
+        return try await Purchases.shared.logOut()
     }
 }

@@ -1,11 +1,12 @@
 #!/bin/bash
 # apply-migrations.sh — idempotent migration runner with applied-version tracking.
 #
-# US-214: docker-compose.prod.yml stopped bind-mounting backend/migrations and told
-# operators to apply them by hand, with no record of what had run. A partial or
-# double apply was easy and undetectable. This records every applied file with its
-# checksum, applies only what is pending, and refuses to continue if a file that
-# was already applied has since changed.
+# US-214: records every applied file with its checksum, applies only what is pending,
+# and refuses to continue if a file that was already applied has since changed.
+#
+# US-248: the `migrate` service in both compose files runs this on every deploy, after
+# GoTrue and storage-api have created their own tables. Run it by hand for --dry-run,
+# --status and --baseline.
 #
 # Usage:
 #   scripts/apply-migrations.sh                 # apply pending migrations
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS public.schema_migrations (
 );
 COMMENT ON TABLE public.schema_migrations IS
     'Applied migration ledger, maintained by scripts/apply-migrations.sh (US-214).';
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
 " >/dev/null
 
 if [ "$MODE" = "status" ]; then
@@ -154,6 +156,8 @@ if [ "$MODE" = "baseline" ]; then
 fi
 
 echo ""
+error_log="$(mktemp)"
+trap 'rm -f "$error_log"' EXIT
 for migration in "${pending[@]}"; do
     name="$(basename "$migration")"
     sum="$(checksum "$migration")"
@@ -164,19 +168,20 @@ for migration in "${pending[@]}"; do
     if "${PSQL[@]}" --quiet --single-transaction \
         -f "$migration" \
         -c "INSERT INTO public.schema_migrations (filename, checksum) VALUES ('$name', '$sum');" \
-        >/dev/null 2>"$MIGRATIONS_DIR/.apply-error.log"; then
+        >/dev/null 2>"$error_log"; then
         echo "ok"
     else
         echo "FAILED"
         echo "" >&2
-        cat "$MIGRATIONS_DIR/.apply-error.log" >&2
-        rm -f "$MIGRATIONS_DIR/.apply-error.log"
+        cat "$error_log" >&2
         echo "" >&2
         echo "Rolled back. No ledger row was written for $name." >&2
         exit 1
     fi
-    rm -f "$MIGRATIONS_DIR/.apply-error.log"
 done
+
+# PostgREST caches the schema; tell a running one to read it again.
+q "NOTIFY pgrst, 'reload schema';" >/dev/null
 
 echo ""
 echo "Applied ${#pending[@]} migration(s)."

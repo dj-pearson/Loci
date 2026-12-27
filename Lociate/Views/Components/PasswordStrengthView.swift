@@ -11,52 +11,52 @@ struct PasswordStrengthView: View {
     var body: some View {
         let (strength, requirements) = validation
 
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            // Strength bar
-            HStack(spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.xxs) {
                 ForEach(0..<4, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(index <= strength.rawValue ? strengthColor(strength) : Theme.textSecondary.opacity(0.2))
+                    Capsule()
+                        .fill(index <= strength.rawValue ? color(of: strength) : Palette.line)
                         .frame(height: 4)
                 }
                 Text(strength.label)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(strengthColor(strength))
-                    .frame(width: 50, alignment: .trailing)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.leading, Space.xxs)
             }
 
             // Requirement checklist
             VStack(alignment: .leading, spacing: 4) {
-                requirementRow("8+ characters", met: requirements.hasMinLength)
-                requirementRow("Uppercase letter", met: requirements.hasUppercase)
-                requirementRow("Lowercase letter", met: requirements.hasLowercase)
-                requirementRow("Number", met: requirements.hasDigit)
-                requirementRow("Special character", met: requirements.hasSpecialChar)
+                requirementRow(String(localized: "8+ characters"), met: requirements.hasMinLength)
+                requirementRow(String(localized: "Uppercase letter"), met: requirements.hasUppercase)
+                requirementRow(String(localized: "Lowercase letter"), met: requirements.hasLowercase)
+                requirementRow(String(localized: "Number"), met: requirements.hasDigit)
+                requirementRow(String(localized: "Special character"), met: requirements.hasSpecialChar)
                 if !requirements.isNotCommon && password.count >= 4 {
-                    requirementRow("Not a common password", met: false)
+                    requirementRow(String(localized: "Not a common password"), met: false)
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: password)
     }
 
     private func requirementRow(_ text: String, met: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: met ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 12))
-                .foregroundStyle(met ? Theme.success : Theme.textSecondary.opacity(0.5))
+        Label {
             Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(met ? Theme.textPrimary : Theme.textSecondary)
+                .foregroundStyle(met ? Palette.ink : Palette.inkSecondary)
+        } icon: {
+            Image(systemName: met ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(met ? Palette.success : Palette.inkSecondary)
         }
+        .font(.footnote)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityValue(met ? String(localized: "Done") : String(localized: "Missing"))
     }
 
-    private func strengthColor(_ strength: PasswordValidator.Strength) -> Color {
+    private func color(of strength: PasswordValidator.Strength) -> Color {
         switch strength {
-        case .weak: Theme.error
-        case .fair: Color.orange
-        case .good: Theme.warning
-        case .strong: Theme.success
+        case .weak: Palette.signal
+        case .fair, .good: Palette.caution
+        case .strong: Palette.success
         }
     }
 }

@@ -1,5 +1,4 @@
 import AuthenticationServices
-import CryptoKit
 import SwiftUI
 
 struct SignInView: View {
@@ -10,11 +9,9 @@ struct SignInView: View {
     @State private var password = ""
     @State private var showSignUp = false
     @State private var showResetPassword = false
+    /// Set after asking for an email, and shows where to look for it.
+    @State private var sentLink: SentLink?
     @State private var showError = false
-    // US-147: Password visibility toggle
-    @State private var isPasswordVisible = false
-    // US-147: Error shake animation
-    @State private var errorShakeOffset: CGFloat = 0
     // US-175: Raw Apple Sign In nonce (SHA256 sent on request, raw sent to Supabase)
     @State private var currentAppleNonce: String?
 
@@ -24,169 +21,58 @@ struct SignInView: View {
         case email, password
     }
 
+    private struct SentLink: Identifiable {
+        let email: String
+        let purpose: AccountLink.Purpose
+        var id: String { purpose.rawValue + email }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    // Header
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 64))
-                            .foregroundStyle(Theme.primary)
+                VStack(spacing: Space.md) {
+                    ScreenHeader(
+                        title: String(localized: "Sign in to Lociate"),
+                        text: String(localized: "Sync your notes across devices and share with family.")
+                    )
 
-                        Text(String(localized: "Sign in to Lociate"))
-                            .font(Theme.Typography.largeTitle)
-
-                        Text(String(localized: "Sync your notes across devices and share with family."))
-                            .font(Theme.Typography.body)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.top, Theme.Spacing.xl)
-
-                    // Apple Sign In
                     SignInWithAppleButton(.signIn) { request in
                         request.requestedScopes = [.fullName, .email]
                         // US-175: SHA256-hashed nonce on the request; raw nonce is
                         // forwarded to Supabase for replay-attack protection.
-                        let nonce = Self.randomNonceString()
+                        let nonce = AppleNonce.make()
                         currentAppleNonce = nonce
-                        request.nonce = Self.sha256(nonce)
+                        request.nonce = AppleNonce.hash(nonce)
                     } onCompletion: { result in
                         handleAppleSignIn(result)
                     }
-                    .signInWithAppleButtonStyle(.black)
-                    .frame(height: 50)
-                    .cornerRadius(Theme.CornerRadius.medium)
-                    .disabled(authService.isLoading)
+                    .appleButtonLook()
 
-                    dividerRow
+                    Text(String(localized: "or"))
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.inkSecondary)
 
-                    // Email/Password Form
-                    VStack(spacing: Theme.Spacing.md) {
-                        // US-147: Auto-focus email field
-                        TextField(String(localized: "Email"), text: $email)
-                            .textFieldStyle(.roundedBorder)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .focused($focusedField, equals: .email)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .password }
-                            .disabled(authService.isLoading)
+                    fields
+                    attemptNotice
 
-                        // US-147: Password field with visibility toggle
-                        HStack {
-                            Group {
-                                if isPasswordVisible {
-                                    TextField(String(localized: "Password"), text: $password)
-                                        .textContentType(.password)
-                                } else {
-                                    SecureField(String(localized: "Password"), text: $password)
-                                        .textContentType(.password)
-                                }
-                            }
-                            .focused($focusedField, equals: .password)
-                            .submitLabel(.go)
-                            .onSubmit { submitSignIn() }
-                            .disabled(authService.isLoading)
-
-                            Button {
-                                isPasswordVisible.toggle()
-                            } label: {
-                                Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .disabled(authService.isLoading)
-                        }
-                        .textFieldStyle(.roundedBorder)
-
-                        // US-143: Lockout indicator
-                        if authService.loginAttemptTracker.isLockedOut {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                Image(systemName: "lock.fill")
-                                    .foregroundStyle(Theme.error)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(String(localized: "Account temporarily locked"))
-                                        .font(Theme.Typography.caption)
-                                        .foregroundStyle(Theme.error)
-                                    Text(String(localized: "Try again in \(authService.loginAttemptTracker.formattedTime(authService.loginAttemptTracker.remainingLockoutSeconds))"))
-                                        .font(Theme.Typography.caption)
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
-                                Spacer()
-                            }
-                            .padding(Theme.Spacing.sm)
-                            .background(Theme.error.opacity(0.1))
-                            .cornerRadius(Theme.CornerRadius.small)
-                        }
-
-                        // US-143: Failed attempt warning (before lockout)
-                        if authService.loginAttemptTracker.failedAttemptCount > 0 && !authService.loginAttemptTracker.isLockedOut {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(Theme.warning)
-                                Text(String(localized: "failed_attempt_count", count: authService.loginAttemptTracker.failedAttemptCount))
-                                    .font(Theme.Typography.caption)
-                                    .foregroundStyle(Theme.warning)
-                                Spacer()
-                            }
-                            .padding(Theme.Spacing.sm)
-                            .background(Theme.warning.opacity(0.1))
-                            .cornerRadius(Theme.CornerRadius.small)
-                            // US-147: Shake animation on error
-                            .offset(x: errorShakeOffset)
-                        }
-
-                        Button {
-                            submitSignIn()
-                        } label: {
-                            if authService.isLoading {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                            } else {
-                                Text(String(localized: "Sign In"))
-                                    .font(Theme.Typography.headline)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.primary)
-                        .disabled(email.isEmpty || password.isEmpty || authService.isLoading || authService.loginAttemptTracker.isLockedOut)
+                    Button {
+                        submitSignIn()
+                    } label: {
+                        BusyLabel(title: String(localized: "Sign In"), isBusy: authService.isLoading)
                     }
+                    .buttonStyle(.primary)
+                    .disabled(email.isEmpty || password.isEmpty || authService.loginAttemptTracker.isLockedOut)
 
-                    // Links
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Button(String(localized: "Forgot Password?")) {
-                            showResetPassword = true
-                        }
-                        .font(Theme.Typography.caption)
-                        .disabled(authService.isLoading)
-
-                        // US-143: Password reset suggestion after many failures
-                        if authService.loginAttemptTracker.shouldSuggestPasswordReset {
-                            Text(String(localized: "Having trouble? Try resetting your password."))
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.primary)
-                        }
-
-                        HStack {
-                            Text(String(localized: "Don't have an account?"))
-                                .foregroundStyle(Theme.textSecondary)
-                            Button(String(localized: "Sign Up")) {
-                                showSignUp = true
-                            }
-                            .disabled(authService.isLoading)
-                        }
-                        .font(Theme.Typography.body)
-                    }
+                    links
                 }
-                .padding(.horizontal, Theme.Spacing.lg)
+                .disabled(authService.isLoading)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, Space.lg)
             }
+            .onPaper()
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -197,12 +83,17 @@ struct SignInView: View {
             .sheet(isPresented: $showSignUp) {
                 SignUpView()
             }
+            .sheet(item: $sentLink) { link in
+                NavigationStack {
+                    CheckYourEmailView(email: link.email, purpose: link.purpose) {
+                        sentLink = nil
+                    }
+                }
+            }
             .alert(String(localized: "Reset Password"), isPresented: $showResetPassword) {
                 TextField(String(localized: "Email"), text: $email)
                 Button(String(localized: "Send Reset Link")) {
-                    Task {
-                        try? await authService.resetPassword(email: email)
-                    }
+                    Task { await requestReset() }
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {}
             } message: {
@@ -223,27 +114,85 @@ struct SignInView: View {
                     }
                 }
             }
-            // US-147: Auto-focus email field on appear
-            .onAppear {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    focusedField = .email
-                }
-            }
+        }
+        .makesWayForLinks()
+    }
+
+    private var fields: some View {
+        VStack(spacing: Space.sm) {
+            TextField(String(localized: "Email"), text: $email)
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .focused($focusedField, equals: .email)
+                .submitLabel(.next)
+                .onSubmit { focusedField = .password }
+                .field()
+
+            PasswordField(
+                title: String(localized: "Password"),
+                text: $password,
+                contentType: .password,
+                focus: $focusedField,
+                field: .password
+            )
+            .submitLabel(.go)
+            .onSubmit { submitSignIn() }
         }
     }
 
-    private var dividerRow: some View {
-        HStack {
-            Rectangle()
-                .frame(height: 1)
-                .foregroundStyle(Theme.textSecondary.opacity(0.3))
-            Text(String(localized: "or"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-            Rectangle()
-                .frame(height: 1)
-                .foregroundStyle(Theme.textSecondary.opacity(0.3))
+    /// US-143: What wrong passwords have led to.
+    @ViewBuilder
+    private var attemptNotice: some View {
+        let tracker = authService.loginAttemptTracker
+        if tracker.isLockedOut {
+            Notice(
+                systemImage: "lock.fill",
+                title: String(localized: "Account temporarily locked"),
+                text: lockoutRemainingText
+            )
+            .floatingCard()
+        } else if tracker.failedAttemptCount > 0 {
+            Notice(
+                systemImage: "exclamationmark.triangle.fill",
+                title: String(localized: "failed_attempt_count", count: tracker.failedAttemptCount),
+                text: String(localized: "Having trouble? Try resetting your password.")
+            )
+            .floatingCard()
         }
+    }
+
+    private var links: some View {
+        VStack(spacing: 0) {
+            Button(String(localized: "Forgot Password?")) {
+                showResetPassword = true
+            }
+            .frame(minHeight: TapTarget.minimum)
+
+            Button(String(localized: "Create an Account")) {
+                showSignUp = true
+            }
+            .frame(minHeight: TapTarget.minimum)
+        }
+        .font(.body.weight(.medium))
+    }
+
+    private func requestReset() async {
+        do {
+            try await authService.resetPassword(email: email)
+            sentLink = SentLink(email: email, purpose: .resetPassword)
+        } catch {
+            HapticManager.delete()
+            showError = true
+        }
+    }
+
+    /// "Try again in 4:32" — hoisted out of the view body, where the doubly-qualified
+    /// tracker reference made the line unreadable.
+    private var lockoutRemainingText: String {
+        let tracker = authService.loginAttemptTracker
+        return String(localized: "Try again in \(tracker.formattedTime(tracker.remainingLockoutSeconds))")
     }
 
     private func handleAppleSignIn(_ result: Result<ASAuthorization, Error>) {
@@ -262,39 +211,14 @@ struct SignInView: View {
                     showError = true
                 }
             }
-        case .failure:
+        case .failure(let error):
             currentAppleNonce = nil
+            // Closing Apple's sheet is not an error.
+            guard (error as? ASAuthorizationError)?.code != .canceled else { return }
+            authService.reportValidationError(AuthError.invalidCredential.localizedDescription)
             HapticManager.delete()
             showError = true
         }
-    }
-
-    // MARK: - US-175: Apple Sign In Nonce
-
-    /// Generates a cryptographically random URL-safe nonce string. Uses SecRandomCopyBytes
-    /// so we never expose a predictable or low-entropy value to the identity provider.
-    private static func randomNonceString(length: Int = 32) -> String {
-        precondition(length > 0)
-        let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-._")
-        var result = ""
-        var remaining = length
-        while remaining > 0 {
-            var randoms = [UInt8](repeating: 0, count: 16)
-            let status = SecRandomCopyBytes(kSecRandomDefault, randoms.count, &randoms)
-            precondition(status == errSecSuccess, "Unable to generate secure random bytes")
-            for byte in randoms where remaining > 0 {
-                if byte < charset.count {
-                    result.append(charset[Int(byte)])
-                    remaining -= 1
-                }
-            }
-        }
-        return result
-    }
-
-    private static func sha256(_ input: String) -> String {
-        let digest = SHA256.hash(data: Data(input.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     // US-147: Submit via button or keyboard return key
@@ -309,28 +233,11 @@ struct SignInView: View {
     private func signInWithEmail() async {
         do {
             try await authService.signIn(email: email, password: password)
+        } catch AuthError.emailNotConfirmed {
+            sentLink = SentLink(email: email, purpose: .confirmEmail)
         } catch {
-            // US-147: Haptic error feedback + shake animation
             HapticManager.delete()
-            triggerShakeAnimation()
             showError = true
-        }
-    }
-
-    // US-147: Error shake animation
-    private func triggerShakeAnimation() {
-        withAnimation(.default) { errorShakeOffset = 10 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            withAnimation(.default) { errorShakeOffset = -10 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            withAnimation(.default) { errorShakeOffset = 8 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            withAnimation(.default) { errorShakeOffset = -5 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            withAnimation(.default) { errorShakeOffset = 0 }
         }
     }
 }
@@ -344,9 +251,8 @@ struct SignUpView: View {
     @State private var confirmPassword = ""
     @State private var displayName = ""
     @State private var showError = false
-    // US-147: Password visibility toggles
-    @State private var isPasswordVisible = false
-    @State private var isConfirmPasswordVisible = false
+    /// True once the account needs only its email confirmed.
+    @State private var isWaitingForConfirmation = false
 
     @FocusState private var focusedField: SignUpField?
 
@@ -370,166 +276,110 @@ struct SignUpView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "person.badge.plus")
-                            .font(.system(size: 48))
-                            .foregroundStyle(Theme.primary)
-
-                        Text(String(localized: "Create Account"))
-                            .font(Theme.Typography.title)
-                    }
-                    .padding(.top, Theme.Spacing.xl)
-
-                    VStack(spacing: Theme.Spacing.md) {
-                        // US-147: Return key flows display name → email → password → confirm → submit
-                        TextField(String(localized: "Display Name"), text: $displayName)
-                            .textFieldStyle(.roundedBorder)
-                            .textContentType(.name)
-                            .focused($focusedField, equals: .displayName)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .email }
-                            .disabled(authService.isLoading)
-
-                        TextField(String(localized: "Email"), text: $email)
-                            .textFieldStyle(.roundedBorder)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .focused($focusedField, equals: .email)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .password }
-                            .disabled(authService.isLoading)
-
-                        // US-147: Password with visibility toggle
-                        HStack {
-                            Group {
-                                if isPasswordVisible {
-                                    TextField(String(localized: "Password"), text: $password)
-                                        .textContentType(.newPassword)
-                                } else {
-                                    SecureField(String(localized: "Password"), text: $password)
-                                        .textContentType(.newPassword)
-                                }
-                            }
-                            .focused($focusedField, equals: .password)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .confirmPassword }
-                            .disabled(authService.isLoading)
-
-                            Button {
-                                isPasswordVisible.toggle()
-                            } label: {
-                                Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .disabled(authService.isLoading)
-                        }
-                        .textFieldStyle(.roundedBorder)
-
-                        // US-144: Password strength indicator
-                        if !password.isEmpty {
-                            PasswordStrengthView(password: password)
-                        }
-
-                        // US-147: Confirm password with visibility toggle and match indicator
-                        HStack {
-                            Group {
-                                if isConfirmPasswordVisible {
-                                    TextField(String(localized: "Confirm Password"), text: $confirmPassword)
-                                        .textContentType(.newPassword)
-                                } else {
-                                    SecureField(String(localized: "Confirm Password"), text: $confirmPassword)
-                                        .textContentType(.newPassword)
-                                }
-                            }
-                            .focused($focusedField, equals: .confirmPassword)
-                            .submitLabel(.go)
-                            .onSubmit { submitSignUp() }
-                            .disabled(authService.isLoading)
-
-                            Button {
-                                isConfirmPasswordVisible.toggle()
-                            } label: {
-                                Image(systemName: isConfirmPasswordVisible ? "eye.slash" : "eye")
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .disabled(authService.isLoading)
-
-                            if !confirmPassword.isEmpty {
-                                Image(systemName: passwordsMatch ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundStyle(passwordsMatch ? Theme.success : Theme.error)
-                                    .font(.system(size: 18))
-                            }
-                        }
-                        .textFieldStyle(.roundedBorder)
-
-                        if !confirmPassword.isEmpty && !passwordsMatch {
-                            Text(String(localized: "Passwords do not match"))
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.error)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        Button {
-                            submitSignUp()
-                        } label: {
-                            if authService.isLoading {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                            } else {
-                                Text(String(localized: "Create Account"))
-                                    .font(Theme.Typography.headline)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.primary)
-                        .disabled(!canSubmit)
-                    }
-
-                    HStack {
-                        Text(String(localized: "Already have an account?"))
-                            .foregroundStyle(Theme.textSecondary)
-                        Button(String(localized: "Sign In")) { dismiss() }
-                            .disabled(authService.isLoading)
-                    }
-                    .font(Theme.Typography.body)
-                }
-                .padding(.horizontal, Theme.Spacing.lg)
+            if isWaitingForConfirmation {
+                CheckYourEmailView(email: email, purpose: .confirmEmail) { dismiss() }
+            } else {
+                form
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { dismiss() }
-                        .disabled(authService.isLoading)
+        }
+        .onChange(of: authService.isAuthenticated) { _, isAuth in
+            if isAuth {
+                focusedField = nil
+                HapticManager.saveSuccess()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    dismiss()
                 }
             }
-            .alert(String(localized: "Error"), isPresented: $showError) {
-                Button(String(localized: "OK")) {}
-            } message: {
-                Text(authService.errorMessage ?? String(localized: "An error occurred."))
-            }
-            .onChange(of: authService.isAuthenticated) { _, isAuth in
-                if isAuth {
-                    focusedField = nil
-                    HapticManager.saveSuccess()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        dismiss()
-                    }
+        }
+        .makesWayForLinks(hasUnsavedWork: !password.isEmpty && !isWaitingForConfirmation)
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(spacing: Space.sm) {
+                ScreenHeader(
+                    title: String(localized: "Create Account"),
+                    text: String(localized: "Your notes stay yours. You choose what your family sees.")
+                )
+
+                // US-147: Return goes from field to field, then submits.
+                TextField(String(localized: "Display Name"), text: $displayName)
+                    .textContentType(.name)
+                    .focused($focusedField, equals: .displayName)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .email }
+                    .field()
+
+                TextField(String(localized: "Email"), text: $email)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($focusedField, equals: .email)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .password }
+                    .field()
+
+                PasswordField(
+                    title: String(localized: "Password"),
+                    text: $password,
+                    contentType: .newPassword,
+                    focus: $focusedField,
+                    field: .password
+                )
+                .submitLabel(.next)
+                .onSubmit { focusedField = .confirmPassword }
+
+                // US-144: Password strength indicator
+                if !password.isEmpty {
+                    PasswordStrengthView(password: password)
+                }
+
+                PasswordField(
+                    title: String(localized: "Confirm Password"),
+                    text: $confirmPassword,
+                    contentType: .newPassword,
+                    focus: $focusedField,
+                    field: .confirmPassword
+                )
+                .submitLabel(.go)
+                .onSubmit { submitSignUp() }
+
+                if !confirmPassword.isEmpty && !passwordsMatch {
+                    Text(String(localized: "Passwords do not match"))
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.signal)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .onAppear {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    focusedField = .displayName
-                }
+            .disabled(authService.isLoading)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Space.lg)
+            .padding(.bottom, Space.lg)
+        }
+        .onPaper()
+        .scrollDismissesKeyboard(.interactively)
+        .pinnedActions {
+            Button {
+                submitSignUp()
+            } label: {
+                BusyLabel(title: String(localized: "Create Account"), isBusy: authService.isLoading)
             }
+            .buttonStyle(.primary)
+            .disabled(!canSubmit)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(String(localized: "Cancel")) { dismiss() }
+                    .disabled(authService.isLoading)
+            }
+        }
+        .alert(String(localized: "Error"), isPresented: $showError) {
+            Button(String(localized: "OK")) {}
+        } message: {
+            Text(authService.errorMessage ?? String(localized: "An error occurred."))
         }
     }
 
@@ -543,22 +393,43 @@ struct SignUpView: View {
     private func signUp() async {
         // US-144: Validate password strength before submitting
         guard passwordMeetsMinimum else {
-            authService.errorMessage = AuthError.passwordTooWeak.localizedDescription
+            authService.reportValidationError(AuthError.passwordTooWeak.localizedDescription)
             HapticManager.delete()
             showError = true
             return
         }
         guard passwordsMatch else {
-            authService.errorMessage = AuthError.passwordsDoNotMatch.localizedDescription
+            authService.reportValidationError(AuthError.passwordsDoNotMatch.localizedDescription)
             HapticManager.delete()
             showError = true
             return
         }
         do {
-            try await authService.signUp(email: email, password: password, displayName: displayName)
+            let result = try await authService.signUp(email: email, password: password, displayName: displayName)
+            isWaitingForConfirmation = result == .confirmationRequired
         } catch {
             HapticManager.delete()
             showError = true
         }
+    }
+}
+
+extension View {
+    /// Apple's button in the size of the app's own.
+    func appleButtonLook() -> some View {
+        modifier(AppleButtonLook())
+    }
+}
+
+private struct AppleButtonLook: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            // Apple's button keeps the style it was made with.
+            .id(colorScheme)
+            .frame(height: 50)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 }

@@ -5,7 +5,6 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>app.lociate.ios.sync</string>
-		<string>app.lociate.ios.geofence-refresh</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
@@ -23,8 +22,15 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Lociate uses Face ID to keep your notes locked, and to check it's you before exporting them.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Lociate needs your location to pin voice notes to places and notify you when you return.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>PinNote</key>
+		<string>Lociate needs your precise location to pin this note to the right spot.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Lociate needs your location to pin voice notes to places you visit.</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -51,5 +57,9 @@
 		<key>ImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Overpass-Bold.ttf</string>
+	</array>
 </dict>
 </plist>

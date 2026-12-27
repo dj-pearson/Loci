@@ -9,7 +9,6 @@ enum AnalyticsEvent: String {
     case appLaunch = "app_launch"
     case locusCreated = "locus_created"
     case locusViewed = "locus_viewed"
-    case locusTriggered = "locus_triggered"
     case recordingStarted = "recording_started"
     case recordingCompleted = "recording_completed"
     case searchPerformed = "search_performed"
@@ -17,12 +16,13 @@ enum AnalyticsEvent: String {
     case householdJoined = "household_joined"
     case paywallShown = "paywall_shown"
     case subscriptionPurchased = "subscription_purchased"
-    case subscriptionCancelled = "subscription_cancelled"
     case geofenceTriggered = "geofence_triggered"
+    case integrityCheckFailed = "integrity_check_failed"
 }
 
 // MARK: - Analytics Service
 
+@MainActor
 @Observable
 final class AnalyticsService {
     static let shared = AnalyticsService()
@@ -31,10 +31,17 @@ final class AnalyticsService {
     private static let optOutKey = "lociate_analytics_opt_out"
     private let logger = Logger(subsystem: "app.lociate.ios", category: "Analytics")
 
+    /// Stored so `@Observable` tracks it; written through to UserDefaults.
     var isOptedOut: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.optOutKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.optOutKey) }
+        didSet { defaults.set(isOptedOut, forKey: Self.optOutKey) }
     }
+
+    private let defaults: UserDefaults
+    /// Hash of the signed-in user, kept so `configure()` can apply it: the session is
+    /// often restored before the SDK is ready.
+    @ObservationIgnored private(set) var userHash: String?
+    /// Test hook: sees every event that is not dropped by the opt-out.
+    @ObservationIgnored private let onTrack: ((AnalyticsEvent, [String: String]) -> Void)?
 
     private var isDebug: Bool {
         #if DEBUG
@@ -44,11 +51,20 @@ final class AnalyticsService {
         #endif
     }
 
-    private init() {}
+    init(
+        defaults: UserDefaults = .standard,
+        onTrack: ((AnalyticsEvent, [String: String]) -> Void)? = nil
+    ) {
+        self.defaults = defaults
+        self.onTrack = onTrack
+        isOptedOut = defaults.bool(forKey: Self.optOutKey)
+    }
 
     // MARK: - Configuration
 
     func configure() {
+        // Also called when the user turns statistics back on.
+        guard !isConfigured else { return }
         guard !isOptedOut else {
             logger.info("Analytics opted out, skipping configuration")
             return
@@ -67,6 +83,9 @@ final class AnalyticsService {
         } else {
             TelemetryDeck.initialize(config: .init(appID: Self.appID))
             isConfigured = true
+            if let userHash {
+                TelemetryDeck.updateDefaultUserID(to: userHash)
+            }
             logger.info("TelemetryDeck configured for production")
         }
     }
@@ -79,10 +98,11 @@ final class AnalyticsService {
 
     func track(_ event: AnalyticsEvent, parameters: [String: String] = [:]) {
         guard !isOptedOut else { return }
+        onTrack?(event, parameters)
 
         if isDebug {
             let params = parameters.isEmpty ? "" : " \(parameters)"
-            logger.debug("📊 [Analytics] \(event.rawValue)\(params)")
+            logger.debug("[Analytics] \(event.rawValue)\(params)")
             return
         }
 
@@ -94,10 +114,6 @@ final class AnalyticsService {
 
     func trackLocusCreated(category: String) {
         track(.locusCreated, parameters: ["category": category])
-    }
-
-    func trackLocusTriggered() {
-        track(.locusTriggered)
     }
 
     func trackRecordingStarted() {
@@ -128,10 +144,6 @@ final class AnalyticsService {
         track(.subscriptionPurchased)
     }
 
-    func trackSubscriptionCancelled() {
-        track(.subscriptionCancelled)
-    }
-
     func trackAppLaunch() {
         track(.appLaunch)
     }
@@ -149,35 +161,26 @@ final class AnalyticsService {
     /// Sets the TelemetryDeck user identifier as a SHA-256 hash of the user ID.
     /// No raw PII is sent to analytics.
     func setUser(id: String) {
-        let hashed = SHA256.hash(data: Data(id.utf8))
-            .compactMap { String(format: "%02x", $0) }
+        let hashed = SHA256.hash(data: Data(id.lowercased().utf8))
+            .map { String(format: "%02x", $0) }
             .joined()
-
-        if isDebug {
-            logger.debug("📊 [Analytics] User set: \(hashed.prefix(12))...")
-            return
-        }
+        userHash = hashed
 
         // US-199: the crash reporter uses the same hashed identity, so a crash and
         // the analytics trail leading to it can be correlated without either
         // holding a raw user id.
         CrashReportingService.setUser(hashedId: hashed)
 
-        guard isConfigured else { return }
-        // Only the hash is ever sent — never the raw Supabase user id, and never
-        // an email address.
-        TelemetryDeck.updateDefaultUser(to: hashed)
+        guard !isDebug, isConfigured else { return }
+        // Only the hash is ever sent, never the raw Supabase user id or an email address.
+        TelemetryDeck.updateDefaultUserID(to: hashed)
     }
 
     func clearUser() {
+        userHash = nil
         CrashReportingService.setUser(hashedId: nil)
 
-        if isDebug {
-            logger.debug("📊 [Analytics] User cleared")
-            return
-        }
-
-        guard isConfigured else { return }
-        TelemetryDeck.updateDefaultUser(to: nil)
+        guard !isDebug, isConfigured else { return }
+        TelemetryDeck.updateDefaultUserID(to: nil)
     }
 }

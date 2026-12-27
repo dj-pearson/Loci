@@ -6,28 +6,28 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.lociate.android.data.remote.api.ApiException
+import app.lociate.android.data.remote.api.ApiFailure
 import app.lociate.android.data.remote.api.SyncRepository
 import app.lociate.android.data.remote.api.SyncUploadResult
+import app.lociate.android.util.CrashReporting
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import timber.log.Timber
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import timber.log.Timber
 
 /**
- * WorkManager-based background sync worker.
- * Uploads unsynced loci to Supabase when network is available.
- * Compatible with Doze mode — uses WorkManager instead of AlarmManager.
+ * Runs [SyncRepository.sync] in the background (US-194, US-325).
  *
- * US-194: this used to fetch the unsynced rows and mark every one of them
- * SYNCED without uploading anything, so a paying user's notes never left the
- * device while the app reported them backed up. The upload now goes through
- * [SyncRepository], which only advances the sync status once both the audio
- * object and the row have landed.
+ * Everything the pass does happens in the repository; this only tells WorkManager whether
+ * to repeat it.
  */
 @HiltWorker
 class SyncWorker @AssistedInject constructor(
@@ -38,33 +38,29 @@ class SyncWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val outcome: SyncUploadResult? = try {
-            val result = syncRepository.uploadUnsynced()
-            result.exceptionOrNull()?.let { Timber.e(it, "Sync upload returned a failure") }
-            result.getOrNull()
+            syncRepository.sync()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            Timber.w("Sync stopped: ${e.message}")
+            if (e.failure == ApiFailure.SESSION_ENDED) return Result.failure()
+            null
         } catch (e: Exception) {
             Timber.e(e, "Sync failed")
+            CrashReporting.captureException(e, mapOf("operation" to "sync"))
             null
         }
 
         return when (SyncDecision.from(outcome, runAttemptCount)) {
-            SyncDecision.SUCCESS -> {
-                Timber.d("Sync completed")
-                Result.success()
-            }
-            SyncDecision.RETRY -> {
-                Timber.w("Sync incomplete — scheduling a retry (attempt $runAttemptCount)")
-                Result.retry()
-            }
-            SyncDecision.FAILURE -> {
-                Timber.e("Sync failed after $runAttemptCount attempts — giving up")
-                Result.failure()
-            }
+            SyncDecision.SUCCESS -> Result.success()
+            SyncDecision.RETRY -> Result.retry()
+            SyncDecision.FAILURE -> Result.failure()
         }
     }
 
     companion object {
         private const val SYNC_WORK_NAME = "loci_periodic_sync"
-        private const val SYNC_ONCE_TAG = "loci_sync_once"
+        private const val SYNC_ONCE_NAME = "loci_sync_once"
         const val MAX_ATTEMPTS = 3
 
         private val networkConstraints = Constraints.Builder()
@@ -93,25 +89,22 @@ class SyncWorker @AssistedInject constructor(
             Timber.d("Periodic sync scheduled")
         }
 
-        /**
-         * Trigger a one-time sync immediately (e.g., on pull-to-refresh).
-         */
-        fun syncNow(context: Context) {
+        /** @see SyncScheduler */
+        fun syncNow(context: Context, isUserWaiting: Boolean) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(networkConstraints)
-                .addTag(SYNC_ONCE_TAG)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-
-            WorkManager.getInstance(context).enqueue(request)
-            Timber.d("One-time sync triggered")
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                SYNC_ONCE_NAME,
+                if (isUserWaiting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                request
+            )
         }
 
-        /**
-         * Cancel all sync work.
-         */
+        /** After account deletion there is nothing left to sync, or to sync with. */
         fun cancelSync(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(SYNC_WORK_NAME)
-            Timber.d("Sync work cancelled")
+            WorkManager.getInstance(context).cancelUniqueWork(SYNC_ONCE_NAME)
         }
     }
 }

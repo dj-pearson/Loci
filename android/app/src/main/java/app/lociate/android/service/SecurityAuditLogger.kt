@@ -18,7 +18,12 @@ enum class SecurityAuditEvent(val rawValue: String) {
     SESSION_EXPIRED("session_expired"),
     ACCOUNT_DELETED("account_deleted"),
     BIOMETRIC_UNLOCK("biometric_unlock"),
-    BIOMETRIC_FAILURE("biometric_failure"),
+    BIOMETRIC_FAILURE("biometric_failure");
+
+    companion object {
+        /** Null for an event only a newer version of the app knows. */
+        fun fromRawValue(value: String): SecurityAuditEvent? = entries.find { it.rawValue == value }
+    }
 }
 
 /**

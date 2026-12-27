@@ -1,162 +1,148 @@
 import SwiftUI
-import UIKit
 
-/// Premium hero record button (US-166).
-///
-/// The button is the most important interaction in Lociate, so it gets the
-/// richest motion treatment in the app:
-///   * Idle state: gradient fill with a breathing primary halo and a soft
-///     pulsing ring driven by the ``DesignSystem.Motion.gentle`` spring.
-///   * Active state: warm record gradient, an amplitude-driven ring that
-///     expands in real time, and a static inner "stop" glyph that springs in.
-///   * Press feedback: snappy scale-down using ``DesignSystem.Motion.snappy``
-///     and a two-beat ``HapticManager.recordStartSequence`` haptic.
-///   * Reduce Motion: all infinite animations fall back to static glow rings
-///     and opacity-only feedback so the button remains delightful without
-///     motion sickness risk.
+/// The round microphone button. Blue when idle, red while recording.
 struct RecordButton: View {
     let isRecording: Bool
-    let amplitude: Float
+    var size: CGFloat = 76
     let action: () -> Void
 
-    @State private var isPulsing = false
-    @State private var isPressed = false
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let buttonSize: CGFloat = 88
-    private let maxRingExpansion: CGFloat = 52
-
     var body: some View {
-        Button {
-            if isRecording {
-                HapticManager.recordStop()
-            } else {
-                HapticManager.recordStartSequence()
-            }
-            action()
-        } label: {
-            ZStack {
-                // Outer breathing halo (idle) — premium depth cue.
-                if !isRecording {
-                    Circle()
-                        .fill(DesignSystem.Gradients.primaryHalo)
-                        .frame(width: buttonSize + 120, height: buttonSize + 120)
-                        .scaleEffect(reduceMotion ? 1.0 : (isPulsing ? 1.08 : 0.96))
-                        .opacity(reduceMotion ? 0.6 : (isPulsing ? 0.35 : 0.7))
-                        .animation(
-                            reduceMotion
-                                ? nil
-                                : DesignSystem.Motion.gentle.repeatForever(autoreverses: true),
-                            value: isPulsing
-                        )
-                        .allowsHitTesting(false)
+        Button(action: action) {
+            Circle()
+                .fill(isRecording ? Palette.signal : Palette.brand)
+                .frame(width: size, height: size)
+                .overlay {
+                    if isRecording {
+                        RoundedRectangle(cornerRadius: size * 0.04, style: .continuous)
+                            .frame(width: size * 0.26, height: size * 0.26)
+                    } else {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: size * 0.38, weight: .medium))
+                    }
                 }
-
-                // Amplitude ring (recording state).
-                if isRecording {
-                    Circle()
-                        .stroke(
-                            DesignSystem.Gradients.record,
-                            lineWidth: 4
-                        )
-                        .frame(width: amplitudeRingSize, height: amplitudeRingSize)
-                        .opacity(reduceMotion
-                                 ? Double(min(max(amplitude, 0.25), 1.0))
-                                 : 0.85)
-                        .animation(reduceMotion ? nil : DesignSystem.Motion.amplitude,
-                                   value: amplitude)
-                }
-
-                // Main circle with gradient fill + layered elevation.
-                Circle()
-                    .fill(isRecording
-                          ? DesignSystem.Gradients.record
-                          : DesignSystem.Gradients.primary)
-                    .frame(width: buttonSize, height: buttonSize)
-                    .elevation(.level3)
-                    .overlay(
-                        // Glossy top highlight for premium feel.
-                        Circle()
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(0.45),
-                                        Color.white.opacity(0.05)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 1.5
-                            )
-                            .frame(width: buttonSize, height: buttonSize)
-                    )
-                    .animation(reduceMotion ? nil : DesignSystem.Motion.smooth,
-                               value: isRecording)
-
-                // Icon — mic (idle) ↔ stop square (recording).
-                ZStack {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 32, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .opacity(isRecording ? 0 : 1)
-                        .scaleEffect(isRecording ? 0.4 : 1)
-
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(.white)
-                        .frame(width: 26, height: 26)
-                        .opacity(isRecording ? 1 : 0)
-                        .scaleEffect(isRecording ? 1 : 0.4)
-                }
-                .animation(reduceMotion ? nil : DesignSystem.Motion.bouncy,
-                           value: isRecording)
-            }
+                .foregroundStyle(Palette.onBrand)
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isPressed ? 0.92 : 1.0)
-        .animation(reduceMotion ? nil : DesignSystem.Motion.snappy, value: isPressed)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !isPressed { isPressed = true } }
-                .onEnded { _ in isPressed = false }
-        )
+        .buttonStyle(PressedButtonStyle())
         .accessibilityLabel(isRecording
             ? String(localized: "Stop recording")
             : String(localized: "Record voice note"))
-        .accessibilityHint(isRecording
-            ? String(localized: "Double tap to stop recording")
-            : String(localized: "Double tap to start recording"))
-        .accessibilityAddTraits(.isButton)
-        .onAppear {
-            if !isRecording {
-                isPulsing = true
-            }
-        }
-        .onChange(of: isRecording) { _, newValue in
-            isPulsing = !newValue
-        }
+    }
+}
+
+private struct PressedButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+    }
+}
+
+/// The record button with the sound waves of the app icon, which move with the voice.
+struct RecordControl: View {
+    let isRecording: Bool
+    /// Loudness from 0 to 1.
+    let level: Float
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var reach: CGFloat {
+        isRecording && !reduceMotion ? CGFloat(min(max(level, 0), 1)) : 0
     }
 
-    // MARK: - Computed Properties
+    var body: some View {
+        ZStack {
+            waves(radius: 62 + 10 * reach, opacity: 0.75)
+            waves(radius: 82 + 20 * reach, opacity: 0.4)
+            RecordButton(isRecording: isRecording, size: 96) {
+                // Before the microphone is on: iOS keeps the phone still while recording.
+                if !isRecording { HapticManager.recordStart() }
+                action()
+            }
+            .onChange(of: isRecording) { _, isRecording in
+                if !isRecording { HapticManager.recordStop() }
+            }
+        }
+        // Follows the voice, so it is short and has no rhythm of its own.
+        .animation(.easeOut(duration: 0.09), value: reach)
+        .frame(width: 216, height: 112)
+    }
 
-    /// Maps amplitude (0...1) to a ring diameter that expands around the
-    /// button. Clamped to ``maxRingExpansion`` so the ring never overflows
-    /// its container regardless of input spikes.
-    private var amplitudeRingSize: CGFloat {
-        let normalized = CGFloat(min(max(amplitude, 0), 1))
-        let base = buttonSize + 18
-        return base + maxRingExpansion * normalized
+    private func waves(radius: CGFloat, opacity: Double) -> some View {
+        SoundWaves(radius: radius)
+            .stroke(
+                (isRecording ? Palette.signal : Palette.brand).opacity(opacity),
+                style: StrokeStyle(lineWidth: 5, lineCap: .round)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+/// The same arc on both sides of the center.
+private struct SoundWaves: Shape {
+    var radius: CGFloat
+
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for middle in [0.0, 180.0] {
+            let start = (middle - 28) * .pi / 180
+            // Without the move, a line would join the arcs.
+            path.move(to: CGPoint(x: rect.midX + radius * cos(start), y: rect.midY + radius * sin(start)))
+            path.addArc(
+                center: CGPoint(x: rect.midX, y: rect.midY),
+                radius: radius,
+                startAngle: .degrees(middle - 28),
+                endAngle: .degrees(middle + 28),
+                clockwise: false
+            )
+        }
+        return path
+    }
+}
+
+/// The last few seconds of a recording as bars, newest on the right.
+struct RecordingLevelsView: View {
+    static let count = 48
+
+    /// Loudness from 0 to 1, oldest first, at most `count`.
+    let levels: [Float]
+
+    var body: some View {
+        Canvas { context, size in
+            let step = size.width / CGFloat(Self.count)
+            let start = Self.count - levels.count
+            for index in 0..<Self.count {
+                // Dots for the time before the recording started.
+                let level = index < start ? 0 : levels[index - start]
+                let height = max(4, size.height * CGFloat(min(max(level, 0), 1)))
+                let bar = CGRect(
+                    x: CGFloat(index) * step, y: (size.height - height) / 2, width: 4, height: height
+                )
+                context.fill(Path(roundedRect: bar, cornerRadius: 2), with: .color(index < start ? Palette.line : Palette.signal))
+            }
+        }
+        .frame(height: 56)
+        .accessibilityHidden(true)
     }
 }
 
 #Preview("Idle") {
-    RecordButton(isRecording: false, amplitude: 0) {}
+    RecordControl(isRecording: false, level: 0) {}
         .padding(60)
-        .background(Theme.background)
+        .background(Palette.paper)
 }
 
 #Preview("Recording") {
-    RecordButton(isRecording: true, amplitude: 0.6) {}
-        .padding(60)
-        .background(Theme.background)
+    VStack {
+        RecordingLevelsView(levels: [0.1, 0.4, 0.8, 0.5, 0.2, 0.7])
+        RecordControl(isRecording: true, level: 0.6) {}
+    }
+    .padding(60)
+    .background(Palette.paper)
 }

@@ -23,40 +23,44 @@ final class TierEnforcementTests: XCTestCase {
         container = nil
     }
 
-    private func insertLoci(count: Int, isArchived: Bool = false, isShared: Bool = false) {
+    private func insertLoci(count: Int, isArchived: Bool = false, isShared: Bool = false, owner: UUID? = nil) {
         for index in 0..<count {
-            context.insert(
-                Locus(
-                    latitude: 40.0 + Double(index) / 1000,
-                    longitude: -111.0 + Double(index) / 1000,
-                    audioFileURL: "/tmp/test-\(UUID().uuidString).m4a",
-                    transcription: "note \(index)",
-                    isShared: isShared,
-                    isArchived: isArchived
-                )
+            let locus = Locus(
+                latitude: 40.0 + Double(index) / 1000,
+                longitude: -111.0 + Double(index) / 1000,
+                audioFileURL: "/tmp/test-\(UUID().uuidString).m4a",
+                transcription: "note \(index)",
+                isShared: isShared,
+                isArchived: isArchived
             )
+            locus.ownerUserId = owner
+            context.insert(locus)
         }
         try? context.save()
     }
 
     // MARK: - Free tier locus cap
 
+    @MainActor
     func testFreeTierAllowsUpToTheCap() {
         insertLoci(count: AppConstants.maxFreeLocis - 1)
         XCTAssertTrue(TierEnforcement.canCreateLocus(tier: .free, modelContext: context))
     }
 
+    @MainActor
     func testFreeTierBlocksAtTheCap() {
         insertLoci(count: AppConstants.maxFreeLocis)
         XCTAssertFalse(TierEnforcement.canCreateLocus(tier: .free, modelContext: context))
     }
 
+    @MainActor
     func testPaidTiersAreNeverCapped() {
         insertLoci(count: AppConstants.maxFreeLocis + 50)
         XCTAssertTrue(TierEnforcement.canCreateLocus(tier: .premium, modelContext: context))
         XCTAssertTrue(TierEnforcement.canCreateLocus(tier: .family, modelContext: context))
     }
 
+    @MainActor
     func testArchivedLociDoNotCountAgainstTheCap() {
         // Matches the server-side trigger in 008_tier_enforcement.sql. If the two
         // disagree, a user is blocked locally but allowed remotely, or vice versa.
@@ -64,22 +68,47 @@ final class TierEnforcementTests: XCTestCase {
         XCTAssertTrue(TierEnforcement.canCreateLocus(tier: .free, modelContext: context))
     }
 
-    func testSharedLociDoNotCountAgainstTheCap() {
-        // The cap is on *personal* loci; notes shared into the household by other
-        // members must not consume the owner's allowance.
+    /// US-294: the app left shared notes out while the server counted them, so a free
+    /// user could make a note here that the server then refused.
+    @MainActor
+    func testOwnSharedLociCountAgainstTheCap() {
         insertLoci(count: AppConstants.maxFreeLocis, isShared: true)
-        XCTAssertTrue(TierEnforcement.canCreateLocus(tier: .free, modelContext: context))
+        XCTAssertFalse(TierEnforcement.canCreateLocus(tier: .free, modelContext: context))
     }
 
-    func testPersonalLociCountIgnoresArchivedAndShared() {
+    @MainActor
+    func testOnlyOwnActiveLociAreCounted() throws {
+        let me = UUID()
         insertLoci(count: 3)
-        insertLoci(count: 4, isArchived: true)
-        insertLoci(count: 5, isShared: true)
-        XCTAssertEqual(TierEnforcement.personalLociCount(in: context), 3)
+        insertLoci(count: 2, isShared: true, owner: me)
+        insertLoci(count: 4, isArchived: true, owner: me)
+        insertLoci(count: 5, isShared: true, owner: UUID())
+        let deleted = try XCTUnwrap(context.fetch(FetchDescriptor<Locus>()).first { !$0.isArchived && $0.ownerUserId == nil })
+        deleted.deletedAt = Date()
+        try context.save()
+
+        XCTAssertEqual(TierEnforcement.ownActiveLociCount(in: context, currentUserId: me), 4)
+    }
+
+    // MARK: - The plan in use (US-293)
+
+    @MainActor
+    func testThePlanSurvivesARelaunchWithoutAConnection() throws {
+        let defaults = try TestSupport.makeDefaults()
+        defaults.set(SubscriptionTier.family.rawValue, forKey: "loci_last_known_tier")
+        XCTAssertEqual(SubscriptionService(defaults: defaults).currentTier, .family)
+    }
+
+    @MainActor
+    func testFreeUsersGetNoAutomaticCategory() {
+        let text = "Buy milk at the grocery store on sale"
+        XCTAssertEqual(AICategoryService.categorize(transcription: text, tier: .free), .general)
+        XCTAssertNotEqual(AICategoryService.categorize(transcription: text, tier: .premium), .general)
     }
 
     // MARK: - Feature gates, tier by tier
 
+    @MainActor
     func testFreeTierGatesEveryPremiumFeature() {
         XCTAssertFalse(TierEnforcement.canUseAI(tier: .free))
         XCTAssertFalse(TierEnforcement.canSync(tier: .free))
@@ -88,6 +117,7 @@ final class TierEnforcementTests: XCTestCase {
         XCTAssertFalse(TierEnforcement.canShareWithFamily(tier: .free))
     }
 
+    @MainActor
     func testPremiumUnlocksEverythingExceptFamilySharing() {
         XCTAssertTrue(TierEnforcement.canUseAI(tier: .premium))
         XCTAssertTrue(TierEnforcement.canSync(tier: .premium))
@@ -98,6 +128,7 @@ final class TierEnforcementTests: XCTestCase {
         XCTAssertFalse(TierEnforcement.canShareWithFamily(tier: .premium))
     }
 
+    @MainActor
     func testFamilyUnlocksEverything() {
         XCTAssertTrue(TierEnforcement.canUseAI(tier: .family))
         XCTAssertTrue(TierEnforcement.canSync(tier: .family))
@@ -106,6 +137,7 @@ final class TierEnforcementTests: XCTestCase {
         XCTAssertTrue(TierEnforcement.canShareWithFamily(tier: .family))
     }
 
+    @MainActor
     func testTierLimitsMatchThePublishedPricingTable() {
         // CLAUDE.md documents the tier table; these numbers are what the paywall
         // copy promises.
@@ -116,6 +148,7 @@ final class TierEnforcementTests: XCTestCase {
 
     // MARK: - blockedFeature mapping
 
+    @MainActor
     func testBlockedFeatureReportsTheRightReasonForFreeUsers() {
         XCTAssertEqual(
             TierEnforcement.blockedFeature(for: .aiCategorization, tier: .free),
@@ -130,11 +163,13 @@ final class TierEnforcementTests: XCTestCase {
         )
     }
 
+    @MainActor
     func testBlockedFeatureReturnsNilWhenTheTierAllowsIt() {
         XCTAssertNil(TierEnforcement.blockedFeature(for: .aiCategorization, tier: .premium))
         XCTAssertNil(TierEnforcement.blockedFeature(for: .familySharing, tier: .family))
     }
 
+    @MainActor
     func testUnlimitedLociIsOnlyBlockedOnceTheCapIsReached() {
         insertLoci(count: AppConstants.maxFreeLocis - 1)
         XCTAssertNil(
@@ -152,6 +187,7 @@ final class TierEnforcementTests: XCTestCase {
         )
     }
 
+    @MainActor
     func testUnlimitedLociWithoutAContextCannotBlock() {
         // The overload takes an optional context; passing none must not
         // accidentally report a limit the caller cannot have checked.

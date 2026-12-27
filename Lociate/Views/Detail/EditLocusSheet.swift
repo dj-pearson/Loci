@@ -1,12 +1,27 @@
+import SwiftData
 import SwiftUI
+
+/// The edit sheet for a note that has no detail screen open. Owns its view model.
+struct EditLocusScreen: View {
+    @State private var viewModel: LocusDetailViewModel
+
+    init(locus: Locus, modelContext: ModelContext) {
+        _viewModel = State(initialValue: LocusDetailViewModel(locus: locus, modelContext: modelContext))
+    }
+
+    var body: some View {
+        EditLocusSheet(viewModel: viewModel)
+    }
+}
 
 struct EditLocusSheet: View {
     @Bindable var viewModel: LocusDetailViewModel
-    let householdName: String?
-    let householdId: UUID?
-    let createdByName: String?
+    @Query private var households: [Household]
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthService.self) private var authService
     @Environment(LocationService.self) private var locationService
+    @Environment(SubscriptionService.self) private var subscriptionService
 
     @State private var editedTranscription: String
     @State private var selectedCategory: LocusCategory
@@ -15,11 +30,8 @@ struct EditLocusSheet: View {
     @State private var showReRecordSheet = false
     @State private var reRecordViewModel: RecordViewModel?
 
-    init(viewModel: LocusDetailViewModel, householdName: String? = nil, householdId: UUID? = nil, createdByName: String? = nil) {
+    init(viewModel: LocusDetailViewModel) {
         self.viewModel = viewModel
-        self.householdName = householdName
-        self.householdId = householdId
-        self.createdByName = createdByName
         _editedTranscription = State(initialValue: viewModel.locus.transcription)
         _selectedCategory = State(initialValue: viewModel.locus.category)
         _isShared = State(initialValue: viewModel.locus.isShared)
@@ -28,15 +40,24 @@ struct EditLocusSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    // Category picker
-                    categorySection
+                VStack(alignment: .leading, spacing: Space.lg) {
+                    TitledBlock(title: String(localized: "Transcription")) {
+                        TextEditor(text: $editedTranscription)
+                            .font(.body)
+                            .foregroundStyle(Palette.ink)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 140)
+                            .padding(Space.xs)
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                            .accessibilityLabel(String(localized: "Transcription"))
+                    }
 
-                    // Transcription editor
-                    transcriptionSection
+                    TitledBlock(title: String(localized: "Category")) {
+                        CategoryPicker(selection: $selectedCategory)
+                    }
 
                     // Share with family toggle
-                    if let householdName {
+                    if viewModel.locus.isMine, let householdName = households.first?.name {
                         ShareWithFamilyToggle(
                             isShared: $isShared,
                             householdName: householdName
@@ -46,8 +67,10 @@ struct EditLocusSheet: View {
                     // Re-record option
                     reRecordSection
                 }
-                .padding(Theme.Spacing.md)
+                .padding(Space.md)
             }
+            .onPaper()
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "Edit Voice Note"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -64,81 +87,34 @@ struct EditLocusSheet: View {
                     .disabled(!hasChanges)
                 }
             }
-        }
-    }
-
-    // MARK: - Category Section
-
-    private var categorySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Category"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LocusCategory.allCases) { category in
-                        let isSelected = selectedCategory == category
-
-                        Button {
-                            selectedCategory = category
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: category.systemImageName)
-                                    .font(.caption2.weight(.semibold))
-                                    .imageScale(.small)
-                                Text(category.displayName)
-                                    .font(.caption.weight(.medium))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? category.color : Theme.surface)
-                            )
-                            .foregroundStyle(isSelected ? .white : Theme.textPrimary)
-                        }
-                        .buttonStyle(.plain)
-                    }
+            .alert(
+                String(localized: "Error"),
+                isPresented: .init(
+                    get: { viewModel.errorMessage != nil },
+                    set: { if !$0 { viewModel.clearError() } }
+                )
+            ) {
+                Button(String(localized: "OK")) { viewModel.clearError() }
+            } message: {
+                if let error = viewModel.errorMessage {
+                    Text(error)
                 }
             }
         }
-    }
-
-    // MARK: - Transcription Section
-
-    private var transcriptionSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Transcription"))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            TextEditor(text: $editedTranscription)
-                .font(Theme.Typography.body)
-                .frame(minHeight: 120)
-                .padding(8)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
-                .scrollContentBackground(.hidden)
-        }
+        // The re-recorder on top is also unsaved work.
+        .makesWayForLinks(hasUnsavedWork: hasChanges || showReRecordSheet)
     }
 
     // MARK: - Re-record Section
 
     private var reRecordSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Button {
                 showReRecordConfirmation = true
             } label: {
-                HStack {
-                    Image(systemName: "mic.badge.plus")
-                    Text(String(localized: "Re-record Audio"))
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.primary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Theme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                Label(String(localized: "Re-record Audio"), systemImage: "mic.fill")
             }
+            .buttonStyle(.secondary)
             .confirmationDialog(
                 String(localized: "Re-record Audio"),
                 isPresented: $showReRecordConfirmation,
@@ -146,9 +122,10 @@ struct EditLocusSheet: View {
             ) {
                 Button(String(localized: "Replace Recording"), role: .destructive) {
                     reRecordViewModel = RecordViewModel(
+                        modelContext: modelContext,
+                        subscriptionService: subscriptionService,
                         locationService: locationService,
-                        audioService: AudioService(),
-                        transcriptionService: TranscriptionService()
+                        isReplacement: true
                     )
                     showReRecordSheet = true
                 }
@@ -157,26 +134,36 @@ struct EditLocusSheet: View {
             }
             .sheet(isPresented: $showReRecordSheet, onDismiss: {
                 reRecordViewModel = nil
-            }) {
+            }, content: {
                 if let vm = reRecordViewModel {
                     ReRecordView(
                         recordViewModel: vm,
                         onSave: { audioURL, transcription in
-                            viewModel.replaceAudio(newFileURL: audioURL, newTranscription: transcription)
-                            editedTranscription = transcription
+                            guard viewModel.replaceAudio(
+                                newFileURL: audioURL,
+                                newTranscription: transcription,
+                                category: selectedCategory,
+                                sharing: chosenSharing
+                            ) else {
+                                // The re-record screen on top reports it.
+                                viewModel.clearError()
+                                return false
+                            }
                             showReRecordSheet = false
+                            editedTranscription = transcription
                             dismiss()
+                            return true
                         },
                         onCancel: {
                             showReRecordSheet = false
                         }
                     )
                 }
-            }
+            })
 
             Text(String(localized: "Replaces the existing recording and transcription."))
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
+                .font(.footnote)
+                .foregroundStyle(Palette.inkSecondary)
         }
     }
 
@@ -188,16 +175,23 @@ struct EditLocusSheet: View {
             || isShared != viewModel.locus.isShared
     }
 
+    private var chosenSharing: LocusRepository.Sharing {
+        guard isShared != viewModel.locus.isShared else { return .unchanged }
+        return LocusRepository.Sharing(
+            isShared: isShared,
+            household: households.first,
+            author: authService.currentUser
+        ) ?? .unchanged
+    }
+
     private func save() {
-        if selectedCategory != viewModel.locus.category {
-            viewModel.updateCategory(selectedCategory)
+        let edit = LocusRepository.Edit(
+            category: selectedCategory,
+            transcription: editedTranscription,
+            sharing: chosenSharing
+        )
+        if viewModel.applyEdits(edit) {
+            dismiss()
         }
-        if editedTranscription != viewModel.locus.transcription {
-            viewModel.updateTranscription(editedTranscription)
-        }
-        if isShared != viewModel.locus.isShared {
-            viewModel.updateSharing(isShared: isShared, householdId: householdId, createdByName: createdByName)
-        }
-        dismiss()
     }
 }

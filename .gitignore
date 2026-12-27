@@ -21,7 +21,6 @@ DerivedData/
 # Swift Package Manager
 .build/
 Packages/
-Package.resolved
 
 # CocoaPods (if used)
 Pods/
@@ -67,6 +66,8 @@ android/app/google-services.json
 
 # Android build output & upload keystore
 android/.gradle/
+android/.kotlin/
+__pycache__/
 android/build/
 android/app/build/
 android/captures/

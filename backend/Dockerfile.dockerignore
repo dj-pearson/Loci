@@ -1,0 +1,10 @@
+*
+!backend/init
+!backend/migrations
+!backend/kong.yml
+!backend/kong-start.sh
+!scripts/apply-migrations.sh
+!scripts/backup.sh
+!scripts/restore.sh
+!scripts/backup-common.sh
+!scripts/backup-loop.sh

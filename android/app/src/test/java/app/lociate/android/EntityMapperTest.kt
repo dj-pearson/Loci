@@ -28,7 +28,14 @@ class EntityMapperTest {
             createdAt = Instant.now(),
             updatedAt = Instant.now(),
             isArchived = false,
-            syncStatus = SyncStatus.PENDING
+            syncStatus = SyncStatus.PENDING,
+            ownerUserId = UUID.randomUUID(),
+            deletedAt = Instant.ofEpochMilli(1_700_000_000_000),
+            serverUpdatedAt = Instant.ofEpochMilli(1_700_000_000_123),
+            remoteAudioPath = "owner/locus.m4a",
+            needsSync = false,
+            isFromHousehold = true,
+            isAudioStale = true
         )
 
         val entity = original.toEntity()
@@ -46,6 +53,13 @@ class EntityMapperTest {
         assertThat(restored.householdId).isEqualTo(original.householdId)
         assertThat(restored.isArchived).isEqualTo(original.isArchived)
         assertThat(restored.syncStatus).isEqualTo(original.syncStatus)
+        assertThat(restored.ownerUserId).isEqualTo(original.ownerUserId)
+        assertThat(restored.deletedAt).isEqualTo(original.deletedAt)
+        assertThat(restored.serverUpdatedAt).isEqualTo(original.serverUpdatedAt)
+        assertThat(restored.remoteAudioPath).isEqualTo(original.remoteAudioPath)
+        assertThat(restored.needsSync).isEqualTo(original.needsSync)
+        assertThat(restored.isFromHousehold).isTrue()
+        assertThat(restored.isAudioStale).isTrue()
     }
 
     @Test

@@ -1,0 +1,44 @@
+---
+import { CONTACT_EMAIL, mailto, stores } from '../config';
+
+/**
+ * The only place the site renders a store link. With no listing configured it
+ * says so and offers email instead of a button that goes nowhere.
+ */
+interface Props {
+  /** `full` for page bodies, `compact` for the header. */
+  variant?: 'full' | 'compact';
+}
+const { variant = 'full' } = Astro.props;
+const { appStoreUrl, playStoreUrl } = stores;
+const live = appStoreUrl ?? playStoreUrl;
+const launchMail = mailto(
+  'Tell me when Lociate launches',
+  'Please email me when Lociate is available. My phone is: '
+);
+---
+
+{variant === 'compact' ? (
+  live ? (
+    <a class="btn btn-small" href={live}>Get the app</a>
+  ) : (
+    <a class="btn btn-small" href={launchMail}>Get launch email</a>
+  )
+) : live ? (
+  <div class="flex flex-wrap gap-3">
+    {appStoreUrl && <a class="btn" href={appStoreUrl}>Get it on the App Store</a>}
+    {playStoreUrl && (
+      <a class:list={['btn', appStoreUrl && 'btn-quiet']} href={playStoreUrl}>
+        Get it on Google Play
+      </a>
+    )}
+  </div>
+) : (
+  <div>
+    <a class="btn" href={launchMail}>Email me at launch</a>
+    <p class="mt-3 max-w-[44ch] text-base">
+      Coming to iPhone and Android. It isn't in either store yet, so this opens
+      an email to {CONTACT_EMAIL}.
+    </p>
+  </div>
+)}
