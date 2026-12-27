@@ -45,8 +45,6 @@ FIELDS = [
     (REVIEW / "email_address.txt", None, True),
     (REVIEW / "first_name.txt", None, True),
     (REVIEW / "last_name.txt", None, True),
-    # Empty until the owner fills it in; the release lane stops while it is.
-    (REVIEW / "phone_number.txt", None, False),
     (REVIEW / "notes.txt", 4000, True),
     # Family sharing cannot be reviewed without a pre-seeded household. The password
     # is the APP_REVIEW_DEMO_PASSWORD secret.

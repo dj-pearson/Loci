@@ -47,8 +47,7 @@ This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, th
 - [ ] **⚠️** App ID `app.lociate.ios.widget` registered with App Groups, and `group.app.lociate.ios` assigned to both
 - [ ] Sign in with Apple key (`.p8`) created, for the backend's `APPLE_SECRET` (LAUNCH_RUNBOOK.md §2.6, §7). No Services ID is needed
 - [ ] **⚠️** APNs Auth Key (`.p8`) generated and downloaded (used for push via edge fns)
-- [ ] **⚠️** Fastlane match private repo created and `bundle exec fastlane create_certificates` run once on a Mac, so that profiles exist for both App IDs (`DEPLOYMENT.md` §2.3)
-- [ ] **⚠️** App Store Connect API key created → GitHub secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY` (the last one is the `.p8` file **base64-encoded**)
+- [ ] **⚠️** Signing is automatic (`DEPLOYMENT.md` §2). The shared team secrets `IOS_TEAM_ID`, `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID`, `IOS_ASC_KEY_BASE64` (the `.p8`, **base64-encoded**), `IOS_DEV_CERT_BASE64` and `IOS_DEV_CERT_PASSWORD` are in the repository already; check that the API key has the access `DEPLOYMENT.md` §2.2 asks for, and that the development certificate has not expired
 - [ ] App record created in App Store Connect with Bundle ID `app.lociate.ios`
 - [ ] **⚠️** Paid Apps Agreement active in App Store Connect, with bank account and tax forms. Without it no build gets any product and the paywall is empty (LAUNCH_RUNBOOK.md §4.0)
 - [ ] Six products created with the IDs the app asks for: `premium_monthly`, `premium_yearly`, `family_monthly`, `family_yearly`, `lifetime_individual`, `lifetime_family` (LAUNCH_RUNBOOK.md §4)
@@ -66,13 +65,14 @@ cannot be generated in CI and are the remaining manual work.
 
 ### Blocking before submission
 
-- [ ] **⚠️** `Lociate/fastlane/metadata/review_information/phone_number.txt` filled in, and the
-      demo password stored as the `APP_REVIEW_DEMO_PASSWORD` GitHub secret. The release
-      lane stops without either
+- [ ] **⚠️** The App Review phone number stored as the `APP_REVIEW_PHONE` GitHub secret
+      (with the country code), and the demo password as `APP_REVIEW_DEMO_PASSWORD`. The
+      release workflow stops at its first step without either. Neither goes in
+      `metadata/`, because the repository is public
 - [ ] **⚠️** Demo account created and seeded with several loci **and one household**,
       so Family sharing is reviewable without the reviewer creating a second account
-- [ ] **⚠️** App Store screenshots: 6.9" iPhone (1320×2868 or 1290×2796) and 13" iPad
-      (2064×2752 or 2048×2732), 3–10 each. The app runs on iPad, so both are required
+- [ ] **⚠️** App Store screenshots: 6.9" iPhone at 1320×2868 and 13" iPad at 2064×2752,
+      portrait, 3–10 each. The app runs on iPad, so both are required
 - [ ] **⚠️** Play Store: feature graphic 1024×500, phone screenshots 2–8
       (min 320px on the short edge), 512×512 icon — generated at
       `Lociate/fastlane/store-assets/play-store-icon-512.png`
@@ -428,7 +428,7 @@ See LAUNCH_RUNBOOK.md §8–9 for the full Coolify walkthrough. Checklist summar
       An empty DSN disables reporting cleanly, so this is feature-gated, not a
       blocker — but shipping without it means a launch-day crash loop is invisible
       until store reviews arrive.
-- [ ] **Cloudflare Pages** — project connected to this repository with root directory `web` (`DEPLOYMENT.md` §8)
+- [ ] **Cloudflare Pages** — project connected to this repository with root directory `web` and `develop` as the production branch (§9a, `DEPLOYMENT.md` §8)
 
 ---
 
@@ -437,10 +437,13 @@ See LAUNCH_RUNBOOK.md §8–9 for the full Coolify walkthrough. Checklist summar
 `DEPLOYMENT.md` §6 is the full table, with the format of each value. CI fails if this list
 and the workflows disagree.
 
+Both iOS workflows check their required secrets in their first step and name every one
+that is missing.
+
 **iOS (testflight.yml, release.yml)**
-- [ ] `MATCH_GIT_URL`, `MATCH_PASSWORD`, `MATCH_GIT_BASIC_AUTHORIZATION`
-- [ ] `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY` (base64)
-- [ ] `APPLE_TEAM_ID`
+- [x] `IOS_TEAM_ID`
+- [x] `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID`, `IOS_ASC_KEY_BASE64` (base64)
+- [x] `IOS_DEV_CERT_BASE64`, `IOS_DEV_CERT_PASSWORD`
 - [ ] `SUPABASE_URL`, `SUPABASE_ANON_KEY`
 - [ ] `REVENUECAT_API_KEY`
 - [ ] `TELEMETRYDECK_APP_ID`
@@ -450,6 +453,7 @@ and the workflows disagree.
 
 **iOS, App Store only (release.yml)**
 - [ ] `APP_REVIEW_DEMO_PASSWORD`
+- [ ] `APP_REVIEW_PHONE`
 
 **Android (android-release.yml)**
 - [ ] `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
@@ -462,8 +466,8 @@ and the workflows disagree.
 - [ ] 🔶 `SENTRY_DSN`
 
 **Repository variable**
-- [ ] `RUNNER_MACOS` set to the label of the self-hosted Mac, or the iOS checks skip on
-      `master` (branches and pull requests use GitHub's hosted Macs)
+- [ ] 🔶 `RUNNER_MACOS` set to the label of the self-hosted Mac. While it is unset `master`
+      uses GitHub's hosted Mac, like develop, the other branches and pull requests
 
 Server secrets are not GitHub secrets. They live in Coolify, listed in
 `LAUNCH_RUNBOOK.md` §8.3.
@@ -533,6 +537,42 @@ bash scripts/generate-secrets.sh --all
 
 ---
 
+## 9a. Website on Cloudflare Pages (OWNER)
+
+Everything here happens once, by the owner, in Cloudflare and in two files. Work lands on
+`develop`, so that is the branch Pages publishes.
+
+- [ ] **⚠️** Connect the project. Cloudflare > Workers & Pages > Create > Pages > Connect to
+      Git > `dj-pearson/Loci`. Project name `lociate-web` (as in `web/wrangler.toml`),
+      **production branch `develop`**, root directory `web`, framework preset none, build
+      command `npm run build`, output directory `dist`. Leave preview deployments on for
+      the other branches
+- [ ] **⚠️** Set the build values in `web/wrangler.toml` under `[vars]`, commit and push to
+      develop. `APPLE_TEAM_ID` is the 10-character Team ID from
+      [Membership details](https://developer.apple.com/account#MembershipDetailsCard), the
+      same value as the `IOS_TEAM_ID` GitHub secret. `ANDROID_SHA256_CERT_FP` is in §9b.
+      Both are public. While either is empty the Pages build stops with
+      `APPLE_TEAM_ID is not set` (or the other name). Cloudflare documents build-time
+      access only for variables set under Settings > Variables and Secrets; if that error
+      appears while `web/wrangler.toml` has the value, move all of `[vars]` there and
+      delete the section from the file
+- [ ] **⚠️** Fill in every fact in `web/src/legal.ts`: the legal entity, its postal address,
+      the governing state, the country of the Contabo server, and the email provider that
+      sends confirmation and reset mail. A Pages build stops while one is empty, and the
+      privacy policy and terms print them. Update the `updated` date on both pages
+- [ ] **⚠️** Attach the domains. The Pages project > Custom domains > add `lociate.app`, then
+      `www.lociate.app`. Both apps claim links on both, so don't redirect one to the other
+- [ ] **⚠️** Check the AASA file on both hosts once the first deploy is live. It must answer
+      200 without a redirect, as `application/json`, and name the real team:
+      ```
+      for host in lociate.app www.lociate.app; do
+        curl -sI "https://$host/.well-known/apple-app-site-association" | grep -iE '^HTTP|content-type'
+        curl -s "https://$host/.well-known/apple-app-site-association" | grep '\.app\.lociate\.ios"'
+      done
+      ```
+      The second line must show `"<your team id>.app.lociate.ios"`, not `DEVTEAMID0`. Then
+      the rest of §9b
+
 ## 9b. Deep links — verification (**ℹ️ Manual**, US-203)
 
 The AASA file previously contained the literal placeholder `TEAM_ID`, and no
@@ -576,7 +616,7 @@ on Android. Both files are now generated at build time by
 
 Before flipping the App Store / Play Store listings to **Ready for Review**:
 
-1. Every box in §1, §2, §3, §5, §6, §7, §7b, §9b is ticked.
+1. Every box in §1, §2, §3, §5, §6, §7, §7b, §9a, §9b is ticked.
 2. **CI is green on `master`** — not merely configured. Branch protection (§7b) must
    list the checks as required; until then CI runs but nothing enforces it. Prior to
    US-193 no workflow had ever executed against this repository, so a green badge is
