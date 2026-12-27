@@ -18,6 +18,17 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
     }
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    /// False when this build has no RevenueCat key. Nothing can be bought or restored.
+    private(set) var isStoreAvailable = true
+
+    /// Why a purchase or restore did not start.
+    struct StoreUnavailable: LocalizedError {
+        var errorDescription: String? { SubscriptionService.storeUnavailableMessage }
+    }
+
+    static let storeUnavailableMessage = String(
+        localized: "Purchases aren't available in this version of Lociate. Your notes and the free plan work as usual."
+    )
 
     private static let lastTierKey = "loci_last_known_tier"
     private let defaults: UserDefaults
@@ -65,10 +76,20 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         syncIdentity()
     }
 
+    /// The build has no RevenueCat key, so `start()` will never run. Anyone waiting for
+    /// it is told instead of waiting forever.
+    func markStoreUnavailable() {
+        isStoreAvailable = false
+        startWaiters.forEach { $0.resume() }
+        startWaiters = []
+    }
+
     /// A link can open the paywall before the deferred launch work has reached RevenueCat.
-    private func waitUntilStarted() async {
-        guard !isStarted else { return }
-        await withCheckedContinuation { startWaiters.append($0) }
+    private func waitUntilStarted() async throws {
+        if !isStarted, isStoreAvailable {
+            await withCheckedContinuation { startWaiters.append($0) }
+        }
+        guard isStarted else { throw StoreUnavailable() }
     }
 
     // MARK: - Account
@@ -128,7 +149,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         #if DEBUG
         if DemoMode.isActive { return DemoMode.plans }
         #endif
-        await waitUntilStarted()
+        try await waitUntilStarted()
         let packages = try await Purchases.shared.offerings().current?.availablePackages ?? []
         let withTrial = packages.filter { $0.storeProduct.introductoryDiscount?.paymentMode == .freeTrial }
         let eligibility = withTrial.isEmpty
@@ -150,7 +171,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         errorMessage = nil
         defer { isLoading = false }
 
-        await waitUntilStarted()
+        try await waitUntilStarted()
         let result = try await Purchases.shared.purchase(package: package)
 
         if result.userCancelled {
@@ -177,7 +198,7 @@ final class SubscriptionService: NSObject, PurchasesDelegate {
         errorMessage = nil
         defer { isLoading = false }
 
-        await waitUntilStarted()
+        try await waitUntilStarted()
         let customerInfo = try await Purchases.shared.restorePurchases()
         updateTier(from: customerInfo)
         syncIdentity()

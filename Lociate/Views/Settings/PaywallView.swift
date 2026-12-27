@@ -10,6 +10,8 @@ struct PaywallView: View {
     private enum LoadState {
         case loading
         case failed
+        /// This build cannot sell anything.
+        case unavailable
         case ready([SubscriptionService.Plan])
     }
 
@@ -91,6 +93,12 @@ struct PaywallView: View {
                 .frame(maxWidth: .infinity, minHeight: 160)
         case .failed:
             notice(String(localized: "Prices could not be loaded. Check your connection and try again."))
+        case .unavailable:
+            Text(SubscriptionService.storeUnavailableMessage)
+                .foregroundStyle(Palette.ink)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .card(padding: Space.lg)
         case .ready(let plans) where plans.isEmpty:
             notice(String(localized: "Nothing is for sale right now. Please try again later."))
         case .ready(let plans):
@@ -293,7 +301,7 @@ struct PaywallView: View {
                         .frame(minHeight: TapTarget.minimum)
                 }
             }
-            .disabled(subscriptionService.isLoading)
+            .disabled(subscriptionService.isLoading || !subscriptionService.isStoreAvailable)
 
             // Side by side until the text is too large for that.
             FlowLayout(spacing: Space.lg) {
@@ -313,9 +321,15 @@ struct PaywallView: View {
     // MARK: - Actions
 
     private func loadPlans() async {
+        guard subscriptionService.isStoreAvailable else {
+            state = .unavailable
+            return
+        }
         state = .loading
         do {
             state = .ready(try await subscriptionService.fetchPlans())
+        } catch is SubscriptionService.StoreUnavailable {
+            state = .unavailable
         } catch {
             state = .failed
         }

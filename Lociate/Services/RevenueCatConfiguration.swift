@@ -1,4 +1,5 @@
 import Foundation
+import os.log
 import RevenueCat
 
 enum RevenueCatConfiguration {
@@ -6,6 +7,15 @@ enum RevenueCatConfiguration {
 
     static var apiKey: String {
         BuildSecrets.revenueCatAPIKey
+    }
+
+    private static let logger = Logger(subsystem: "app.lociate.ios", category: "Purchases")
+
+    /// Whether `key` can configure RevenueCat. An empty or template key gives a paywall
+    /// whose every button fails, so purchases are switched off instead.
+    static func isUsableKey(_ key: String) -> Bool {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !BuildSecretsValidator.placeholders.contains(trimmed)
     }
 
     // MARK: - Offering IDs
@@ -29,7 +39,18 @@ enum RevenueCatConfiguration {
     // MARK: - Configure
 
     /// Call this once during app startup (e.g., in LociateApp.init).
-    static func configure() {
+    ///
+    /// - Returns: False when the build has no usable key. Nothing is configured then, and
+    ///   `Purchases.shared` must not be touched.
+    @discardableResult
+    static func configure() -> Bool {
+        guard isUsableKey(apiKey) else {
+            // A fault, so it shows in a sysdiagnose from a shipped build. CI is meant to
+            // stop such a build before it gets this far.
+            logger.fault("RevenueCat API key is missing or a placeholder. Purchases are disabled in this build.")
+            return false
+        }
+
         Purchases.logLevel = {
             #if DEBUG
             return .debug
@@ -39,6 +60,7 @@ enum RevenueCatConfiguration {
         }()
 
         Purchases.configure(withAPIKey: apiKey)
+        return true
     }
 
     /// Ties purchases to the account. `userId` is the auth uid in lowercase; the server

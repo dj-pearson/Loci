@@ -19,6 +19,14 @@ enum BuildSecretsValidator {
         let critical: Bool
     }
 
+    /// Values the templates ship with, which mean the secret was never filled in.
+    static let placeholders: Set<String> = [
+        "your-local-anon-key",
+        "appl_REPLACE_WITH_KEY",
+        "REPLACE_ME",
+        "TODO",
+    ]
+
     static func validate() {
         let checks: [SecretCheck] = [
             SecretCheck(name: "supabaseURL", value: BuildSecrets.supabaseURL, critical: true),
@@ -28,16 +36,9 @@ enum BuildSecretsValidator {
             SecretCheck(name: "certificatePinHash", value: BuildSecrets.certificatePinHash, critical: false),
         ]
 
-        let placeholders: Set<String> = [
-            "your-local-anon-key",
-            "appl_REPLACE_WITH_KEY",
-            "REPLACE_ME",
-            "TODO",
-        ]
-
         for check in checks {
             let isEmpty = check.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let isPlaceholder = placeholders.contains(check.value)
+            let isPlaceholder = Self.placeholders.contains(check.value)
 
             guard isEmpty || isPlaceholder else { continue }
 

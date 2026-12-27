@@ -76,7 +76,13 @@ struct ManageSubscriptionView: View {
                     Label(String(localized: "Restore Purchases"), systemImage: "arrow.clockwise")
                 }
             }
-            .disabled(isRestoring)
+            .disabled(isRestoring || !subscriptionService.isStoreAvailable)
+
+            if !subscriptionService.isStoreAvailable {
+                Text(SubscriptionService.storeUnavailableMessage)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
+            }
         }
     }
 

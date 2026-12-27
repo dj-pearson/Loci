@@ -973,6 +973,9 @@
     "Purchases": {
       "extractionState": "manual"
     },
+    "Purchases aren't available in this version of Lociate. Your notes and the free plan work as usual.": {
+      "extractionState": "manual"
+    },
     "Quiet Hours": {
       "extractionState": "manual"
     },

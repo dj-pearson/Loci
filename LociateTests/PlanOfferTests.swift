@@ -44,3 +44,29 @@ final class PlanOfferTests: XCTestCase {
         XCTAssertFalse(lifetime.disclosure.contains("24 hours"))
     }
 }
+
+/// A Release build with no RevenueCat key used to show a paywall whose every button failed.
+final class PurchasesAvailabilityTests: XCTestCase {
+    func testOnlyARealKeyConfiguresPurchases() {
+        XCTAssertFalse(RevenueCatConfiguration.isUsableKey(""))
+        XCTAssertFalse(RevenueCatConfiguration.isUsableKey("  \n"))
+        XCTAssertFalse(RevenueCatConfiguration.isUsableKey("appl_REPLACE_WITH_KEY"))
+        XCTAssertTrue(RevenueCatConfiguration.isUsableKey("appl_AbCdEf123"))
+    }
+
+    @MainActor
+    func testWithoutAKeyNothingWaitsForTheStore() async throws {
+        let service = SubscriptionService(defaults: try TestSupport.makeDefaults())
+        XCTAssertTrue(service.isStoreAvailable)
+        service.markStoreUnavailable()
+        XCTAssertFalse(service.isStoreAvailable)
+
+        do {
+            _ = try await service.restorePurchases()
+            XCTFail("Restoring must say purchases are unavailable, not hang or reach RevenueCat")
+        } catch is SubscriptionService.StoreUnavailable {
+            // Expected.
+        }
+        XCTAssertFalse(service.isLoading)
+    }
+}

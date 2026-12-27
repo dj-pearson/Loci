@@ -206,10 +206,13 @@ struct ContentView: View {
         // US-177: Deferred launch work — runs after the first frame so
         // RevenueCat, Analytics, and integrity checks never block startup.
         .task(priority: .utility) {
-            RevenueCatConfiguration.configure()
             // Must follow configure() — SubscriptionService.init deliberately does not
             // touch Purchases.shared, because that traps before configuration.
-            subscriptionService.start()
+            if RevenueCatConfiguration.configure() {
+                subscriptionService.start()
+            } else {
+                subscriptionService.markStoreUnavailable()
+            }
             AnalyticsService.shared.configure()
             AnalyticsService.shared.trackAppLaunch()
             IntegrityCheckService.shared.performChecks()
