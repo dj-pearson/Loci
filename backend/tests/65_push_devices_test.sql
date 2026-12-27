@@ -33,10 +33,25 @@ SELECT tests.act_as_user((SELECT ben FROM ids));
 SET ROLE authenticated;
 SELECT public.unregister_push_token('phone');
 SELECT public.register_push_token('android', 'pixel');
+SELECT public.register_push_token('ios', 'pixel');
+RESET ROLE;
+SELECT tests.assert_equals(pg_temp.phones((SELECT ann FROM ids)), 'ios:phone,android:pixel',
+    'nobody signs out somebody else''s phone, or takes it over by knowing its token');
+SELECT tests.assert_equals(pg_temp.phones((SELECT ben FROM ids)), NULL::text, 'Ben has no phone yet');
+
+-- Ann signs out on the Pixel, then Ben signs in on it.
+SELECT tests.act_as_user((SELECT ann FROM ids));
+SET ROLE authenticated;
+SELECT public.unregister_push_token('pixel');
+RESET ROLE;
+SELECT tests.act_as_user((SELECT ben FROM ids));
+SET ROLE authenticated;
+SELECT public.register_push_token('android', 'pixel');
 RESET ROLE;
 SELECT tests.assert_equals(pg_temp.phones((SELECT ann FROM ids)), 'ios:phone',
-    'nobody signs out somebody else''s phone, and a phone follows its new account');
-SELECT tests.assert_equals(pg_temp.phones((SELECT ben FROM ids)), 'android:pixel', 'which now has it');
+    'a phone its account let go of');
+SELECT tests.assert_equals(pg_temp.phones((SELECT ben FROM ids)), 'android:pixel',
+    'can be registered by the next account');
 
 SET ROLE authenticated;
 SELECT count(public.register_push_token('android', 'p' || lpad(n::text, 2, '0'))) FROM generate_series(1, 12) n;
@@ -60,6 +75,13 @@ UPDATE public.users SET display_name = 'Annie' WHERE auth_id = auth.uid();
 RESET ROLE;
 SELECT tests.assert_equals(pg_temp.phones((SELECT ann FROM ids)), 'android:old-droid',
     'NULL leaves none there, and other writes change nothing');
+
+SELECT tests.act_as_user((SELECT ben FROM ids));
+SET ROLE authenticated;
+UPDATE public.users SET fcm_token = 'old-droid' WHERE auth_id = auth.uid();
+RESET ROLE;
+SELECT tests.assert_equals(pg_temp.phones((SELECT ann FROM ids)), 'android:old-droid',
+    'nor does writing somebody else''s token to the column take it');
 
 DELETE FROM auth.users WHERE id = (SELECT auth_id FROM public.users WHERE id = (SELECT ann FROM ids));
 SELECT tests.assert_equals((SELECT count(*)::int FROM public.push_devices WHERE token = 'old-droid'), 0,

@@ -39,13 +39,21 @@ export function createSupabaseFake(options: FakeOptions = {}) {
 
   function builder(table: string) {
     const filters: Array<(row: Row) => boolean> = [];
-    let op: 'select' | 'update' | 'delete' = 'select';
+    let op: 'select' | 'update' | 'delete' | 'upsert' = 'select';
     let values: Row = {};
+    let conflictColumn = '';
     let headOnly = false;
 
     const run = () => {
       const error = nextFailure(`${table}.${op}`);
       if (error) return { data: null, count: null, error };
+      if (op === 'upsert') {
+        const rows = (tables[table] ??= []);
+        const existing = rows.find((row) => row[conflictColumn] === values[conflictColumn]);
+        if (existing) Object.assign(existing, values);
+        else rows.push({ ...values });
+        return { data: null, count: null, error: null };
+      }
       const matches = (row: Row) => filters.every((filter) => filter(row));
       const rows = (tables[table] ?? []).filter(matches);
       if (op === 'update') rows.forEach((row) => Object.assign(row, values));
@@ -65,6 +73,12 @@ export function createSupabaseFake(options: FakeOptions = {}) {
       },
       delete() {
         op = 'delete';
+        return chain;
+      },
+      upsert(next: Row, opts: { onConflict: string }) {
+        op = 'upsert';
+        values = next;
+        conflictColumn = opts.onConflict;
         return chain;
       },
       eq(column: string, value: unknown) {
@@ -98,13 +112,20 @@ export function createSupabaseFake(options: FakeOptions = {}) {
     },
     storage: {
       from: () => ({
-        async list(prefix: string, { limit }: { limit: number }) {
+        /** As storage-api lists: one level, with a folder as an entry whose id is null. */
+        async list(prefix: string, { limit, offset = 0 }: { limit: number; offset?: number }) {
           const error = nextFailure('storage.list');
           if (error) return { data: null, error };
-          const names = [...objects]
-            .filter((path) => path.startsWith(`${prefix}/`))
-            .map((path) => ({ name: path.slice(prefix.length + 1) }));
-          return { data: names.slice(0, limit), error: null };
+          const entries = new Map<string, string | null>();
+          for (const path of objects) {
+            if (!path.startsWith(`${prefix}/`)) continue;
+            const [name, ...rest] = path.slice(prefix.length + 1).split('/');
+            entries.set(name, rest.length ? null : path);
+          }
+          const page = [...entries]
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([name, id]) => ({ name, id }));
+          return { data: page.slice(offset, offset + limit), error: null };
         },
         async remove(paths: string[]) {
           const error = nextFailure('storage.remove');

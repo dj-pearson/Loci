@@ -328,7 +328,9 @@ services:
       REVENUECAT_WEBHOOK_SIGNING_SECRET: ${REVENUECAT_WEBHOOK_SIGNING_SECRET:-}
       INTERNAL_JOB_TOKEN: ${INTERNAL_JOB_TOKEN:-}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-app.lociate.ios}
-      APPLE_SECRET: ${APPLE_SECRET:-}
+      # Account deletion revokes the Apple grant with it. The sidecar also refuses to
+      # start without it, and /api/health reports when it expires.
+      APPLE_SECRET: ${APPLE_SECRET:?APPLE_SECRET is required}
       APNS_KEY_P8: ${APNS_KEY_P8:-}
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}

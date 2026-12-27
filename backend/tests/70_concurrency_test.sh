@@ -21,8 +21,9 @@ DECLARE
     home UUID;
     i INT;
 BEGIN
-    INSERT INTO public.households (name, owner_id, invite_code, invite_expires_at)
-    VALUES ('Race', owner, 'RACE22', now() + interval '1 hour') RETURNING id INTO home;
+    INSERT INTO public.households (name, owner_id) VALUES ('Race', owner) RETURNING id INTO home;
+    INSERT INTO public.household_invites (household_id, code, expires_at)
+    VALUES (home, 'RACE22', now() + interval '1 hour');
     INSERT INTO public.household_members (household_id, user_id, display_name, role)
     VALUES (home, owner, 'RaceOwner', 'owner');
     FOR i IN 1..4 LOOP
@@ -46,7 +47,7 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 
 expect "$(cat "$out"/accept* | grep -c '^ok$')" 1 "ten parallel accepts with one place left let one in"
 expect "$(cat "$out"/accept* | grep -c '^full$')" 9 "the other nine are told it is full"
-expect "$(db -c "SELECT count(*) FROM public.household_members hm JOIN public.households h ON h.id = hm.household_id WHERE h.invite_code = 'RACE22'")" \
+expect "$(db -c "SELECT count(*) FROM public.household_members hm JOIN public.household_invites i ON i.household_id = hm.household_id WHERE i.code = 'RACE22'")" \
     6 "the household has six members"
 
 # ---- Two inserts by a free user with nine active notes -------------------------

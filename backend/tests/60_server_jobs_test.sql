@@ -92,8 +92,8 @@ SELECT tests.make_user('Chi', 'premium') AS chi, tests.make_user('Utc') AS utc,
        tests.make_user('Idle', 'premium') AS idle, tests.make_user('Bare', 'premium') AS tokenless,
        tests.make_user('Lapsed') AS lapsed;
 -- Utc is on the free plan but belongs to a household, so their notes sync too.
-WITH h AS (INSERT INTO public.households (name, owner_id, invite_code)
-           SELECT 'Digest', bad, 'DIGEST' FROM digest_ids RETURNING id)
+WITH h AS (INSERT INTO public.households (name, owner_id)
+           SELECT 'Digest', bad FROM digest_ids RETURNING id)
 INSERT INTO public.household_members (household_id, user_id, display_name, role)
 SELECT h.id, m.id, m.name, m.role FROM h, digest_ids d,
     LATERAL (VALUES (d.bad, 'Bad', 'owner'), (d.utc, 'Utc', 'member')) m (id, name, role);

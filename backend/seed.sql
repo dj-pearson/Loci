@@ -53,15 +53,13 @@ UPDATE public.users SET subscription_tier = 'family'
 WHERE auth_id = user2_auth_id RETURNING id INTO STRICT user2_id;
 
 -- Household: The Testers
-INSERT INTO public.households (id, name, owner_id, invite_code, invite_expires_at)
-VALUES (
-    household_id,
-    'The Testers',
-    user2_id,
-    'TEST42',
-    now() + INTERVAL '48 hours'
-)
+INSERT INTO public.households (id, name, owner_id)
+VALUES (household_id, 'The Testers', user2_id)
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.household_invites (household_id, code, expires_at)
+VALUES (household_id, 'TEST42', now() + INTERVAL '48 hours')
+ON CONFLICT ON CONSTRAINT household_invites_pkey DO NOTHING;
 
 INSERT INTO public.household_members (household_id, user_id, display_name, role)
 SELECT v.* FROM (VALUES

@@ -2,14 +2,17 @@ import { randomInt } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { authMiddleware, getSupabaseAdmin, type AuthEnv } from '../middleware/auth.js';
-import { rateLimitInvite } from '../middleware/rate-limit.js';
+import { inviteMissLimit, rateLimitInvite, rateLimitInviteIp } from '../middleware/rate-limit.js';
 import { isValidUUID, normalizeInviteCode } from '../middleware/validate.js';
 import { apiError, internalError, invalidRequest, readJsonObject } from '../lib/http.js';
 import { log } from '../lib/logger.js';
 
 const householdInvite = new Hono<AuthEnv>();
 
-householdInvite.use('/*', authMiddleware, rateLimitInvite);
+// By IP first, so a flood is turned away before it reaches GoTrue.
+householdInvite.use('/*', rateLimitInviteIp, authMiddleware, rateLimitInvite);
+householdInvite.use('/validate', inviteMissLimit);
+householdInvite.use('/accept', inviteMissLimit);
 
 const MAX_HOUSEHOLD_MEMBERS = 6;
 const INVITE_CODE_LENGTH = 6;
@@ -80,13 +83,16 @@ householdInvite.post('/generate', async (c) => {
 
   const expiresAt = new Date(Date.now() + INVITE_EXPIRY_MS).toISOString();
 
-  // Codes are unique across households, so a collision means drawing again.
+  // Codes are unique across households, so a collision means drawing again. Members
+  // cannot read household_invites; the owner reads it through households.invite_code.
   for (let attempt = 1; ; attempt++) {
     const code = generateInviteCode();
     const { error } = await getSupabaseAdmin()
-      .from('households')
-      .update({ invite_code: code, invite_expires_at: expiresAt })
-      .eq('id', householdId);
+      .from('household_invites')
+      .upsert(
+        { household_id: householdId, code, expires_at: expiresAt },
+        { onConflict: 'household_id' }
+      );
     if (!error) return c.json({ code, expiresAt });
     if (error.code !== UNIQUE_VIOLATION || attempt === 5) return failed(c, 'generate', error);
   }
@@ -98,9 +104,9 @@ householdInvite.post('/revoke', async (c) => {
   if (householdId instanceof Response) return householdId;
 
   const { error } = await getSupabaseAdmin()
-    .from('households')
-    .update({ invite_code: null, invite_expires_at: null })
-    .eq('id', householdId);
+    .from('household_invites')
+    .delete()
+    .eq('household_id', householdId);
   if (error) return failed(c, 'revoke', error);
   return c.json({ status: 'revoked' });
 });
@@ -114,12 +120,20 @@ householdInvite.post('/validate', async (c) => {
   const supabase = getSupabaseAdmin();
   const userId = c.get('userId');
 
-  const { data: household, error } = await supabase
-    .from('households')
-    .select('id, name, owner_id, invite_expires_at')
-    .eq('invite_code', code)
+  const { data: invite, error } = await supabase
+    .from('household_invites')
+    .select('household_id, expires_at')
+    .eq('code', code)
     .maybeSingle();
   if (error) return failed(c, 'validate', error);
+  if (!invite) return inviteError(c, 'invalid_code');
+
+  const { data: household, error: householdError } = await supabase
+    .from('households')
+    .select('id, name, owner_id')
+    .eq('id', invite.household_id)
+    .maybeSingle();
+  if (householdError) return failed(c, 'validate', householdError);
   if (!household) return inviteError(c, 'invalid_code');
 
   const [members, mine, owner] = await Promise.all([
@@ -137,7 +151,7 @@ householdInvite.post('/validate', async (c) => {
   const mineIds = (mine.data ?? []).map((row) => row.household_id as string);
 
   if (!mineIds.includes(household.id)) {
-    const expiresAt = Date.parse(household.invite_expires_at ?? '');
+    const expiresAt = Date.parse(invite.expires_at ?? '');
     if (!(expiresAt > Date.now())) return inviteError(c, 'expired');
     if (mineIds.length) return inviteError(c, 'already_in_household');
     if (owner.data?.subscription_tier !== 'family') return inviteError(c, 'owner_plan_inactive');

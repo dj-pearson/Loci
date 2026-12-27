@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { getSupabaseAdmin } from '../middleware/auth.js';
 import { hasInternalToken } from '../middleware/internal-auth.js';
-import { getRedisClient } from '../middleware/rate-limit.js';
+import { getRedisClient, rateLimitStore } from '../middleware/rate-limit.js';
 import { log } from '../lib/logger.js';
+import { appleSecretStatus } from '../lib/apple-revoke.js';
 
 const health = new Hono();
 
@@ -16,6 +17,7 @@ interface ServiceStatus {
   status: 'healthy' | 'unhealthy' | 'skipped';
   latencyMs?: number;
   error?: string;
+  expiresAt?: string;
 }
 
 /**
@@ -78,7 +80,9 @@ health.get('/', async (c) => {
     checkRedis(),
   ]);
 
-  const services = { database, storage, auth, redis };
+  // Not a dependency that can go down, but account deletion stops revoking Apple
+  // grants without it, and nothing a user sees would say so.
+  const services = { database, storage, auth, redis, appleRevocation: appleSecretStatus() };
 
   // `skipped` is not a failure: a single-instance deployment with no Redis is a
   // valid configuration, and reporting it unhealthy would keep the container out
@@ -95,6 +99,8 @@ health.get('/', async (c) => {
     uptime: Math.floor((Date.now() - startTime) / 1000),
     timestamp: new Date().toISOString(),
     services,
+    // `memory` with Redis configured means each process counts on its own.
+    rateLimits: rateLimitStore(),
   };
 
   if (unhealthy.length > 0) {

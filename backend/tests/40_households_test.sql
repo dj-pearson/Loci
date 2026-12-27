@@ -43,7 +43,7 @@ BEGIN
     PERFORM tests.assert_error($q$SELECT public.create_household('Second')$q$,
         'P0001', 'a second household is refused', 'already_in_household');
     PERFORM tests.assert_error(
-        $q$UPDATE public.households SET invite_code = 'AAAAAA'$q$,
+        $q$INSERT INTO public.household_invites (household_id, code) SELECT home, 'AAAAAA' FROM ids$q$,
         '42501', 'the owner cannot write the invite code');
     PERFORM tests.assert_error(
         $q$INSERT INTO public.household_members (household_id, user_id, display_name)
@@ -58,8 +58,8 @@ RESET ROLE;
 
 -- ---- accept_household_invite -----------------------------------------------
 
-UPDATE public.households SET invite_code = 'GOODCD', invite_expires_at = now() + interval '1 hour'
-WHERE id = (SELECT home FROM ids);
+INSERT INTO public.household_invites (household_id, code, expires_at)
+SELECT home, 'GOODCD', now() + interval '1 hour' FROM ids;
 SET ROLE service_role;
 DO $$
 DECLARE
@@ -85,12 +85,32 @@ BEGIN
         'owner_plan_inactive', 'a lapsed owner cannot add people');
     UPDATE public.users SET subscription_tier = 'family' WHERE id = v.olga;
 
-    UPDATE public.households SET invite_expires_at = now() - interval '1 second' WHERE id = v.home;
+    UPDATE public.household_invites SET expires_at = now() - interval '1 second' WHERE household_id = v.home;
     PERFORM tests.assert_equals(public.accept_household_invite('GOODCD', v.pam)->>'status',
         'expired', 'expired code');
-    UPDATE public.households SET invite_expires_at = now() + interval '1 hour' WHERE id = v.home;
+    UPDATE public.household_invites SET expires_at = now() + interval '1 hour' WHERE household_id = v.home;
 END
 $$;
+RESET ROLE;
+
+-- ---- Who sees the invite code ----------------------------------------------
+
+SELECT tests.act_as_user((SELECT max FROM ids));
+SET ROLE authenticated;
+SELECT tests.assert_equals(
+    (SELECT concat_ws(',', h.name, h.invite_code, h.invite_expires_at IS NULL) FROM public.households h),
+    'Renamed,t', 'a member reads the household but not its invite code');
+SELECT tests.assert_error('SELECT * FROM public.household_invites', '42501',
+    'clients cannot read the invite table');
+SELECT tests.assert_equals(
+    public.invite_code(ROW((SELECT home FROM ids), 'x', (SELECT max FROM ids), now())::public.households),
+    NULL::text, 'a forged row naming the caller as owner reveals nothing');
+RESET ROLE;
+SELECT tests.act_as_user((SELECT olga FROM ids));
+SET ROLE authenticated;
+SELECT tests.assert_equals(
+    (SELECT concat_ws(',', h.invite_code, h.invite_expires_at > now()) FROM public.households h),
+    'GOODCD,t', 'the owner reads the code and its expiry');
 RESET ROLE;
 
 SELECT tests.act_as_user((SELECT eve FROM ids));
@@ -154,8 +174,38 @@ INSERT INTO storage.objects (bucket_id, name)
 SELECT 'loci-audio', ids.max || '/' || v.name
 FROM ids, (VALUES ('eeeeeeee-0000-0000-0000-0000000000a1.m4a'),
                   ('EEEEEEEE-0000-0000-0000-0000000000A2.m4a'),
-                  ('eeeeeeee-0000-0000-0000-0000000000a3.m4a'),
-                  ('not-a-uuid.m4a'), ('nested/eeeeeeee-0000-0000-0000-0000000000a1.m4a')) v (name);
+                  ('eeeeeeee-0000-0000-0000-0000000000a3.m4a')) v (name);
+DO $$
+DECLARE
+    v_bad TEXT;
+BEGIN
+    RAISE NOTICE 'storage: uploads have the shape <user id>/<note id>.m4a';
+    FOREACH v_bad IN ARRAY ARRAY[
+        'not-a-uuid.m4a', 'nested/eeeeeeee-0000-0000-0000-0000000000a1.m4a',
+        'eeeeeeee-0000-0000-0000-0000000000a1.m4a/x', 'eeeeeeee-0000-0000-0000-0000000000a1.mp3',
+        'eeeeeeee-0000-0000-0000-0000000000a1.m4a ']
+    LOOP
+        PERFORM tests.assert_error(
+            format($q$INSERT INTO storage.objects (bucket_id, name) SELECT 'loci-audio', max || %L FROM ids$q$,
+                   '/' || v_bad),
+            '42501', 'refused: ' || v_bad);
+    END LOOP;
+    PERFORM tests.assert_error(
+        format($q$INSERT INTO storage.objects (bucket_id, name) VALUES ('loci-audio', %L)$q$,
+               upper((SELECT max FROM ids)::text) || '/eeeeeeee-0000-0000-0000-0000000000a4.m4a'),
+        '42501', 'refused: the user id in another letter case');
+    PERFORM tests.assert_error(
+        $q$UPDATE storage.objects SET name = split_part(name, '/', 1) || '/sub/' || split_part(name, '/', 2)
+           WHERE name LIKE '%a3.m4a'$q$,
+        '42501', 'a rename into a subfolder is refused');
+END
+$$;
+RESET ROLE;
+-- Names written before 023. Older objects keep working; deletion copes with them.
+INSERT INTO storage.objects (bucket_id, name)
+SELECT 'loci-audio', ids.max || '/' || v.name
+FROM ids, (VALUES ('not-a-uuid.m4a'), ('nested/eeeeeeee-0000-0000-0000-0000000000a1.m4a')) v (name);
+SET ROLE authenticated;
 SELECT tests.assert_equals((SELECT count(*)::int FROM storage.objects), 5,
     'the author reads all of their own objects');
 RESET ROLE;
@@ -266,24 +316,63 @@ SELECT tests.assert_equals(
         AND household_id IS NULL AND NOT is_shared),
     3, 'deleting it un-shares every note and keeps them');
 
-UPDATE public.households SET invite_code = 'EVECDE', invite_expires_at = now() + interval '1 hour'
-WHERE id = (SELECT id FROM eve_home);
+-- An owner deleting their account hands the household to the member who joined first.
+INSERT INTO public.household_invites (household_id, code, expires_at)
+SELECT id, 'EVECDE', now() + interval '1 hour' FROM eve_home;
+CREATE TEMP TABLE zed AS SELECT tests.make_user('Zed') AS id;
 SELECT public.accept_household_invite('EVECDE', (SELECT max FROM ids));
+SELECT public.accept_household_invite('EVECDE', (SELECT id FROM zed));
+UPDATE public.household_members SET joined_at = now() - interval '2 days'
+WHERE user_id = (SELECT max FROM ids);
+UPDATE public.household_members SET joined_at = now() - interval '1 day'
+WHERE user_id = (SELECT id FROM zed);
+-- Eve's membership is the oldest, as the creator's is.
+UPDATE public.household_members SET joined_at = now() - interval '3 days'
+WHERE user_id = (SELECT eve FROM ids);
 UPDATE public.loci SET household_id = (SELECT id FROM eve_home), is_shared = true
 WHERE user_id IN (SELECT unnest(ARRAY[max, eve]) FROM ids);
+
 DELETE FROM auth.users WHERE id = (SELECT auth_id FROM public.users WHERE id = (SELECT eve FROM ids));
 SELECT tests.assert_equals(
     (SELECT count(*)::int FROM public.users WHERE id = (SELECT eve FROM ids))
     + (SELECT count(*)::int FROM public.loci WHERE user_id = (SELECT eve FROM ids))
-    + (SELECT count(*)::int FROM public.households WHERE id = (SELECT id FROM eve_home))
-    + (SELECT count(*)::int FROM public.household_members WHERE household_id = (SELECT id FROM eve_home)),
-    0, 'deleting the auth user removes the profile, notes, household and memberships');
+    + (SELECT count(*)::int FROM public.household_members WHERE user_id = (SELECT eve FROM ids)),
+    0, 'deleting the owner removes their profile, notes and membership');
 SELECT tests.assert_equals(
-    (SELECT count(*)::int FROM public.loci WHERE is_shared OR household_id IS NOT NULL),
-    0, 'and un-shares the notes other members had in it');
+    (SELECT owner_id FROM public.households WHERE id = (SELECT id FROM eve_home)),
+    (SELECT max FROM ids), 'the household passes to the longest-standing member');
+SELECT tests.assert_equals(
+    (SELECT string_agg(u.display_name || ':' || hm.role, ',' ORDER BY u.display_name)
+     FROM public.household_members hm JOIN public.users u ON u.id = hm.user_id
+     WHERE hm.household_id = (SELECT id FROM eve_home)),
+    'Max:owner,Zed:member', 'who becomes the owner, and the rest stay members');
+SELECT tests.assert_equals(
+    (SELECT count(*)::int FROM public.loci WHERE user_id = (SELECT max FROM ids)
+        AND is_shared AND household_id = (SELECT id FROM eve_home)),
+    3, 'the other members'' shared notes stay shared');
+SELECT tests.act_as_user((SELECT max FROM ids));
+SET ROLE authenticated;
+SELECT tests.assert_equals((SELECT h.invite_code FROM public.households h), 'EVECDE',
+    'the new owner can read and manage the invite');
+RESET ROLE;
+
 DELETE FROM auth.users WHERE id = (SELECT auth_id FROM public.users WHERE id = (SELECT max FROM ids));
 SELECT tests.assert_equals(
+    (SELECT owner_id FROM public.households WHERE id = (SELECT id FROM eve_home)),
+    (SELECT id FROM zed), 'and on to the next one');
+SELECT tests.assert_equals(
     (SELECT count(*)::int FROM public.loci WHERE user_id = (SELECT max FROM ids)),
-    0, 'a non-owner account deletes cleanly too');
+    0, 'the departed owner''s notes go with them');
+
+UPDATE public.loci SET household_id = (SELECT id FROM eve_home), is_shared = true
+WHERE user_id = (SELECT id FROM zed);
+DELETE FROM auth.users WHERE id = (SELECT auth_id FROM public.users WHERE id = (SELECT id FROM zed));
+SELECT tests.assert_equals(
+    (SELECT count(*)::int FROM public.households WHERE id = (SELECT id FROM eve_home))
+    + (SELECT count(*)::int FROM public.household_invites WHERE household_id = (SELECT id FROM eve_home)),
+    0, 'the household and its invite go when its last member does');
+SELECT tests.assert_equals(
+    (SELECT count(*)::int FROM public.loci WHERE is_shared OR household_id IS NOT NULL),
+    0, 'and nothing is left shared');
 
 ROLLBACK;

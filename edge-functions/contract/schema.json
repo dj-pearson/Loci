@@ -96,6 +96,20 @@
                 "user_id"
             ]
         },
+        "household_invites": {
+            "client": {
+                "delete": false,
+                "insert": false,
+                "select": false,
+                "update": false
+            },
+            "columns": [
+                "code",
+                "created_at",
+                "expires_at",
+                "household_id"
+            ]
+        },
         "household_members": {
             "client": {
                 "delete": true,
@@ -145,6 +159,12 @@
         "loci-audio"
     ],
     "functions": {
+        "invite_code": {
+            "args": [
+                "h"
+            ],
+            "client": true
+        },
         "current_user_id": {
             "args": [
             ],
@@ -166,6 +186,12 @@
             "args": [
             ],
             "client": false
+        },
+        "invite_expires_at": {
+            "args": [
+                "h"
+            ],
+            "client": true
         },
         "purge_deleted_loci": {
             "args": [
