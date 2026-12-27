@@ -39,6 +39,8 @@ struct HomeMapView: View {
     @AppStorage("loci_map_type") private var mapTypeRaw: Int = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
 
     private var hasHousehold: Bool {
         !householdMembers.isEmpty
@@ -49,93 +51,97 @@ struct HomeMapView: View {
     }
 
     var body: some View {
-        MapReader { proxy in
-            Map(position: $mapCameraPosition, selection: $selectedLocus) {
-                UserAnnotation()
+        // The map's own width, not the screen's: in Split View, Stage Manager or a
+        // resized window they differ, and clustering measures pins in map points.
+        GeometryReader { geometry in
+            MapReader { proxy in
+                Map(position: $mapCameraPosition, selection: $selectedLocus) {
+                    UserAnnotation()
 
-                let clustered = viewModel.viewportAnnotations(
-                    from: allLoci,
-                    screenWidth: UIScreen.main.bounds.width
-                )
+                    let clustered = viewModel.viewportAnnotations(
+                        from: allLoci,
+                        screenWidth: max(geometry.size.width, 1)
+                    )
 
-                ForEach(clustered.singles) { locus in
-                    Annotation(
-                        locus.locationName ?? "",
-                        coordinate: locus.coordinate,
-                        anchor: .bottom
-                    ) {
-                        CategoryPinView(
-                            category: locus.category,
-                            isShared: locus.showsSharing,
-                            isSelected: selectedLocus?.id == locus.id
+                    ForEach(clustered.singles) { locus in
+                        Annotation(
+                            locus.locationName ?? "",
+                            coordinate: locus.coordinate,
+                            anchor: .bottom
                         ) {
-                            selectedLocus = locus
+                            CategoryPinView(
+                                category: locus.category,
+                                isShared: locus.showsSharing,
+                                isSelected: selectedLocus?.id == locus.id
+                            ) {
+                                selectedLocus = locus
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(spokenName(of: locus))
+                            .accessibilityHint(String(localized: "Shows the note"))
+                            .accessibilityAddTraits(.isButton)
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(spokenName(of: locus))
-                        .accessibilityHint(String(localized: "Shows the note"))
-                        .accessibilityAddTraits(.isButton)
+                        .tag(locus)
+                        .annotationTitles(.hidden)
                     }
-                    .tag(locus)
-                    .annotationTitles(.hidden)
-                }
 
-                ForEach(clustered.clusters) { cluster in
-                    Annotation(
-                        "",
-                        coordinate: cluster.coordinate
-                    ) {
-                        ClusterAnnotationView(count: cluster.loci.count) {
-                            if reduceMotion {
-                                mapCameraPosition = .region(cluster.boundingRegion)
-                            } else {
-                                withAnimation {
+                    ForEach(clustered.clusters) { cluster in
+                        Annotation(
+                            "",
+                            coordinate: cluster.coordinate
+                        ) {
+                            ClusterAnnotationView(count: cluster.loci.count) {
+                                if reduceMotion {
                                     mapCameraPosition = .region(cluster.boundingRegion)
+                                } else {
+                                    withAnimation {
+                                        mapCameraPosition = .region(cluster.boundingRegion)
+                                    }
                                 }
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(String(localized: "notes_here_count", count: cluster.loci.count))
+                            .accessibilityHint(String(localized: "Zooms in"))
+                            .accessibilityAddTraits(.isButton)
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(String(localized: "notes_here_count", count: cluster.loci.count))
-                        .accessibilityHint(String(localized: "Zooms in"))
-                        .accessibilityAddTraits(.isButton)
+                        .annotationTitles(.hidden)
                     }
-                    .annotationTitles(.hidden)
-                }
 
-                // US-180: Highlight the long-pressed point while the
-                // recording sheet is being prepared, so the user can tell
-                // they're pinning the right spot.
-                if let highlight = longPressHighlight {
-                    Annotation("", coordinate: highlight, anchor: .bottom) {
-                        PinView(color: Palette.signal, systemImage: nil, height: CategoryPinView.height)
-                            .accessibilityHidden(true)
+                    // US-180: Highlight the long-pressed point while the
+                    // recording sheet is being prepared, so the user can tell
+                    // they're pinning the right spot.
+                    if let highlight = longPressHighlight {
+                        Annotation("", coordinate: highlight, anchor: .bottom) {
+                            PinView(color: Palette.signal, systemImage: nil, height: CategoryPinView.height)
+                                .accessibilityHidden(true)
+                        }
+                        .annotationTitles(.hidden)
                     }
-                    .annotationTitles(.hidden)
                 }
+                .mapStyle(currentMapStyle)
+                .mapControls {
+                    MapCompass()
+                    MapScaleView()
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(String(localized: "Voice notes map"))
+                .onMapCameraChange { context in
+                    viewModel.mapRegion = context.region
+                    viewModel.scheduleRegionUpdate()
+                }
+                // US-180: Long-press-to-pin. `.simultaneousGesture` so the Map's
+                // built-in pan / zoom recognisers still receive the touch events
+                // — only a 0.55s steady press triggers the pin flow.
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.55)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                        .onEnded { value in
+                            guard case .second(true, let drag?) = value else { return }
+                            guard let coord = proxy.convert(drag.location, from: .local) else { return }
+                            handleLongPress(at: coord)
+                        }
+                )
             }
-            .mapStyle(currentMapStyle)
-            .mapControls {
-                MapCompass()
-                MapScaleView()
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(String(localized: "Voice notes map"))
-            .onMapCameraChange { context in
-                viewModel.mapRegion = context.region
-                viewModel.scheduleRegionUpdate()
-            }
-            // US-180: Long-press-to-pin. `.simultaneousGesture` so the Map's
-            // built-in pan / zoom recognisers still receive the touch events
-            // — only a 0.55s steady press triggers the pin flow.
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.55)
-                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
-                    .onEnded { value in
-                        guard case .second(true, let drag?) = value else { return }
-                        guard let coord = proxy.convert(drag.location, from: .local) else { return }
-                        handleLongPress(at: coord)
-                    }
-            )
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if !allLoci.isEmpty {
@@ -241,6 +247,11 @@ struct HomeMapView: View {
 
             RecordButton(isRecording: false) {
                 openRecorder()
+            }
+            // Long-press-to-pin needs a touch on the map. This is the same thing for
+            // VoiceOver and Switch Control, at the centre of the map.
+            .accessibilityAction(named: Text(String(localized: "Record a note at the map centre"))) {
+                recordAtMapCentre()
             }
             .background(Circle().fill(Palette.card).padding(-3))
             .frame(maxWidth: .infinity)
@@ -350,6 +361,16 @@ struct HomeMapView: View {
 
     private var mapControlButtons: some View {
         VStack(spacing: Space.xs) {
+            if voiceOverEnabled || switchControlEnabled {
+                Button {
+                    recordAtMapCentre()
+                } label: {
+                    MapButtonLabel(systemImage: "mappin.and.ellipse")
+                }
+                .accessibilityLabel(String(localized: "Record a note at the map centre"))
+                .accessibilityHint(String(localized: "Pins a new voice note where the map is centred. Move the map first to choose the place."))
+            }
+
             // Re-center on user location
             Button {
                 if reduceMotion {
@@ -406,6 +427,11 @@ struct HomeMapView: View {
         generator.impactOccurred()
 
         openRecorder(at: coordinate)
+    }
+
+    /// The assistive-technology version of a long press, at the middle of the map.
+    private func recordAtMapCentre() {
+        handleLongPress(at: viewModel.mapRegion.center)
     }
 
     private func openRecorder(for request: NavigationRouter.RecordRequest) {

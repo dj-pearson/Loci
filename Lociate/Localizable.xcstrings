@@ -895,6 +895,9 @@
     "Pinned at %@": {
       "extractionState": "manual"
     },
+    "Pins a new voice note where the map is centred. Move the map first to choose the place.": {
+      "extractionState": "manual"
+    },
     "Place the Pin": {
       "extractionState": "manual"
     },
@@ -983,6 +986,9 @@
       "extractionState": "manual"
     },
     "Record a Voice Note": {
+      "extractionState": "manual"
+    },
+    "Record a note at the map centre": {
       "extractionState": "manual"
     },
     "Record voice note": {
