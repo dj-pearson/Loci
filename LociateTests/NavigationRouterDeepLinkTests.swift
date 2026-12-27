@@ -40,6 +40,28 @@ final class NavigationRouterDeepLinkTests: XCTestCase {
         XCTAssertEqual(route("lociate://paywall/widget").rootSheet, .paywall(.widget))
     }
 
+    // MARK: - Invites
+
+    @MainActor
+    func testInviteLinkOpensJoinFamilyWithTheCode() {
+        XCTAssertEqual(route("lociate://invite/ab12cd").rootSheet, .joinHousehold(code: "AB12CD"))
+        XCTAssertEqual(route("https://lociate.app/invite/AB12CD").rootSheet, .joinHousehold(code: "AB12CD"))
+    }
+
+    @MainActor
+    func testSomethingThatIsNoInviteCodeIsIgnored() {
+        for url in [
+            "lociate://invite",
+            "lociate://invite/ABC",
+            "lociate://invite/ABCDEFG",
+            "lociate://invite/AB%20CD",
+            "lociate://invite/%C3%84BCDEF",
+            "https://lociate.app/invite",
+        ] {
+            XCTAssertNil(route(url).rootSheet, "\(url) should not open Join Family")
+        }
+    }
+
     // MARK: - Universal links
 
     @MainActor

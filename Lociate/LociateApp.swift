@@ -292,6 +292,18 @@ struct ContentView: View {
                 PaywallView(subscriptionService: subscriptionService, blockedFeature: feature)
             case .accountLink(let outcome):
                 AccountLinkView(outcome: outcome)
+            case .joinHousehold(let code):
+                if IntegrityCheckService.shared.shouldBlockSensitiveOperations {
+                    // US-184: the same refusal Settings shows on a compromised device.
+                    Notice(
+                        systemImage: "exclamationmark.shield.fill",
+                        text: String(localized: "Family sharing disabled on this device.")
+                    )
+                    .padding(Space.md)
+                    .presentationDetents([.medium])
+                } else {
+                    JoinHouseholdView(viewModel: householdViewModel, code: code)
+                }
             }
         }
         .onAppear {

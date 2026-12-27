@@ -18,6 +18,8 @@ enum RootSheet: Hashable, Identifiable {
     /// The plans, with what the user tried to do that needs one, if anything.
     case paywall(BlockedFeature?)
     case accountLink(AccountLinkOutcome)
+    /// Join Family, with the code from an invite link filled in.
+    case joinHousehold(code: String)
 
     var id: Self { self }
 }
@@ -97,6 +99,16 @@ final class NavigationRouter {
     /// Shows the plans. Pass what the user tried to do, so the screen can explain itself.
     func openPaywall(for feature: BlockedFeature? = nil) {
         open(.sheet(.paywall(feature)))
+    }
+
+    /// Opens Join Family with the code from an invite link. Anything that cannot be an
+    /// invite code is ignored, so a link cannot put arbitrary text in front of the user.
+    func openInvite(code: String) {
+        let code = code.uppercased()
+        guard code.count == AppConstants.inviteCodeLength,
+              code.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.alphanumerics.contains($0) })
+        else { return }
+        open(.sheet(.joinHousehold(code: code)))
     }
 
     /// Shows what came of a link from an account email.
@@ -202,6 +214,9 @@ final class NavigationRouter {
     /// Canonical forms; `lociate` matches the product name and the Android scheme:
     /// - `lociate://locus/{locusId}` shows a note
     /// - `lociate://paywall` opens the paywall, and `lociate://paywall/{feature}` says why
+    /// - `lociate://invite/{code}` and `https://<marketing host>/invite/{code}` open Join
+    ///   Family with the code filled in. The https form reaches the app only once the
+    ///   AASA file declares `/invite/*`.
     /// - `https://<marketing host>/locus/{locusId}` and `/open/{locusId}` are
     ///   universal links, whose paths are declared in the AASA file
     ///
@@ -227,6 +242,8 @@ final class NavigationRouter {
             openNote(idString: url.lastPathComponent)
         case "paywall":
             openPaywall(for: BlockedFeature(rawValue: url.lastPathComponent))
+        case "invite":
+            openInvite(code: url.lastPathComponent)
         default:
             break
         }
@@ -241,6 +258,8 @@ final class NavigationRouter {
         switch components[0] {
         case "locus", "open":
             openNote(idString: components[1])
+        case "invite":
+            openInvite(code: components[1])
         default:
             break
         }

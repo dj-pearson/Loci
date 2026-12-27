@@ -7,8 +7,14 @@ struct JoinHouseholdView: View {
     @Bindable var viewModel: HouseholdViewModel
 
     @State private var showSignIn = false
-    @State private var inviteCode = ""
+    @State private var inviteCode: String
     @State private var hasJoined = false
+
+    /// - Parameter code: From an invite link, or empty when the user types it.
+    init(viewModel: HouseholdViewModel, code: String = "") {
+        self.viewModel = viewModel
+        _inviteCode = State(initialValue: code)
+    }
 
     var body: some View {
         NavigationStack {
