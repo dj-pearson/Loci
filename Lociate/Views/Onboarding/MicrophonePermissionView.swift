@@ -9,7 +9,9 @@ struct MicrophonePermissionView: View {
         OnboardingPage(
             symbol: "mic.fill",
             title: String(localized: "Record Voice Notes"),
-            text: String(localized: "Lociate listens only while you record. Your words are turned into text on your iPhone, so iOS also asks to allow speech recognition.")
+            text: String(
+                localized: "Lociate listens only while you record. Your words become text on your iPhone, so iOS also asks about speech recognition."
+            )
         ) {
             Button(String(localized: "Enable Microphone")) {
                 Task {

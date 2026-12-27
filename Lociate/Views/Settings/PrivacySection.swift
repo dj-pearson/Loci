@@ -41,11 +41,15 @@ struct PrivacySection: View {
             Text(String(localized: "Privacy"))
         } footer: {
             if syncManager.scope.leavesPrivateNotesOnlyOnThisPhone {
-                Text(String(localized: "Your private notes aren't in iCloud or device backups and don't sync on your plan. An export is the only copy that survives a lost or new iPhone."))
+                Text(Self.backupFooter)
                     .foregroundStyle(Palette.inkSecondary)
             }
         }
     }
+
+    private static let backupFooter = String(
+        localized: "Private notes aren't backed up or synced on your plan. An export is the only copy that survives a new iPhone."
+    )
 
     @ViewBuilder
     private var lockSetting: some View {

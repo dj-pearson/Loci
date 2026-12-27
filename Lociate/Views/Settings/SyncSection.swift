@@ -15,7 +15,7 @@ struct SyncSection: View {
                 Notice(
                     systemImage: "exclamationmark.triangle.fill",
                     title: String(localized: "Your notes aren't backed up"),
-                    text: String(localized: "Lociate keeps your private notes out of iCloud and device backups, and your plan doesn't sync them. If this iPhone is lost or replaced, they're gone. Export them to keep a copy.")
+                    text: Self.backupWarning
                 )
                 .listRowInsets(EdgeInsets())
                 ExportDataButton(biometricService: biometricService, title: String(localized: "Export My Notes"))
@@ -47,6 +47,10 @@ struct SyncSection: View {
             PaywallView(subscriptionService: subscriptionService, blockedFeature: .cloudSync)
         }
     }
+
+    private static let backupWarning = String(
+        localized: "Private notes aren't in iCloud or device backups, and your plan doesn't sync them. Lose this iPhone and they're gone."
+    )
 
     private var explanation: String {
         switch syncManager.scope {
