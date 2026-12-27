@@ -11,7 +11,8 @@ interface HealthFakeOptions {
 
 interface HealthBody {
   status: string;
-  services: Record<string, { status: string; error?: string; latencyMs?: number }>;
+  rateLimits?: string;
+  services: Record<string, { status: string; error?: string; latencyMs?: number; expiresAt?: string }>;
 }
 
 function healthFake(options: HealthFakeOptions = {}) {
@@ -56,6 +57,7 @@ vi.mock('../src/middleware/auth.js', () => ({
 // US-215: the Redis probe reads the shared client through rate-limit's accessor.
 // Stubbing it here keeps the health tests off a real Redis instance.
 vi.mock('../src/middleware/rate-limit.js', () => ({
+  rateLimitStore: () => (redisOptions && !redisOptions.pingError ? 'redis' : 'memory'),
   getRedisClient: () =>
     redisOptions === null
       ? null
@@ -81,6 +83,9 @@ async function get(options: HealthFakeOptions = {}, path = '/', authorization = 
 
 afterEach(() => {
   delete process.env.INTERNAL_JOB_TOKEN;
+  delete process.env.APPLE_CLIENT_ID;
+  delete process.env.APPLE_SECRET;
+  vi.unstubAllEnvs();
   vi.resetModules();
   vi.restoreAllMocks();
 });
@@ -199,6 +204,77 @@ describe('GET /api/health', () => {
 
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ status: 'degraded' });
+  });
+});
+
+describe('Apple grant revocation', () => {
+  const jwt = (exp: number) =>
+    ['{"alg":"ES256"}', JSON.stringify({ iss: 'TEAM', exp })]
+      .map((part) => Buffer.from(part).toString('base64url'))
+      .join('.') + '.sig';
+  const withSecret = (secret: string) => {
+    process.env.APPLE_CLIENT_ID = 'app.lociate.ios';
+    process.env.APPLE_SECRET = secret;
+  };
+  const days = (n: number) => Math.floor(Date.now() / 1000) + n * 86_400;
+
+  it('is skipped outside production when unset', async () => {
+    const body = (await (await get()).json()) as HealthBody;
+    expect(body.services.appleRevocation.status).toBe('skipped');
+  });
+
+  it('is unhealthy in production when unset', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const response = await get();
+    expect(response.status).toBe(503);
+    const body = (await response.json()) as HealthBody;
+    expect(body.services.appleRevocation).toMatchObject({
+      status: 'unhealthy',
+      error: expect.stringContaining('APPLE_SECRET'),
+    });
+  });
+
+  it('shows when the secret expires', async () => {
+    withSecret(jwt(days(90)));
+    const response = await get();
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as HealthBody;
+    expect(body.services.appleRevocation).toEqual({
+      status: 'healthy',
+      expiresAt: new Date(days(90) * 1000).toISOString(),
+    });
+  });
+
+  it('warns in the last month and fails once expired', async () => {
+    withSecret(jwt(days(10)));
+    let body = (await (await get()).json()) as HealthBody;
+    expect(body.services.appleRevocation).toMatchObject({ status: 'healthy', error: expect.stringContaining('rotate') });
+
+    withSecret(jwt(days(-1)));
+    const response = await get();
+    expect(response.status).toBe(503);
+    body = (await response.json()) as HealthBody;
+    expect(body.services.appleRevocation.error).toContain('expired');
+  });
+
+  it('fails on a value that is not a JWT', async () => {
+    withSecret('not-a-jwt');
+    const body = (await (await get()).json()) as HealthBody;
+    expect(body.services.appleRevocation.status).toBe('unhealthy');
+  });
+
+  it('never prints the secret', async () => {
+    const secret = jwt(days(90));
+    withSecret(secret);
+    expect(await (await get()).text()).not.toContain(secret.split('.')[1]);
+  });
+});
+
+describe('rate limit store', () => {
+  it('says where counts are kept', async () => {
+    expect(((await (await get()).json()) as HealthBody).rateLimits).toBe('redis');
+    const body = (await (await get({ redis: { pingError: 'down' } })).json()) as HealthBody;
+    expect(body.rateLimits).toBe('memory');
   });
 });
 

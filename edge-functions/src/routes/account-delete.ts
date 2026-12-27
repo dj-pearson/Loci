@@ -17,6 +17,8 @@ const accountDelete = new Hono<JwtEnv & RequestLogEnv>();
 accountDelete.use('/*', jwtMiddleware, rateLimitDefault);
 
 const STORAGE_PAGE_SIZE = 100;
+const MAX_FOLDER_DEPTH = 16;
+const MAX_REMOVE_PASSES = 5;
 const REAUTH_WINDOW_MS = 10 * 60 * 1000;
 
 /** Names the step that failed, for the log. The caller only sees a reference id. */
@@ -29,31 +31,67 @@ class DeletionFailure extends Error {
   }
 }
 
+type AudioBucket = ReturnType<ReturnType<typeof getSupabaseAdmin>['storage']['from']>;
+
+/**
+ * Every object path under `prefix`. Storage lists a folder as an entry whose id is null;
+ * uploads made before 023 could create them.
+ */
+async function listTree(bucket: AudioBucket, prefix: string): Promise<string[]> {
+  const paths: string[] = [];
+  const folders: Array<[string, number]> = [[prefix, 0]];
+  for (let next = folders.pop(); next; next = folders.pop()) {
+    const [folder, depth] = next;
+    if (depth > MAX_FOLDER_DEPTH) {
+      throw new DeletionFailure('storage-list', `folders nested deeper than ${MAX_FOLDER_DEPTH}`);
+    }
+    // Nothing is removed while listing, so offsets stay put.
+    for (let offset = 0; ; offset += STORAGE_PAGE_SIZE) {
+      const { data: page, error } = await bucket.list(folder, { limit: STORAGE_PAGE_SIZE, offset });
+      if (error) throw new DeletionFailure('storage-list', error.message);
+      for (const entry of page) {
+        const path = `${folder}/${entry.name}`;
+        if (entry.id === null) folders.push([path, depth + 1]);
+        else paths.push(path);
+      }
+      if (page.length < STORAGE_PAGE_SIZE) break;
+    }
+  }
+  return paths;
+}
+
+/** Everything under the user's folder, at any depth. An empty folder is done. */
 async function removeAllAudio(userId: string): Promise<number> {
   const bucket = getSupabaseAdmin().storage.from('loci-audio');
   let removed = 0;
 
-  // Always the first page: removing it moves the rest up.
-  for (;;) {
-    const { data: page, error } = await bucket.list(userId, { limit: STORAGE_PAGE_SIZE });
-    if (error) throw new DeletionFailure('storage-list', error.message);
-    if (!page.length) return removed;
+  // Again after each pass, in case a phone was still uploading.
+  for (let pass = 1; ; pass++) {
+    const paths = await listTree(bucket, userId);
+    if (!paths.length) return removed;
+    if (pass > MAX_REMOVE_PASSES) {
+      throw new DeletionFailure('storage-remove', `objects still there after ${MAX_REMOVE_PASSES} passes`);
+    }
 
-    const paths = page.map((file) => `${userId}/${file.name}`);
-    const { data: gone, error: removeError } = await bucket.remove(paths);
-    if (removeError) throw new DeletionFailure('storage-remove', removeError.message);
-    if (!gone.length) throw new DeletionFailure('storage-remove', 'nothing was removed');
-
-    removed += gone.length;
+    let removedNow = 0;
+    for (let i = 0; i < paths.length; i += STORAGE_PAGE_SIZE) {
+      const { data: gone, error } = await bucket.remove(paths.slice(i, i + STORAGE_PAGE_SIZE));
+      if (error) throw new DeletionFailure('storage-remove', error.message);
+      removedNow += gone.length;
+    }
+    if (!removedNow) throw new DeletionFailure('storage-remove', 'nothing was removed');
+    removed += removedNow;
   }
 }
 
 /**
  * POST /api/account/delete
  *
- * Deleting the auth user cascades to the profile, notes, households and
- * memberships in one transaction, so it goes last and there is no half-deleted
- * state to get stuck in: if anything fails, the same request can be sent again.
+ * Deleting the auth user cascades to the profile, notes and memberships in one
+ * transaction, so it goes last and there is no half-deleted state to get stuck in: if
+ * anything fails, the same request can be sent again. In that same transaction a
+ * household the user owns passes to its longest-standing other member, and is deleted
+ * only when nobody else is in it (trigger users_05_hand_over_households, 022).
  */
 accountDelete.post('/delete', async (c) => {
   const user = c.get('user');

@@ -5,8 +5,10 @@ services:
     build: .
     init: true
     stop_grace_period: 30s
+    # Loopback only. The sidecar believes X-Forwarded-For only from private addresses,
+    # but a port published on every interface would let anyone skip Kong altogether.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file: .env
     restart: unless-stopped
     networks:

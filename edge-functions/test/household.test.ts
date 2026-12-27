@@ -10,6 +10,7 @@ const HOUR = 3_600_000;
 
 let fake: SupabaseFake;
 let post: Awaited<ReturnType<typeof loadApp>>['post'];
+let app: Awaited<ReturnType<typeof loadApp>>['app'];
 let accept: Record<string, unknown>;
 let claim: Record<string, unknown>;
 
@@ -23,13 +24,12 @@ beforeEach(async () => {
         { id: OWNER, auth_id: 'auth-owner', subscription_tier: 'family' },
         { id: GUEST, auth_id: 'auth-guest', subscription_tier: 'free' },
       ],
-      households: [
+      households: [{ id: HOME, name: 'Home', owner_id: OWNER }],
+      household_invites: [
         {
-          id: HOME,
-          name: 'Home',
-          owner_id: OWNER,
-          invite_code: 'ABC234',
-          invite_expires_at: new Date(Date.now() + HOUR).toISOString(),
+          household_id: HOME,
+          code: 'ABC234',
+          expires_at: new Date(Date.now() + HOUR).toISOString(),
         },
       ],
       household_members: [{ household_id: HOME, user_id: OWNER }],
@@ -44,7 +44,7 @@ beforeEach(async () => {
       claim_share_notification: () => claim,
     },
   });
-  ({ post } = await loadApp(fake));
+  ({ post, app } = await loadApp(fake));
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -53,7 +53,7 @@ async function call(path: string, who: string | null, body?: unknown) {
   const response = await post(`/api/household/${path}`, body, headers);
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
-const household = () => fake.tables.households[0];
+const invite = () => fake.tables.household_invites[0];
 
 describe('authentication', () => {
   it('answers the contract codes for a bad token, a missing profile and an outage', async () => {
@@ -95,11 +95,15 @@ describe('generate and revoke', () => {
     expect(status).toBe(200);
     expect(body.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
     expect(Date.parse(String(body.expiresAt)) - Date.now()).toBeGreaterThan(47.9 * HOUR);
-    expect(household()).toMatchObject({ invite_code: body.code, invite_expires_at: body.expiresAt });
+    expect(fake.tables.household_invites).toEqual([
+      { household_id: HOME, code: body.code, expires_at: body.expiresAt },
+    ]);
+    // Members read households; the code is not on it.
+    expect(Object.keys(fake.tables.households[0])).toEqual(['id', 'name', 'owner_id']);
   });
 
   it('draws again when the code is taken', async () => {
-    fake.fail('households.update', { message: 'duplicate key', code: '23505' }, 2);
+    fake.fail('household_invites.upsert', { message: 'duplicate key', code: '23505' }, 2);
     expect((await call('invite/generate', 'owner', { householdId: HOME })).status).toBe(200);
   });
 
@@ -115,7 +119,7 @@ describe('generate and revoke', () => {
       status: 200,
       body: { status: 'revoked' },
     });
-    expect(household()).toMatchObject({ invite_code: null, invite_expires_at: null });
+    expect(fake.tables.household_invites).toEqual([]);
   });
 
   it.each(['invite/generate', 'invite/revoke'])('%s is for the owner', async (path) => {
@@ -127,7 +131,7 @@ describe('generate and revoke', () => {
       status: 404,
       body: { error: 'household_not_found' },
     });
-    expect(household().invite_code).toBe('ABC234');
+    expect(invite().code).toBe('ABC234');
   });
 });
 
@@ -142,7 +146,7 @@ describe('validate', () => {
   });
 
   it('is fine for someone already in it, even when the code expired', async () => {
-    household().invite_expires_at = null;
+    invite().expires_at = null;
     expect((await validate('owner')).status).toBe(200);
   });
 
@@ -162,8 +166,43 @@ describe('validate', () => {
     expect(await validate()).toMatchObject({ status: 409, body: { error: 'full' } });
     fake.tables.household_members.push({ household_id: 'elsewhere', user_id: GUEST });
     expect(await validate()).toMatchObject({ status: 409, body: { error: 'already_in_household' } });
-    household().invite_expires_at = new Date(Date.now() - 1).toISOString();
+    invite().expires_at = new Date(Date.now() - 1).toISOString();
     expect(await validate()).toMatchObject({ status: 410, body: { error: 'expired' } });
+  });
+});
+
+describe('guessing', () => {
+  /** A request as it arrives through Kong, from the client address `ip`. */
+  const fromIp = (ip: string, path: string, who: string | null, body: unknown) =>
+    app.request(
+      `/api/household/${path}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': `${ip}, 172.18.0.3`,
+          ...(who ? { authorization: `Bearer ${who}` } : {}),
+        },
+        body: JSON.stringify(body),
+      },
+      { incoming: { socket: { remoteAddress: '172.18.0.4' } } }
+    );
+
+  it('limits each address before it signs in', async () => {
+    for (let i = 0; i < 20; i++) {
+      expect((await fromIp('198.51.100.5', 'invite/validate', null, {})).status).toBe(401);
+    }
+    expect((await fromIp('198.51.100.5', 'invite/validate', null, {})).status).toBe(429);
+    expect((await fromIp('198.51.100.6', 'invite/validate', null, {})).status).toBe(401);
+  });
+
+  it('counts wrong codes, and only wrong codes', async () => {
+    for (let i = 0; i < 2; i++) {
+      expect((await fromIp('198.51.100.7', 'invite/validate', 'guest', { code: 'ZZZ999' })).status).toBe(404);
+      expect((await fromIp('198.51.100.7', 'invite/validate', 'owner', { code: 'ABC234' })).status).toBe(200);
+    }
+    const { INVITE_MISS_LIMITS } = await import('../src/middleware/rate-limit.js');
+    expect(INVITE_MISS_LIMITS.perIp).toBeGreaterThan(2);
   });
 });
 

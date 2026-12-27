@@ -157,10 +157,47 @@ describe('POST /api/account/delete', () => {
   it('gives up rather than looping when storage removes nothing', async () => {
     const { fake, remove } = await setup();
     fake.client.storage.from = () => ({
-      list: async () => ({ data: [{ name: 'stuck.m4a' }], error: null }),
+      list: async () => ({ data: [{ name: 'stuck.m4a', id: 'x' }], error: null }),
       remove: async () => ({ data: [], error: null }),
     });
     expect((await remove()).status).toBe(500);
+    expect(fake.client.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('removes audio in folders at any depth', async () => {
+    const { fake, remove } = await setup({
+      objects: [
+        `${USER_ID}/a.m4a`,
+        `${USER_ID}/sub/b.m4a`,
+        `${USER_ID}/sub/deeper/c.m4a`,
+        ...Array.from({ length: 150 }, (_, i) => `${USER_ID}/many/${i}.m4a`),
+        `${OTHER_ID}/sub/d.m4a`,
+      ],
+    });
+
+    expect((await remove()).status).toBe(200);
+    expect([...fake.objects]).toEqual([`${OTHER_ID}/sub/d.m4a`]);
+    expect(fake.client.auth.admin.deleteUser).toHaveBeenCalledWith(AUTH_ID);
+  });
+
+  it('completes for someone who never recorded anything', async () => {
+    const { fake, remove } = await setup({ objects: [`${OTHER_ID}/c.m4a`] });
+    expect((await remove()).status).toBe(200);
+    expect(fake.objects.size).toBe(1);
+  });
+
+  it('treats a folder that lists empty as done', async () => {
+    const { fake, remove } = await setup();
+    const listed: string[] = [];
+    fake.client.storage.from = () => ({
+      list: async (prefix: string) => {
+        listed.push(prefix);
+        return { data: prefix === USER_ID ? [{ name: 'empty', id: null }] : [], error: null };
+      },
+      remove: async () => expect.fail('nothing to remove'),
+    });
+    expect((await remove()).status).toBe(200);
+    expect(listed).toEqual([USER_ID, `${USER_ID}/empty`]);
   });
 });
 
