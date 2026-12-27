@@ -104,6 +104,13 @@ final class TranscriptionService: LiveTranscribing {
         return status == .authorized
     }
 
+    /// Asks from onboarding, next to the microphone, so the first recording does not
+    /// open with a speech prompt nobody explained. Does nothing once the user has answered.
+    static func requestPermissionIfUndetermined() async {
+        guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else { return }
+        _ = await requestAuthorization()
+    }
+
     nonisolated private static func requestAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
         await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in

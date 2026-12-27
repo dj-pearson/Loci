@@ -631,7 +631,7 @@
     "Lociate is Locked": {
       "extractionState": "manual"
     },
-    "Lociate listens only while you record. Your words are turned into text on your iPhone.": {
+    "Lociate listens only while you record. Your words are turned into text on your iPhone, so iOS also asks to allow speech recognition.": {
       "extractionState": "manual"
     },
     "Lociate pins each note to a place and alerts you when you come back to it.": {

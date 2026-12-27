@@ -9,11 +9,15 @@ struct MicrophonePermissionView: View {
         OnboardingPage(
             symbol: "mic.fill",
             title: String(localized: "Record Voice Notes"),
-            text: String(localized: "Lociate listens only while you record. Your words are turned into text on your iPhone.")
+            text: String(localized: "Lociate listens only while you record. Your words are turned into text on your iPhone, so iOS also asks to allow speech recognition.")
         ) {
             Button(String(localized: "Enable Microphone")) {
                 Task {
-                    _ = await audioService.requestMicrophonePermission()
+                    // Speech only makes sense with a microphone, so it is asked for only
+                    // when that was allowed. The recorder asks again if it was skipped.
+                    if await audioService.requestMicrophonePermission() {
+                        await TranscriptionService.requestPermissionIfUndetermined()
+                    }
                     onComplete()
                 }
             }
