@@ -206,6 +206,12 @@ struct ContentView: View {
         // US-177: Deferred launch work — runs after the first frame so
         // RevenueCat, Analytics, and integrity checks never block startup.
         .task(priority: .utility) {
+            #if DEBUG
+            // Sample screens keep the plan they were launched with (-loci_last_known_tier)
+            // and DemoMode's prices. RevenueCat would replace the plan, and they send no
+            // analytics.
+            if DemoMode.isActive { return }
+            #endif
             // Must follow configure() — SubscriptionService.init deliberately does not
             // touch Purchases.shared, because that traps before configuration.
             if RevenueCatConfiguration.configure() {

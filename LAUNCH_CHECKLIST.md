@@ -60,8 +60,9 @@ This file is the **skimmable summary**. If an item is in `LAUNCH_RUNBOOK.md`, th
 ## 2b. Store listing assets (**ℹ️ Manual**, US-204)
 
 Text metadata is committed and length-validated by
-`scripts/check-store-metadata.py` (run it before every submission). Screenshots
-cannot be generated in CI and are the remaining manual work.
+`scripts/check-store-metadata.py` (run it before every submission). The App Store
+screenshots come from a UI test, `LociateUITests/StoreScreenshotTests`, which
+`scripts/export-screenshots.sh` runs on a Mac (not in CI).
 
 ### Blocking before submission
 
@@ -71,45 +72,48 @@ cannot be generated in CI and are the remaining manual work.
       `metadata/`, because the repository is public
 - [ ] **⚠️** Demo account created and seeded with several loci **and one household**,
       so Family sharing is reviewable without the reviewer creating a second account
-- [ ] **⚠️** App Store screenshots: 6.9" iPhone at 1320×2868 and 13" iPad at 2064×2752,
-      portrait, 3–10 each. The app runs on iPad, so both are required
+- [ ] **⚠️** App Store screenshots: 6.9" iPhone at exactly 1320×2868 and 13" iPad at
+      exactly 2064×2752, portrait, 3–10 each. The app runs on iPad, so both are required.
+      Six of each are committed in `Lociate/fastlane/screenshots/en-US`; regenerate them
+      after a UI change and upload them (below)
 - [ ] **⚠️** Play Store: feature graphic 1024×500, phone screenshots 2–8
       (min 320px on the short edge), 512×512 icon — generated at
       `Lociate/fastlane/store-assets/play-store-icon-512.png`
 
 ### Screenshot capture procedure
 
-There is no automated run. Use the demo account in a debug build, so that every screen has
-something to show:
+`StoreScreenshotTests` launches the Debug build on its sample screens
+(`Lociate/Utilities/DemoMode.swift`): sample notes pinned around a fixed place, onboarding
+skipped, the Family plan without RevenueCat, and example prices on the paywall. It skips
+itself unless `TEST_RUNNER_LOCIATE_SCREENSHOTS=1`, so the CI test run only does the smoke
+test. The script sets the status bar to 9:41 and the simulator's location, and fails
+unless every image is the size above.
 
 ```bash
-# 1. Pick a 6.9" iPhone and a 13" iPad from this list, and boot one
-xcrun simctl list devices available
-xcrun simctl boot "iPhone 17 Pro Max"
-xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100
+# Once: the two simulators, and BuildSecrets.swift (.github/scripts/ios-ci-secrets.sh)
+xcrun simctl create "LO iPhone 6.9" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
+xcrun simctl create "LO iPad 13" com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB
 
-# 2. Run the app on it from Xcode, sign in with the demo account in Settings and wait for
-#    the notes to sync. Set the location near them under Features > Location.
-
-# 3. Capture, in this order
-xcrun simctl io booted screenshot 01-map.png        # map with colour-coded pins
-xcrun simctl io booted screenshot 02-alert.png      # an alert on arrival
-xcrun simctl io booted screenshot 03-recording.png  # recording in progress
-xcrun simctl io booted screenshot 04-detail.png     # note detail and transcription
-xcrun simctl io booted screenshot 05-list.png       # list with category filters
-xcrun simctl io booted screenshot 06-family.png     # household members
-
-# 4. Shut it down and repeat with the iPad
-xcrun simctl shutdown booted
+scripts/export-screenshots.sh            # both; or: iphone, ipad
 ```
 
-The demo account needs the Family plan. Grant its customer the `family` entitlement
-in RevenueCat; the webhook then updates the server.
+They land in `Lociate/fastlane/screenshots/en-US` as `<device>-<nn>-<screen>.png`, in
+store order: map, note detail, recording (dark), list, household, paywall. That is where
+`deliver` looks, and it tells the devices apart by size. The release lane keeps
+`skip_screenshots: true`, so a release never replaces the listing's screenshots by
+accident. Upload them on purpose, once per change, with the App Store Connect API key the
+release uses (the `IOS_ASC_*` secrets) saved as a key file:
 
-- [ ] Screenshots contain no real personal data — use the demo account only
+```bash
+cd Lociate && bundle exec fastlane deliver --api_key_path <key.json> --app_version <version> \
+  --skip_binary_upload --skip_metadata --overwrite_screenshots --force
+```
+
+- [ ] Screenshots contain no real personal data — the sample screens have only made-up notes
 - [ ] Status bar shows a clean time and full battery (`xcrun simctl status_bar`)
-- [ ] Notification screenshot shows a proximity alert, since that is the feature the
-      description leads with
+- [ ] A proximity alert is the feature the description leads with, and no screenshot
+      shows one yet: a notification can't be taken from the app's sample screens. Add one
+      by hand (`xcrun simctl push`) if the listing needs it
 
 ### Data safety / privacy answers
 

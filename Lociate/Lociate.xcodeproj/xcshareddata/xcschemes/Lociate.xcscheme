@@ -52,6 +52,16 @@
                ReferencedContainer = "container:Lociate.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A7B0D550E573D2EEE891BAD3"
+               BuildableName = "LociateUITests.xctest"
+               BlueprintName = "LociateUITests"
+               ReferencedContainer = "container:Lociate.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

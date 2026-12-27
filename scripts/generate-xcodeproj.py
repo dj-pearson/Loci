@@ -28,6 +28,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(REPO, "Lociate")
 TESTS_DIR = os.path.join(REPO, "LociateTests")
+UI_TESTS_DIR = os.path.join(REPO, "LociateUITests")
 PROJ_DIR = os.path.join(APP_DIR, "Lociate.xcodeproj")
 PBXPROJ = os.path.join(PROJ_DIR, "project.pbxproj")
 SCHEME = os.path.join(PROJ_DIR, "xcshareddata", "xcschemes", "Lociate.xcscheme")
@@ -39,10 +40,12 @@ PACKAGE_RESOLVED = os.path.join(
 APP = "Lociate"
 WIDGET = "LociateWidget"
 TESTS = "LociateTests"
+UI_TESTS = "LociateUITests"
 
 BUNDLE_ID = "app.lociate.ios"
 WIDGET_BUNDLE_ID = "app.lociate.ios.widget"
 TESTS_BUNDLE_ID = "app.lociate.ios.tests"
+UI_TESTS_BUNDLE_ID = "app.lociate.ios.uitests"
 DEPLOYMENT_TARGET = "17.0"
 SWIFT_VERSION = "5.0"
 
@@ -221,15 +224,20 @@ def collect() -> dict:
     require_licenses(resources)
     widget_resources += WIDGET_SHARED_RESOURCES
 
-    test_sources = []
-    if os.path.isdir(TESTS_DIR):
-        for root, dirs, names in os.walk(TESTS_DIR):
-            dirs.sort()
-            rel_dir = os.path.relpath(root, TESTS_DIR)
-            for n in sorted(names):
-                if n.endswith(".swift"):
-                    rel = n if rel_dir == "." else os.path.join(rel_dir, n)
-                    test_sources.append(rel.replace(os.sep, "/"))
+    def swift_files(base: str) -> list[str]:
+        found = []
+        if os.path.isdir(base):
+            for root, dirs, names in os.walk(base):
+                dirs.sort()
+                rel_dir = os.path.relpath(root, base)
+                for n in sorted(names):
+                    if n.endswith(".swift"):
+                        rel = n if rel_dir == "." else os.path.join(rel_dir, n)
+                        found.append(rel.replace(os.sep, "/"))
+        return found
+
+    test_sources = swift_files(TESTS_DIR)
+    ui_test_sources = swift_files(UI_TESTS_DIR)
 
     missing = [s for s in WIDGET_SHARED_SOURCES if not os.path.exists(os.path.join(APP_DIR, s))]
     if missing:
@@ -245,6 +253,7 @@ def collect() -> dict:
         "widget_resources": widget_resources,
         "resources": resources,
         "test_sources": test_sources,
+        "ui_test_sources": ui_test_sources,
     }
 
 
@@ -411,6 +420,26 @@ TESTS_TARGET_SETTINGS = [
 ]
 
 
+# UI tests run in a runner app of their own and drive Lociate.app from outside it.
+UI_TESTS_TARGET_SETTINGS = [
+    ("CODE_SIGN_STYLE", "Automatic"),
+    ("CURRENT_PROJECT_VERSION", "1"),
+    ("DEVELOPMENT_TEAM", '""'),
+    ("GENERATE_INFOPLIST_FILE", "YES"),
+    (
+        "LD_RUNPATH_SEARCH_PATHS",
+        '(\n\t\t\t\t\t"$(inherited)",\n\t\t\t\t\t"@executable_path/Frameworks",\n'
+        '\t\t\t\t\t"@loader_path/Frameworks",\n\t\t\t\t)',
+    ),
+    ("MARKETING_VERSION", "1.0"),
+    ("PRODUCT_BUNDLE_IDENTIFIER", UI_TESTS_BUNDLE_ID),
+    ("PRODUCT_NAME", '"$(TARGET_NAME)"'),
+    ("SUPPORTED_PLATFORMS", '"iphoneos iphonesimulator"'),
+    ("TARGETED_DEVICE_FAMILY", '"1,2"'),
+    ("TEST_TARGET_NAME", APP),
+]
+
+
 def entitlements_settings(config: str) -> list[tuple[str, str]]:
     """US-202: production aps-environment for Release, development for Debug."""
     suffix = "Debug" if config == "Debug" else "Release"
@@ -420,6 +449,11 @@ def entitlements_settings(config: str) -> list[tuple[str, str]]:
 def widget_entitlements_settings(config: str) -> list[tuple[str, str]]:
     suffix = "Debug" if config == "Debug" else "Release"
     return [("CODE_SIGN_ENTITLEMENTS", f"Widget/LociateWidget.{suffix}.entitlements")]
+
+
+# (key, target): the app depends on the widget, and each test target on the app.
+# The key is the old target name for the first two, so their identifiers stay.
+DEPENDENCIES = [(WIDGET, WIDGET), (APP, APP), (f"{UI_TESTS}-{APP}", APP)]
 
 
 def emit_settings(out: Writer, settings: list[tuple[str, str]]) -> None:
@@ -434,6 +468,7 @@ def generate(tree: dict) -> str:
     resources = tree["resources"]
     widget_resources = tree["widget_resources"]
     test_sources = tree["test_sources"]
+    ui_test_sources = tree["ui_test_sources"]
 
     # Every path is relative to Lociate/ (the project's SOURCE_ROOT).
     all_app_swift = list(root_sources)
@@ -479,6 +514,10 @@ def generate(tree: dict) -> str:
         build_files.append(
             (uid("bf-test", path), os.path.basename(path), "Sources", uid("fr-test", path))
         )
+    for path in ui_test_sources:
+        build_files.append(
+            (uid("bf-uitest", path), os.path.basename(path), "Sources", uid("fr-uitest", path))
+        )
     for bf_id, name, phase, fr_id in build_files:
         out.w(
             f"\t\t{bf_id} /* {name} in {phase} */ = {{isa = PBXBuildFile; "
@@ -503,8 +542,8 @@ def generate(tree: dict) -> str:
 
     # ── PBXContainerItemProxy ─────────────────────────────────────────────
     out.w("/* Begin PBXContainerItemProxy section */")
-    for dep_target in (WIDGET, APP):
-        out.w(f"\t\t{uid('proxy', dep_target)} /* PBXContainerItemProxy */ = {{")
+    for key, dep_target in DEPENDENCIES:
+        out.w(f"\t\t{uid('proxy', key)} /* PBXContainerItemProxy */ = {{")
         out.w("\t\t\tisa = PBXContainerItemProxy;")
         out.w(f"\t\t\tcontainerPortal = {uid('project', 'Lociate')} /* Project object */;")
         out.w("\t\t\tproxyType = 1;")
@@ -550,6 +589,11 @@ def generate(tree: dict) -> str:
         'explicitFileType = wrapper.cfbundle; includeInIndex = 0; '
         f"path = {TESTS}.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};"
     )
+    out.w(
+        f"\t\t{uid('product', UI_TESTS)} /* {UI_TESTS}.xctest */ = {{isa = PBXFileReference; "
+        'explicitFileType = wrapper.cfbundle; includeInIndex = 0; '
+        f"path = {UI_TESTS}.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};"
+    )
 
     loose_files = [
         "Info.plist",
@@ -586,6 +630,13 @@ def generate(tree: dict) -> str:
             f"lastKnownFileType = {file_type(name)}; path = {name}; "
             'sourceTree = "<group>"; };'
         )
+    for path in ui_test_sources:
+        name = os.path.basename(path)
+        out.w(
+            f"\t\t{uid('fr-uitest', path)} /* {name} */ = {{isa = PBXFileReference; "
+            f"lastKnownFileType = {file_type(name)}; path = {name}; "
+            'sourceTree = "<group>"; };'
+        )
     out.w("/* End PBXFileReference section */")
     out.w()
 
@@ -595,6 +646,7 @@ def generate(tree: dict) -> str:
         (APP, [p for pkg in PACKAGES for p in pkg["products"]]),
         (WIDGET, []),
         (TESTS, []),
+        (UI_TESTS, []),
     ):
         out.w(f"\t\t{uid('phase', f'frameworks-{target}')} /* Frameworks */ = {{")
         out.w("\t\t\tisa = PBXFrameworksBuildPhase;")
@@ -669,6 +721,10 @@ def generate(tree: dict) -> str:
         f"{uid('fr-test', p)} /* {os.path.basename(p)} */," for p in test_sources
     ]
     group(uid("group", "tests"), TESTS, test_children, f"../{TESTS}")
+    ui_test_children = [
+        f"{uid('fr-uitest', p)} /* {os.path.basename(p)} */," for p in ui_test_sources
+    ]
+    group(uid("group", "uitests"), UI_TESTS, ui_test_children, f"../{UI_TESTS}")
 
     root_children = [
         f"{uid('fr', p)} /* {p} */," for p in root_sources
@@ -688,12 +744,14 @@ def generate(tree: dict) -> str:
         f"{uid('product', APP)} /* {APP}.app */,",
         f"{uid('product', WIDGET)} /* {WIDGET}.appex */,",
         f"{uid('product', TESTS)} /* {TESTS}.xctest */,",
+        f"{uid('product', UI_TESTS)} /* {UI_TESTS}.xctest */,",
     ]
     group(uid("group", "products"), "Products", products_children, None)
 
     main_children = [
         f"{uid('group', 'app-root')} /* {APP} */,",
         f"{uid('group', 'tests')} /* {TESTS} */,",
+        f"{uid('group', 'uitests')} /* {UI_TESTS} */,",
         f"{uid('group', 'products')} /* Products */,",
     ]
     out.w(f"\t\t{uid('group', 'main')} = {{")
@@ -781,6 +839,17 @@ def generate(tree: dict) -> str:
         "com.apple.product-type.bundle.unit-test",
         [],
     )
+    native_target(
+        UI_TESTS,
+        [
+            f"{uid('phase', f'sources-{UI_TESTS}')} /* Sources */,",
+            f"{uid('phase', f'frameworks-{UI_TESTS}')} /* Frameworks */,",
+        ],
+        [f"{uid('dep', f'{UI_TESTS}-{APP}')} /* PBXTargetDependency */,"],
+        f"{uid('product', UI_TESTS)} /* {UI_TESTS}.xctest */",
+        "com.apple.product-type.bundle.ui-testing",
+        [],
+    )
     out.w("/* End PBXNativeTarget section */")
     out.w()
 
@@ -793,10 +862,10 @@ def generate(tree: dict) -> str:
     out.w("\t\t\t\tLastSwiftUpdateCheck = 1540;")
     out.w("\t\t\t\tLastUpgradeCheck = 1540;")
     out.w("\t\t\t\tTargetAttributes = {")
-    for name in (APP, WIDGET, TESTS):
+    for name in (APP, WIDGET, TESTS, UI_TESTS):
         out.w(f"\t\t\t\t\t{uid('target', name)} = {{")
         out.w("\t\t\t\t\t\tCreatedOnToolsVersion = 15.4;")
-        if name == TESTS:
+        if name in (TESTS, UI_TESTS):
             out.w(f"\t\t\t\t\t\tTestTargetID = {uid('target', APP)};")
         out.w("\t\t\t\t\t};")
     out.w("\t\t\t\t};")
@@ -824,7 +893,7 @@ def generate(tree: dict) -> str:
     out.w('\t\t\tprojectDirPath = "";')
     out.w('\t\t\tprojectRoot = "";')
     out.w("\t\t\ttargets = (")
-    for name in (APP, WIDGET, TESTS):
+    for name in (APP, WIDGET, TESTS, UI_TESTS):
         out.w(f"\t\t\t\t{uid('target', name)} /* {name} */,")
     out.w("\t\t\t);")
     out.w("\t\t};")
@@ -857,6 +926,7 @@ def generate(tree: dict) -> str:
         (APP, all_app_swift, "bf-app"),
         (WIDGET, widget_member_paths, "bf-widget"),
         (TESTS, test_sources, "bf-test"),
+        (UI_TESTS, ui_test_sources, "bf-uitest"),
     ):
         out.w(f"\t\t{uid('phase', f'sources-{target}')} /* Sources */ = {{")
         out.w("\t\t\tisa = PBXSourcesBuildPhase;")
@@ -874,12 +944,12 @@ def generate(tree: dict) -> str:
 
     # ── PBXTargetDependency ───────────────────────────────────────────────
     out.w("/* Begin PBXTargetDependency section */")
-    for dep_target in (WIDGET, APP):
-        out.w(f"\t\t{uid('dep', dep_target)} /* PBXTargetDependency */ = {{")
+    for key, dep_target in DEPENDENCIES:
+        out.w(f"\t\t{uid('dep', key)} /* PBXTargetDependency */ = {{")
         out.w("\t\t\tisa = PBXTargetDependency;")
         out.w(f"\t\t\ttarget = {uid('target', dep_target)} /* {dep_target} */;")
         out.w(
-            f"\t\t\ttargetProxy = {uid('proxy', dep_target)} /* PBXContainerItemProxy */;"
+            f"\t\t\ttargetProxy = {uid('proxy', key)} /* PBXContainerItemProxy */;"
         )
         out.w("\t\t};")
     out.w("/* End PBXTargetDependency section */")
@@ -905,6 +975,7 @@ def generate(tree: dict) -> str:
             WIDGET, config, WIDGET_TARGET_SETTINGS + widget_entitlements_settings(config)
         )
         build_config(TESTS, config, TESTS_TARGET_SETTINGS)
+        build_config(UI_TESTS, config, UI_TESTS_TARGET_SETTINGS)
     out.w("/* End XCBuildConfiguration section */")
     out.w()
 
@@ -915,6 +986,7 @@ def generate(tree: dict) -> str:
         (APP, f'PBXNativeTarget "{APP}"'),
         (WIDGET, f'PBXNativeTarget "{WIDGET}"'),
         (TESTS, f'PBXNativeTarget "{TESTS}"'),
+        (UI_TESTS, f'PBXNativeTarget "{UI_TESTS}"'),
     ):
         key = "project" if scope == "project" else scope
         out.w(
@@ -1023,6 +1095,16 @@ SCHEME_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
                ReferencedContainer = "container:Lociate.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{ui_tests_target}"
+               BuildableName = "LociateUITests.xctest"
+               BlueprintName = "LociateUITests"
+               ReferencedContainer = "container:Lociate.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
@@ -1079,6 +1161,7 @@ def generate_scheme() -> str:
         app_target=uid("target", APP),
         widget_target=uid("target", WIDGET),
         tests_target=uid("target", TESTS),
+        ui_tests_target=uid("target", UI_TESTS),
     )
 
 
@@ -1115,7 +1198,8 @@ def main() -> int:
         n = sum(len(v) for v in tree["app_sources"].values()) + len(tree["root_sources"])
         print(f"Xcode project up to date ({n} app sources, "
               f"{len(tree['widget_sources'])} widget sources, "
-              f"{len(tree['test_sources'])} test sources)")
+              f"{len(tree['test_sources'])} test sources, "
+              f"{len(tree['ui_test_sources'])} UI test sources)")
         return 0
 
     for path, content in targets:

@@ -9,7 +9,12 @@ import SwiftUI
 /// Opens the app on one screen, with sample data and without touching the user's store.
 ///
 /// For the screenshots CI takes: `simctl launch <device> app.lociate.ios -demo list`. The
-/// screens are the real ones. See `.github/scripts/ios-screenshots.sh`. Not in release builds.
+/// screens are the real ones. See `.github/scripts/ios-screenshots.sh`, and LociateUITests
+/// for the App Store's. Not in release builds.
+///
+/// Other launch arguments the screenshots use: `-loci_has_completed_onboarding YES` skips
+/// onboarding, `-loci_last_known_tier family` (or `premium`, `free`) sets the plan, which
+/// RevenueCat leaves alone in demo mode, and `-demo-dark YES` is dark mode.
 @MainActor
 enum DemoMode {
     enum Screen: String {
@@ -23,6 +28,10 @@ enum DemoMode {
     static let screen = UserDefaults.standard.string(forKey: "demo").flatMap(Screen.init(rawValue:))
 
     static var isActive: Bool { screen != nil }
+
+    /// `-demo-dark YES` shows the screen in dark mode whatever the device uses. For the
+    /// store screenshots LociateUITests takes.
+    static let isDark = UserDefaults.standard.bool(forKey: "demo-dark")
 
     /// Tells the script that the screen shows what it should. The script removes the file.
     static func markReady(_ screen: Screen) {
@@ -227,6 +236,7 @@ struct DemoRootView: View {
             .environment(DemoMode.auth)
             .environment(DemoMode.householdViewModel)
             .environment(DemoMode.syncManager)
+            .preferredColorScheme(DemoMode.isDark ? .dark : nil)
             .task {
                 await open()
                 DemoMode.markReady(screen)
