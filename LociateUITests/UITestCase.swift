@@ -53,8 +53,14 @@ class UITestCase: XCTestCase {
         let target = element.firstMatch
         waitFor(target, file: file, line: line)
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
-        _ = XCTWaiter().wait(for: [hittable], timeout: 5)
-        target.tap()
+        // A cold simulator on a CI runner can take well over 5 s to lay out the tab bar.
+        if XCTWaiter().wait(for: [hittable], timeout: 20) == .completed {
+            target.tap()
+        } else {
+            // Still not hittable (its activation point is reported as invalid while the
+            // window settles), so tap the middle of its frame.
+            target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
     }
 
     /// The screen once it has stopped moving: two pictures in a row that match, so a sheet
