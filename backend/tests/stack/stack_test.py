@@ -15,6 +15,7 @@ a proxy's certificate.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -107,10 +108,18 @@ class Stack:
                         "-qtAX", "-v", "ON_ERROR_STOP=1", "-c", statement).strip()
 
 
+def fake_apple_secret() -> str:
+    """A JWT-shaped secret that expires in 90 days. The sidecar's health check
+    reads only its expiry; nothing here talks to Apple."""
+    def part(value: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+    return f"{part({'alg': 'ES256'})}.{part({'exp': int(time.time()) + 90 * 86400})}.unsigned"
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         stack = Stack(Path(directory))
-        stack.write_env(API_EXTERNAL_URL=KONG, APPLE_SECRET="not-used-here",
+        stack.write_env(API_EXTERNAL_URL=KONG, APPLE_SECRET=fake_apple_secret(),
                         REVENUECAT_SECRET_API_KEY="not-used-here", SMTP_HOST="mail",
                         SMTP_PORT="1025", SMTP_USER="test", SMTP_PASS="test",
                         SMTP_ADMIN_EMAIL="hello@example.com",
