@@ -160,8 +160,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        # PostGIS is required: 002_create_loci.sql declares a GEOGRAPHY column.
-        image: postgis/postgis:16-3.4
+        # PostGIS is required: 002_create_loci.sql declares a GEOGRAPHY column. The
+        # version is production's: backend/Dockerfile builds on postgis/postgis:15-3.4.
+        image: postgis/postgis:15-3.4
         env:
           # No password anywhere in this job. The container is ephemeral, is
           # reachable only from this runner, and is destroyed with the job, so a
@@ -191,13 +192,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-common ca-certificates
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
-          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends postgresql-client-15 age
+          echo /usr/lib/postgresql/15/bin >> "$GITHUB_PATH"
 
       # US-248 to US-251: health checks the images can run, no missing or undocumented
       # variable, Kong keys that come from the environment, and a runbook that agrees.
       - name: Check the compose files, the Kong config and the runbook
         run: python3 backend/tests/compose_test.py
+
+      # Every migration is idempotent and the runner is safe to run on every deploy: on
+      # empty scratch databases it applies all of them, then 0 on a second run; runs
+      # every file a second time (each twice in a row, all again in order, each alone on
+      # the finished schema) without a failure or a change; applies each file once when
+      # two runs race; and stops cleanly on a failing or an edited migration.
+      - name: Check migrations are idempotent and the runner applies only new ones
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+        run: bash scripts/check-migrations.sh
 
       # US-207: applies every migration to a scratch database, then asserts that
       # one household cannot read, write, or delete another's loci, profiles,
