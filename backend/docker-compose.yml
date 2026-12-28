@@ -151,8 +151,9 @@ services:
       supabase:
         aliases: [lociate-storage]
 
-  # Runs once per deploy and exits. 001 and 005 refer to tables that GoTrue and
-  # storage-api create when they start.
+  # Runs once per deploy and exits: `scripts/migrate-push.sh --yes compose` lists the
+  # pending migrations and applies only those (DEPLOYMENT.md section 1.1). 001 and 005
+  # refer to tables that GoTrue and storage-api create when they start.
   migrate:
     build:
       context: ..

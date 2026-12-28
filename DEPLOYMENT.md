@@ -7,6 +7,7 @@ setup; `LAUNCH_CHECKLIST.md` is the tick list for the first launch.
 ## Contents
 
 1. [How a change ships](#1-how-a-change-ships)
+   - [1.1 Database migrations](#11-database-migrations)
 2. [Apple signing](#2-apple-signing)
 3. [Google Play signing](#3-google-play-signing)
 4. [App service keys](#4-app-service-keys)
@@ -43,6 +44,67 @@ Finished work lands on `develop`, so CI checks it there and the website deploys 
 `master` is the release line and the repository's default branch: the store releases and
 the automatic TestFlight build come from it only. Repository settings that the pipeline depends on are in
 [SECURITY.md](SECURITY.md#repository-settings-the-pipeline-depends-on).
+
+### 1.1 Database migrations
+
+The schema is the numbered files in `backend/migrations/` (`NNN_name.sql`), applied in
+name order by `scripts/apply-migrations.sh`. The runner records each file it applies in
+`public.schema_migrations`:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `filename` | `TEXT PRIMARY KEY` | the file, e.g. `001_create_users.sql` |
+| `checksum` | `TEXT NOT NULL` | sha256 of the file when it was applied |
+| `applied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | when |
+| `applied_by` | `TEXT NOT NULL DEFAULT current_user` | which role |
+
+A run applies only the files the ledger does not list. Each file and its ledger row commit
+in one transaction, so a failure rolls both back, and the run stops at the first failure.
+The runner refuses to start when an applied file has been edited since, and holds an
+advisory lock for the whole run, so two deploys at once apply each file once.
+
+**Every migration is idempotent**: running a file again succeeds and changes nothing. A new
+file uses `CREATE ... IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP POLICY IF EXISTS` and
+`DROP TRIGGER IF EXISTS` before creating, `ADD COLUMN IF NOT EXISTS`, `ON CONFLICT DO
+NOTHING` for seed rows, and a `DO` block that checks `pg_constraint` or
+`information_schema` before adding a constraint. A data move, or anything that drops a
+column, runs inside a `DO` block only while the old shape is still there (021 is the
+example). No `BEGIN` or `COMMIT` in a file: the runner owns the transaction. Never edit
+a file once it has been applied anywhere that matters; add the next number.
+
+**On every deploy**, the compose `migrate` service runs `scripts/migrate-push.sh --yes
+compose` once GoTrue and storage-api are healthy. It prints the pending list, applies it
+and exits; the edge functions start only if it exited 0. A failed migration is named at
+the end of its log.
+
+**By hand**, push to one environment with:
+
+```bash
+DATABASE_URL='postgres://postgres:<password>@localhost:5433/lociate' \
+    scripts/migrate-push.sh production
+```
+
+It shows the target with the password hidden, runs `--dry-run` and lists what is pending,
+then asks you to type the environment name before it applies anything. `--yes` skips the
+question. Production's database has no public port: open the SSH tunnel in
+`LAUNCH_RUNBOOK.md` §8.4 first, and take a backup before a push that adds migrations.
+
+The runner's other modes, with the same connection settings:
+
+| Command | Does |
+|---|---|
+| `scripts/apply-migrations.sh --dry-run` | lists pending files, changes nothing |
+| `scripts/apply-migrations.sh --status` | every file: applied (when), pending, or changed |
+| `scripts/apply-migrations.sh --baseline` | records pending files as applied without running them, for a schema built another way |
+| `scripts/apply-migrations.sh --verify-idempotent` | CI only: on a scratch database, runs each file twice in a row, all of them again in order, and each alone on the finished schema, and fails on any error or change |
+
+CI's **Backend - Migrations & RLS Isolation** job checks all of this against an empty
+`postgis/postgis:15-3.4`, the image production runs: `scripts/check-migrations.sh`
+(apply all, then 0 on a second run, `--verify-idempotent`, two runs at once, a failing and
+an edited migration), then the SQL suite in `scripts/run-backend-tests.sh`.
+
+`apply-migrations.sh` and `migrate-push.sh` are the reference copies for the other apps:
+they take them unchanged and set `MIGRATIONS_DIR` to their own folder.
 
 ---
 

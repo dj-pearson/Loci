@@ -138,11 +138,12 @@ docker compose -f backend/docker-compose.yml up -d --build
 ```
 
 Migrations run on every start, through a runner that records each file's checksum, so a
-partial or double apply is detectable. To run it by hand:
+partial or double apply is detectable. Every migration is safe to run twice. To push new
+migrations by hand (DEPLOYMENT.md §1.1):
 
 ```bash
+DATABASE_URL=postgres://... scripts/migrate-push.sh production   # lists, asks, applies
 PGHOST=... PGUSER=... PGDATABASE=... scripts/apply-migrations.sh --dry-run
-PGHOST=... PGUSER=... PGDATABASE=... scripts/apply-migrations.sh
 PGHOST=... PGUSER=... PGDATABASE=... scripts/apply-migrations.sh --status
 ```
 

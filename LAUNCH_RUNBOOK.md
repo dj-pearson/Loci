@@ -637,7 +637,10 @@ export PGHOST=localhost PGPORT=5433 PGUSER=postgres PGDATABASE=lociate
 read -rs PGPASSWORD && export PGPASSWORD
 scripts/apply-migrations.sh --dry-run
 scripts/apply-migrations.sh --status
+scripts/migrate-push.sh production    # lists what is pending, asks, then applies it
 ```
+
+`DEPLOYMENT.md` §1.1 describes the runner, its ledger and the rules for new migrations.
 
 Don't run the files with `psql` by hand, because the runner then has no record of them.
 

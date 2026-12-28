@@ -6,12 +6,14 @@
 FROM postgis/postgis:15-3.4-alpine AS postgres
 COPY backend/init/ /docker-entrypoint-initdb.d/
 
+# The operator's push, without the question: lists what is pending, then applies only
+# that (DEPLOYMENT.md section 1.1).
 FROM postgis/postgis:15-3.4-alpine AS migrate
-COPY scripts/apply-migrations.sh /app/scripts/
+COPY scripts/apply-migrations.sh scripts/migrate-push.sh /app/scripts/
 COPY backend/migrations/ /app/backend/migrations/
 USER postgres
-ENTRYPOINT ["bash", "/app/scripts/apply-migrations.sh"]
-CMD []
+ENTRYPOINT ["bash", "/app/scripts/migrate-push.sh", "--yes"]
+CMD ["compose"]
 
 FROM kong:3.9.5 AS kong
 COPY backend/kong.yml /etc/kong/kong.template.yml

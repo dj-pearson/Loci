@@ -4,6 +4,7 @@
 !backend/kong.yml
 !backend/kong-start.sh
 !scripts/apply-migrations.sh
+!scripts/migrate-push.sh
 !scripts/backup.sh
 !scripts/restore.sh
 !scripts/backup-common.sh
