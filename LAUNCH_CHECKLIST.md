@@ -182,7 +182,7 @@ story in `prd.json` (US-185 onward) with the full finding in its `notes`.
 This section is generated — run `python3 scripts/sync-launch-checklist.py` after
 changing a story's status.
 
-### Resolved (154)
+### Resolved (159)
 
 - [x] **US-185** — iOS: restore Xcode project source membership for all 104 Swift files
 - [x] **US-186** — iOS: add SPM package dependencies (supabase-swift, RevenueCat, TelemetryDeck)
@@ -338,13 +338,19 @@ changing a story's status.
 - [x] **US-340** — TalkBack cannot name the record button; settings switches are unlabeled, and brand colours fail WCAG contrast
 - [x] **US-341** — System-bar insets are applied twice, the keyboard covers form fields, and dark mode starts on a white window
 - [x] **US-342** — No Android test covers a screen, ViewModel or navigation route, which is how dead buttons passed as done
+- [x] **US-343** — Release pipeline signs with the existing App Store Connect key and runs CI on develop
+- [x] **US-344** — App fixes for App Store quality
+- [x] **US-345** — Backend hardening
+- [x] **US-346** — UI test target and App Store screenshots
+- [x] **US-347** — Idempotent migrations with a ledger and migrate-push
 
-### Still open (4) — resolve or explicitly defer before launch
+### Still open (5) — resolve or explicitly defer before launch
 
 - [ ] **US-253** — Privacy policy omits Anthropic, Sentry, push and speech services, and makes statements the code contradicts
 - [ ] **US-285** — Recordings are not protected from interruptions, and last words and long notes are lost
 - [ ] **US-298** — Biometric lock and app-switcher cover do not cover sheets
 - [ ] **US-308** — There are no tests for sync, sharing, auth or recording, and nothing checks the client-server contract
+- [ ] **US-348** — Polish what the screenshots showed
 
 > **What this audit found.** The previous version of this section listed two open
 > gaps and implied everything else was shippable. In fact neither app could build
