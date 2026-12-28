@@ -105,6 +105,6 @@ EOF
             failed=1
         fi
     done
-    echo "$(ls "$OUT/$device"-*.png | wc -l | tr -d ' ') screenshots in $OUT"
+    echo "$(find "$OUT" -maxdepth 1 -name "$device-*.png" | wc -l | tr -d ' ') screenshots in $OUT"
 done
 exit $failed
