@@ -36,6 +36,7 @@ END;
 $$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
 
 -- Trigger fires before each INSERT on loci table
+DROP TRIGGER IF EXISTS enforce_loci_tier_limit ON public.loci;
 CREATE TRIGGER enforce_loci_tier_limit
     BEFORE INSERT ON public.loci
     FOR EACH ROW

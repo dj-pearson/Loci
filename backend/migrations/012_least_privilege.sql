@@ -76,45 +76,54 @@ ALTER POLICY storage_audio_update_own ON storage.objects TO authenticated;
 ALTER FUNCTION public.current_user_id() SET search_path = public, pg_temp;
 ALTER FUNCTION public.handle_new_user() SET search_path = public, pg_temp;
 ALTER FUNCTION public.check_loci_tier_limit() SET search_path = public, pg_temp;
-ALTER FUNCTION public.nearby_loci(UUID, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION)
-    SET search_path = public, pg_temp;
-ALTER FUNCTION public.loci_clusters(UUID, INTEGER, DOUBLE PRECISION)
-    SET search_path = public, pg_temp;
-ALTER FUNCTION public.check_auth_lockout(TEXT, INET, INT, INT, INT, INT)
-    SET search_path = public, pg_temp;
-ALTER FUNCTION public.record_login_attempt(TEXT, INET, BOOLEAN, TEXT, TEXT)
-    SET search_path = public, pg_temp;
 ALTER FUNCTION public.cleanup_login_attempts(INT) SET search_path = public, pg_temp;
 
 REVOKE ALL ON FUNCTION
     public.handle_new_user(),
     public.check_loci_tier_limit(),
-    public.nearby_loci(UUID, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
-    public.loci_clusters(UUID, INTEGER, DOUBLE PRECISION),
-    public.check_auth_lockout(TEXT, INET, INT, INT, INT, INT),
-    public.record_login_attempt(TEXT, INET, BOOLEAN, TEXT, TEXT),
     public.cleanup_login_attempts(INT)
     FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
-    public.nearby_loci(UUID, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
-    public.loci_clusters(UUID, INTEGER, DOUBLE PRECISION),
-    public.check_auth_lockout(TEXT, INET, INT, INT, INT, INT),
-    public.record_login_attempt(TEXT, INET, BOOLEAN, TEXT, TEXT),
     public.cleanup_login_attempts(INT)
     TO service_role;
 
 REVOKE ALL ON FUNCTION
     public.current_user_id(),
     public.current_user_household_ids(),
-    public.current_user_owned_household_ids(),
-    public.current_user_household_peer_ids()
+    public.current_user_owned_household_ids()
     FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION
     public.current_user_id(),
     public.current_user_household_ids(),
-    public.current_user_owned_household_ids(),
-    public.current_user_household_peer_ids()
+    public.current_user_owned_household_ids()
     TO authenticated, service_role;
+
+-- 014 and 016 drop these, so a re-run after them skips what is no longer there.
+DO $$
+DECLARE
+    f REGPROCEDURE;
+BEGIN
+    FOR f IN
+        SELECT p FROM unnest(ARRAY[
+            to_regprocedure('public.nearby_loci(uuid, double precision, double precision, double precision)'),
+            to_regprocedure('public.loci_clusters(uuid, integer, double precision)'),
+            to_regprocedure('public.check_auth_lockout(text, inet, integer, integer, integer, integer)'),
+            to_regprocedure('public.record_login_attempt(text, inet, boolean, text, text)')
+        ]) AS p
+        WHERE p IS NOT NULL
+    LOOP
+        EXECUTE format('ALTER FUNCTION %s SET search_path = public, pg_temp', f);
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
+    END LOOP;
+
+    f := to_regprocedure('public.current_user_household_peer_ids()');
+    IF f IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', f);
+    END IF;
+END
+$$;
 
 -- ============================================================
 -- users: server-owned columns
@@ -152,24 +161,42 @@ CREATE TRIGGER users_10_guard
 -- Value checks (loci.category is in 013)
 -- ============================================================
 
-UPDATE public.users
-SET subscription_tier = CASE
-    WHEN lower(trim(subscription_tier)) IN ('free', 'premium', 'family')
-        THEN lower(trim(subscription_tier))
-    ELSE 'free'
+-- Each repair runs once, together with the constraint that keeps it repaired. On a
+-- re-run the constraint is there and the rows are left alone.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.users'::regclass AND conname = 'users_subscription_tier_check'
+    ) THEN
+        UPDATE public.users
+        SET subscription_tier = CASE
+            WHEN lower(trim(subscription_tier)) IN ('free', 'premium', 'family')
+                THEN lower(trim(subscription_tier))
+            ELSE 'free'
+        END
+        WHERE subscription_tier NOT IN ('free', 'premium', 'family');
+
+        ALTER TABLE public.users
+            ADD CONSTRAINT users_subscription_tier_check
+            CHECK (subscription_tier IN ('free', 'premium', 'family'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.household_members'::regclass
+          AND conname = 'household_members_role_check'
+    ) THEN
+        -- The role column was client-writable, so take ownership from households.
+        UPDATE public.household_members hm
+        SET role = CASE WHEN h.owner_id = hm.user_id THEN 'owner' ELSE 'member' END
+        FROM public.households h
+        WHERE h.id = hm.household_id
+          AND hm.role IS DISTINCT FROM CASE WHEN h.owner_id = hm.user_id THEN 'owner' ELSE 'member' END;
+
+        ALTER TABLE public.household_members
+            ADD CONSTRAINT household_members_role_check
+            CHECK (role IN ('owner', 'member'));
+    END IF;
 END
-WHERE subscription_tier NOT IN ('free', 'premium', 'family');
-
--- The role column was client-writable, so take ownership from households.
-UPDATE public.household_members hm
-SET role = CASE WHEN h.owner_id = hm.user_id THEN 'owner' ELSE 'member' END
-FROM public.households h
-WHERE h.id = hm.household_id
-  AND hm.role IS DISTINCT FROM CASE WHEN h.owner_id = hm.user_id THEN 'owner' ELSE 'member' END;
-
-ALTER TABLE public.users
-    ADD CONSTRAINT users_subscription_tier_check
-    CHECK (subscription_tier IN ('free', 'premium', 'family'));
-ALTER TABLE public.household_members
-    ADD CONSTRAINT household_members_role_check
-    CHECK (role IN ('owner', 'member'));
+$$;

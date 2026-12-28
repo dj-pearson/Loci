@@ -8,22 +8,35 @@
 -- Existing rows
 -- ============================================================
 
--- Notes shared with a household their author is not in.
-UPDATE public.loci l
-SET household_id = NULL, is_shared = false
-WHERE l.household_id IS NOT NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM public.household_members hm
-      WHERE hm.household_id = l.household_id AND hm.user_id = l.user_id
-  );
+-- Runs once, with the name check that marks it done. On a re-run the triggers below
+-- already keep sharing in step with membership, and the rows are left alone.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.households'::regclass AND conname = 'households_name_check'
+    ) THEN
+        RETURN;
+    END IF;
 
-UPDATE public.households
-SET name = COALESCE(NULLIF(left(trim(name), 50), ''), 'Household')
-WHERE name IS DISTINCT FROM COALESCE(NULLIF(left(trim(name), 50), ''), 'Household');
+    -- Notes shared with a household their author is not in.
+    UPDATE public.loci l
+    SET household_id = NULL, is_shared = false
+    WHERE l.household_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.household_members hm
+          WHERE hm.household_id = l.household_id AND hm.user_id = l.user_id
+      );
 
-ALTER TABLE public.households
-    ADD CONSTRAINT households_name_check
-    CHECK (char_length(name) <= 50 AND char_length(trim(name)) >= 1);
+    UPDATE public.households
+    SET name = COALESCE(NULLIF(left(trim(name), 50), ''), 'Household')
+    WHERE name IS DISTINCT FROM COALESCE(NULLIF(left(trim(name), 50), ''), 'Household');
+
+    ALTER TABLE public.households
+        ADD CONSTRAINT households_name_check
+        CHECK (char_length(name) <= 50 AND char_length(trim(name)) >= 1);
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_households_owner_id ON public.households (owner_id);
 
@@ -124,7 +137,7 @@ CREATE POLICY storage_audio_select_shared ON storage.objects
     FOR SELECT TO authenticated
     USING (bucket_id = 'loci-audio' AND public.can_read_shared_audio(name));
 
-DROP FUNCTION public.current_user_household_peer_ids();
+DROP FUNCTION IF EXISTS public.current_user_household_peer_ids();
 
 -- ============================================================
 -- Member cap

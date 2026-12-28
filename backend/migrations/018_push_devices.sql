@@ -4,33 +4,44 @@
 -- the first, and signing out on it left none. Tokens now have a table of their own, and
 -- each phone adds and removes only itself.
 
-CREATE TABLE public.push_devices (
-    -- A phone has one token and belongs to whoever is signed in on it.
-    token TEXT PRIMARY KEY CHECK (char_length(token) BETWEEN 1 AND 4096),
-    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
-    platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
-    registered_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX idx_push_devices_user ON public.push_devices (user_id, registered_at DESC);
+-- The table and the copy of the old columns go in together, once. Copying again on a
+-- re-run would bring back a phone that has since signed out with unregister_push_token,
+-- because that leaves the old column as it was.
+DO $$
+BEGIN
+    IF to_regclass('public.push_devices') IS NOT NULL THEN
+        RETURN;
+    END IF;
+
+    CREATE TABLE public.push_devices (
+        -- A phone has one token and belongs to whoever is signed in on it.
+        token TEXT PRIMARY KEY CHECK (char_length(token) BETWEEN 1 AND 4096),
+        user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
+        registered_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX idx_push_devices_user ON public.push_devices (user_id, registered_at DESC);
+
+    INSERT INTO public.push_devices (token, user_id, platform)
+    SELECT token, id, platform
+    FROM (SELECT apns_token AS token, id, 'ios' AS platform, updated_at FROM public.users
+          UNION ALL
+          SELECT fcm_token, id, 'android', updated_at FROM public.users) t
+    WHERE char_length(token) BETWEEN 1 AND 4096
+    ORDER BY updated_at DESC
+    ON CONFLICT DO NOTHING;
+END
+$$;
 -- No policies: a token is enough to send to a phone, so clients never read one back.
 ALTER TABLE public.push_devices ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.push_devices FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.push_devices TO service_role;
 
-INSERT INTO public.push_devices (token, user_id, platform)
-SELECT token, id, platform
-FROM (SELECT apns_token AS token, id, 'ios' AS platform, updated_at FROM public.users
-      UNION ALL
-      SELECT fcm_token, id, 'android', updated_at FROM public.users) t
-WHERE char_length(token) BETWEEN 1 AND 4096
-ORDER BY updated_at DESC
-ON CONFLICT DO NOTHING;
-
 -- ============================================================
 -- For clients
 -- ============================================================
 
-CREATE FUNCTION public.register_push_token(p_platform TEXT, p_token TEXT)
+CREATE OR REPLACE FUNCTION public.register_push_token(p_platform TEXT, p_token TEXT)
 RETURNS VOID
 LANGUAGE plpgsql
 VOLATILE
@@ -56,7 +67,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION public.unregister_push_token(p_token TEXT)
+CREATE OR REPLACE FUNCTION public.unregister_push_token(p_token TEXT)
 RETURNS VOID
 LANGUAGE sql
 VOLATILE
@@ -78,7 +89,7 @@ GRANT EXECUTE ON FUNCTION
 -- A client that still writes users.apns_token or users.fcm_token gets what it had: the
 -- value it writes is the account's only phone on that platform, and NULL leaves none.
 -- Anything looser would keep sending to a phone that signed out this way.
-CREATE FUNCTION public.sync_push_token_column()
+CREATE OR REPLACE FUNCTION public.sync_push_token_column()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 VOLATILE
@@ -103,9 +114,11 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.sync_push_token_column() FROM PUBLIC, anon, authenticated;
 
+DROP TRIGGER IF EXISTS users_50_apns_token ON public.users;
 CREATE TRIGGER users_50_apns_token
     AFTER UPDATE OF apns_token ON public.users
     FOR EACH ROW EXECUTE FUNCTION public.sync_push_token_column('ios');
+DROP TRIGGER IF EXISTS users_50_fcm_token ON public.users;
 CREATE TRIGGER users_50_fcm_token
     AFTER UPDATE OF fcm_token ON public.users
     FOR EACH ROW EXECUTE FUNCTION public.sync_push_token_column('android');
@@ -114,7 +127,7 @@ CREATE TRIGGER users_50_fcm_token
 -- For the sidecar: every phone of a recipient
 -- ============================================================
 
-CREATE FUNCTION public.push_devices_of(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.push_devices_of(p_user_id UUID)
 RETURNS JSONB
 LANGUAGE sql
 STABLE
@@ -126,9 +139,21 @@ AS $$
     FROM public.push_devices WHERE user_id = p_user_id
 $$;
 
--- The columns it returns change, which CREATE OR REPLACE does not allow.
-DROP FUNCTION public.weekly_digest_batch(TIMESTAMPTZ, UUID, INT, BOOLEAN);
-CREATE FUNCTION public.weekly_digest_batch(
+-- The columns it returns change, which CREATE OR REPLACE does not allow, so the 016
+-- version (the one that returns apns_token) is dropped first. Later versions are
+-- replaced in place.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_proc
+        WHERE oid = to_regprocedure('public.weekly_digest_batch(timestamptz, uuid, integer, boolean)')
+          AND 'apns_token' = ANY (proargnames)
+    ) THEN
+        DROP FUNCTION public.weekly_digest_batch(TIMESTAMPTZ, UUID, INT, BOOLEAN);
+    END IF;
+END
+$$;
+CREATE OR REPLACE FUNCTION public.weekly_digest_batch(
     p_now TIMESTAMPTZ DEFAULT now(),
     p_after UUID DEFAULT NULL,
     p_limit INT DEFAULT 500,

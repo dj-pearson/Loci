@@ -4,49 +4,64 @@
 -- a server-owned updated_at to use as a cursor, and a free-tier cap that neither
 -- blocks edits nor misses bulk inserts. The wire format is in docs/API_CONTRACT.md.
 
-ALTER TABLE public.loci
-    ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION
-        GENERATED ALWAYS AS (ST_Y(location::geometry)) STORED,
-    ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION
-        GENERATED ALWAYS AS (ST_X(location::geometry)) STORED,
-    ADD COLUMN IF NOT EXISTS client_updated_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+-- The columns, the backfill of existing rows and the checks go in together, once.
+-- client_updated_at is the marker: when it exists this block has run, and running
+-- the backfill again would overwrite every client edit time and move every cursor.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'loci'
+          AND column_name = 'client_updated_at'
+    ) THEN
+        RETURN;
+    END IF;
 
--- ============================================================
--- Existing rows
--- ============================================================
+    ALTER TABLE public.loci
+        ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION
+            GENERATED ALWAYS AS (ST_Y(location::geometry)) STORED,
+        ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION
+            GENERATED ALWAYS AS (ST_X(location::geometry)) STORED,
+        ADD COLUMN IF NOT EXISTS client_updated_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
--- updated_at came from device clocks. One from a fast clock would sit ahead of
--- every cursor, so cap it at now.
-UPDATE public.loci
-SET client_updated_at = LEAST(updated_at, now()),
-    updated_at = LEAST(updated_at, now()),
-    is_shared = is_shared AND household_id IS NOT NULL,
-    category = CASE
-        WHEN lower(trim(category)) IN ('general', 'food', 'shopping', 'parking', 'health',
-                                       'travel', 'tip', 'warning', 'home', 'outdoor')
-            THEN lower(trim(category))
-        ELSE 'general'
-    END;
+    -- ========================================================
+    -- Existing rows
+    -- ========================================================
 
--- The server-side summary job is gone; retire the notes it wrote. A user could have
--- typed the same author name, so match the other columns that job always set.
-UPDATE public.loci
-SET deleted_at = now(), updated_at = now(), transcription = '', location_name = NULL
-WHERE created_by_name = 'AI Summary'
-  AND category = 'general'
-  AND audio_url IS NULL
-  AND NOT is_shared;
+    -- updated_at came from device clocks. One from a fast clock would sit ahead of
+    -- every cursor, so cap it at now.
+    UPDATE public.loci
+    SET client_updated_at = LEAST(updated_at, now()),
+        updated_at = LEAST(updated_at, now()),
+        is_shared = is_shared AND household_id IS NOT NULL,
+        category = CASE
+            WHEN lower(trim(category)) IN ('general', 'food', 'shopping', 'parking', 'health',
+                                           'travel', 'tip', 'warning', 'home', 'outdoor')
+                THEN lower(trim(category))
+            ELSE 'general'
+        END;
 
-ALTER TABLE public.loci
-    ALTER COLUMN client_updated_at SET DEFAULT now(),
-    ALTER COLUMN client_updated_at SET NOT NULL,
-    ADD CONSTRAINT loci_category_check CHECK (
-        category IN ('general', 'food', 'shopping', 'parking', 'health',
-                     'travel', 'tip', 'warning', 'home', 'outdoor')
-    ),
-    ADD CONSTRAINT loci_shared_needs_household_check
-        CHECK (NOT is_shared OR household_id IS NOT NULL);
+    -- The server-side summary job is gone; retire the notes it wrote. A user could have
+    -- typed the same author name, so match the other columns that job always set.
+    UPDATE public.loci
+    SET deleted_at = now(), updated_at = now(), transcription = '', location_name = NULL
+    WHERE created_by_name = 'AI Summary'
+      AND category = 'general'
+      AND audio_url IS NULL
+      AND NOT is_shared;
+
+    ALTER TABLE public.loci
+        ALTER COLUMN client_updated_at SET DEFAULT now(),
+        ALTER COLUMN client_updated_at SET NOT NULL,
+        ADD CONSTRAINT loci_category_check CHECK (
+            category IN ('general', 'food', 'shopping', 'parking', 'health',
+                         'travel', 'tip', 'warning', 'home', 'outdoor')
+        ),
+        ADD CONSTRAINT loci_shared_needs_household_check
+            CHECK (NOT is_shared OR household_id IS NOT NULL);
+END
+$$;
 
 COMMENT ON COLUMN public.loci.updated_at IS
     'Set by the server on every write. Sync cursor.';

@@ -15,6 +15,7 @@ ON CONFLICT (id) DO UPDATE SET
     allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 -- Policy: users can upload to their own folder (user_id/filename)
+DROP POLICY IF EXISTS storage_audio_insert ON storage.objects;
 CREATE POLICY storage_audio_insert ON storage.objects
     FOR INSERT
     WITH CHECK (
@@ -23,6 +24,7 @@ CREATE POLICY storage_audio_insert ON storage.objects
     );
 
 -- Policy: users can read their own files
+DROP POLICY IF EXISTS storage_audio_select_own ON storage.objects;
 CREATE POLICY storage_audio_select_own ON storage.objects
     FOR SELECT
     USING (
@@ -32,6 +34,7 @@ CREATE POLICY storage_audio_select_own ON storage.objects
 
 -- Policy: users can read shared household files
 -- (files belonging to other members in their households)
+DROP POLICY IF EXISTS storage_audio_select_shared ON storage.objects;
 CREATE POLICY storage_audio_select_shared ON storage.objects
     FOR SELECT
     USING (
@@ -47,6 +50,7 @@ CREATE POLICY storage_audio_select_shared ON storage.objects
     );
 
 -- Policy: users can delete only their own files
+DROP POLICY IF EXISTS storage_audio_delete_own ON storage.objects;
 CREATE POLICY storage_audio_delete_own ON storage.objects
     FOR DELETE
     USING (
@@ -55,6 +59,7 @@ CREATE POLICY storage_audio_delete_own ON storage.objects
     );
 
 -- Policy: users can update only their own files
+DROP POLICY IF EXISTS storage_audio_update_own ON storage.objects;
 CREATE POLICY storage_audio_update_own ON storage.objects
     FOR UPDATE
     USING (

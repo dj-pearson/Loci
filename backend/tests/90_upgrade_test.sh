@@ -61,6 +61,7 @@ SQL
 
 migrate 12 999
 
+check_upgraded() {
 db >/dev/null <<'SQL'
 SELECT tests.assert_equals(
     (SELECT string_agg(display_name || ':' || subscription_tier, ',' ORDER BY auth_id) FROM public.users),
@@ -90,4 +91,22 @@ SELECT tests.assert_equals(
 SELECT tests.assert_equals((SELECT max(updated_at) <= clock_timestamp() FROM public.loci), true,
     'no cursor value is in the future');
 SQL
+}
+check_upgraded
 echo "ok: 012 onward upgrades a populated database"
+
+# Every migration is idempotent: running them all again, in order, on the upgraded rows
+# must neither fail nor change one of them. The one-time moves (013's backfill, 018's
+# token copy, 021's invite codes) are the ones that could.
+rows() {
+    pg_dump --dbname="$UPGRADE_DB" --data-only | grep -Ev '^\\(un)?restrict ' | LC_ALL=C sort
+}
+before="$(rows)"
+migrate 1 999
+check_upgraded
+if [ "$(rows)" != "$before" ]; then
+    diff <(printf '%s\n' "$before") <(rows) | head -n 40 >&2
+    echo "ASSERTION FAILED: running every migration again changed the upgraded rows" >&2
+    exit 1
+fi
+echo "ok: running every migration again leaves the upgraded rows as they were"

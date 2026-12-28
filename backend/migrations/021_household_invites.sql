@@ -5,7 +5,7 @@
 -- still ask for `invite_code` and `invite_expires_at` on households, so both stay
 -- available there as PostgREST computed fields that answer only to the owner.
 
-CREATE TABLE public.household_invites (
+CREATE TABLE IF NOT EXISTS public.household_invites (
     household_id UUID PRIMARY KEY REFERENCES public.households(id) ON DELETE CASCADE,
     code TEXT NOT NULL UNIQUE CHECK (char_length(code) BETWEEN 1 AND 32),
     -- NULL reads as expired, as invite_expires_at did.
@@ -18,19 +18,34 @@ ALTER TABLE public.household_invites ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.household_invites FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.household_invites TO service_role;
 
-INSERT INTO public.household_invites (household_id, code, expires_at)
-SELECT id, invite_code, invite_expires_at
-FROM public.households
-WHERE invite_code IS NOT NULL;
+-- The copy and the drop happen together, and only while households still has the old
+-- columns. Once they are gone the codes live in household_invites alone, and a re-run
+-- has nothing to copy and nothing to drop.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'households'
+          AND column_name = 'invite_code'
+    ) THEN
+        RETURN;
+    END IF;
 
-ALTER TABLE public.households DROP COLUMN invite_code, DROP COLUMN invite_expires_at;
+    INSERT INTO public.household_invites (household_id, code, expires_at)
+    SELECT id, invite_code, invite_expires_at
+    FROM public.households
+    WHERE invite_code IS NOT NULL;
+
+    ALTER TABLE public.households DROP COLUMN invite_code, DROP COLUMN invite_expires_at;
+END
+$$;
 
 -- ============================================================
 -- What the owner sees on households
 -- ============================================================
 
 -- A client can pass any row it likes, so ownership is looked up, never read from `h`.
-CREATE FUNCTION public.invite_code(h public.households)
+CREATE OR REPLACE FUNCTION public.invite_code(h public.households)
 RETURNS TEXT
 LANGUAGE sql
 STABLE
@@ -43,7 +58,7 @@ AS $$
     WHERE i.household_id = h.id AND o.owner_id = public.current_user_id()
 $$;
 
-CREATE FUNCTION public.invite_expires_at(h public.households)
+CREATE OR REPLACE FUNCTION public.invite_expires_at(h public.households)
 RETURNS TIMESTAMPTZ
 LANGUAGE sql
 STABLE

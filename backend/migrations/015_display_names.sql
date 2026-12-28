@@ -84,32 +84,45 @@ CREATE TRIGGER users_sync_display_name
 -- Existing rows
 -- ============================================================
 
-UPDATE public.users u
-SET display_name = COALESCE(
-    NULLIF(trim(a.raw_user_meta_data->>'display_name'), ''),
-    NULLIF(trim(a.raw_user_meta_data->>'full_name'), ''),
-    NULLIF(trim(a.raw_user_meta_data->>'name'), ''),
-    'User'
-)
-FROM auth.users a
-WHERE a.id = u.auth_id
-  AND (u.display_name IS NULL
-       OR trim(u.display_name) = ''
-       OR char_length(u.display_name) > 50
-       OR lower(u.display_name) = lower(a.email));
+-- Runs once, with the check that marks it done. After that the triggers above keep
+-- the names right, and a re-run leaves the rows alone.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.users'::regclass AND conname = 'users_display_name_check'
+    ) THEN
+        RETURN;
+    END IF;
 
--- Rows the update above did not touch can still hold an old copy.
-UPDATE public.household_members hm
-SET display_name = u.display_name
-FROM public.users u
-WHERE u.id = hm.user_id AND hm.display_name IS DISTINCT FROM u.display_name;
+    UPDATE public.users u
+    SET display_name = COALESCE(
+        NULLIF(trim(a.raw_user_meta_data->>'display_name'), ''),
+        NULLIF(trim(a.raw_user_meta_data->>'full_name'), ''),
+        NULLIF(trim(a.raw_user_meta_data->>'name'), ''),
+        'User'
+    )
+    FROM auth.users a
+    WHERE a.id = u.auth_id
+      AND (u.display_name IS NULL
+           OR trim(u.display_name) = ''
+           OR char_length(u.display_name) > 50
+           OR lower(u.display_name) = lower(a.email));
 
-UPDATE public.loci l
-SET created_by_name = u.display_name
-FROM public.users u
-WHERE u.id = l.user_id AND l.created_by_name IS DISTINCT FROM u.display_name;
+    -- Rows the update above did not touch can still hold an old copy.
+    UPDATE public.household_members hm
+    SET display_name = u.display_name
+    FROM public.users u
+    WHERE u.id = hm.user_id AND hm.display_name IS DISTINCT FROM u.display_name;
 
-ALTER TABLE public.users
-    ALTER COLUMN display_name SET DEFAULT 'User',
-    ALTER COLUMN display_name SET NOT NULL,
-    ADD CONSTRAINT users_display_name_check CHECK (char_length(display_name) BETWEEN 1 AND 50);
+    UPDATE public.loci l
+    SET created_by_name = u.display_name
+    FROM public.users u
+    WHERE u.id = l.user_id AND l.created_by_name IS DISTINCT FROM u.display_name;
+
+    ALTER TABLE public.users
+        ALTER COLUMN display_name SET DEFAULT 'User',
+        ALTER COLUMN display_name SET NOT NULL,
+        ADD CONSTRAINT users_display_name_check CHECK (char_length(display_name) BETWEEN 1 AND 50);
+END
+$$;

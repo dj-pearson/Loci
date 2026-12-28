@@ -24,9 +24,18 @@ CREATE TABLE IF NOT EXISTS public.household_members (
 CREATE INDEX IF NOT EXISTS idx_household_members_user_id ON public.household_members(user_id);
 
 -- Add foreign key from loci.household_id to households
-ALTER TABLE public.loci
-    ADD CONSTRAINT fk_loci_household
-    FOREIGN KEY (household_id) REFERENCES public.households(id) ON DELETE SET NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.loci'::regclass AND conname = 'fk_loci_household'
+    ) THEN
+        ALTER TABLE public.loci
+            ADD CONSTRAINT fk_loci_household
+            FOREIGN KEY (household_id) REFERENCES public.households(id) ON DELETE SET NULL;
+    END IF;
+END
+$$;
 
 -- Enable RLS
 ALTER TABLE public.households ENABLE ROW LEVEL SECURITY;

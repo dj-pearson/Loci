@@ -8,7 +8,7 @@
 -- there is no state in which the owner is gone and the household has nobody in charge,
 -- and an account removed some other way (the dashboard, GoTrue's admin API) is covered.
 
-CREATE FUNCTION public.hand_over_households()
+CREATE OR REPLACE FUNCTION public.hand_over_households()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 VOLATILE
@@ -43,6 +43,7 @@ $$;
 REVOKE ALL ON FUNCTION public.hand_over_households() FROM PUBLIC, anon, authenticated;
 
 -- Before the row goes, so the foreign keys find no household left to cascade to.
+DROP TRIGGER IF EXISTS users_05_hand_over_households ON public.users;
 CREATE TRIGGER users_05_hand_over_households
     BEFORE DELETE ON public.users
     FOR EACH ROW EXECUTE FUNCTION public.hand_over_households();

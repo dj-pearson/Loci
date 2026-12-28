@@ -10,10 +10,10 @@
 
 -- V1 selects and summarizes on the device (US-243, US-247), and lockout moved into
 -- GoTrue's password hook below (US-249).
-DROP FUNCTION public.nearby_loci(UUID, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION);
-DROP FUNCTION public.loci_clusters(UUID, INTEGER, DOUBLE PRECISION);
-DROP FUNCTION public.check_auth_lockout(TEXT, INET, INT, INT, INT, INT);
-DROP FUNCTION public.record_login_attempt(TEXT, INET, BOOLEAN, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.nearby_loci(UUID, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION);
+DROP FUNCTION IF EXISTS public.loci_clusters(UUID, INTEGER, DOUBLE PRECISION);
+DROP FUNCTION IF EXISTS public.check_auth_lockout(TEXT, INET, INT, INT, INT, INT);
+DROP FUNCTION IF EXISTS public.record_login_attempt(TEXT, INET, BOOLEAN, TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.health_check_ping()
 RETURNS BOOLEAN
@@ -30,8 +30,18 @@ ALTER TABLE public.users
     ADD COLUMN IF NOT EXISTS tier_event_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS digest_enabled BOOLEAN NOT NULL DEFAULT true,
     ADD COLUMN IF NOT EXISTS timezone TEXT;
-ALTER TABLE public.users
-    ADD CONSTRAINT users_timezone_check CHECK (char_length(timezone) <= 64);
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.users'::regclass AND conname = 'users_timezone_check'
+    ) THEN
+        ALTER TABLE public.users
+            ADD CONSTRAINT users_timezone_check CHECK (char_length(timezone) <= 64);
+    END IF;
+END
+$$;
+
 GRANT UPDATE (digest_enabled, timezone) ON public.users TO authenticated;
 
 CREATE TABLE IF NOT EXISTS public.revenuecat_events (
@@ -201,7 +211,13 @@ $$;
 -- Weekly digest (US-245)
 -- ============================================================
 
-CREATE OR REPLACE FUNCTION public.weekly_digest_batch(
+-- 018 changes the columns this returns, which CREATE OR REPLACE cannot undo. It is
+-- created only when missing, so a re-run keeps whichever version is in place.
+DO $do$
+BEGIN
+    IF to_regprocedure('public.weekly_digest_batch(timestamptz, uuid, integer, boolean)') IS NULL THEN
+        EXECUTE $ddl$
+CREATE FUNCTION public.weekly_digest_batch(
     p_now TIMESTAMPTZ DEFAULT now(),
     p_after UUID DEFAULT NULL,
     p_limit INT DEFAULT 500,
@@ -249,7 +265,11 @@ AS $$
        OR (EXTRACT(DOW FROM d.local_now) = 0 AND EXTRACT(HOUR FROM d.local_now) = 10)
     ORDER BY d.id
     LIMIT LEAST(GREATEST(p_limit, 1), 1000)
-$$;
+$$
+        $ddl$;
+    END IF;
+END
+$do$;
 
 -- ============================================================
 -- Share notifications (US-245)

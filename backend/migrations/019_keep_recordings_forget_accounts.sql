@@ -61,7 +61,7 @@ $$;
 -- ============================================================
 
 -- Call after the account is gone: GoTrue records the deletion itself, with the address.
-CREATE FUNCTION public.delete_auth_audit_entries(p_auth_id UUID, p_email TEXT)
+CREATE OR REPLACE FUNCTION public.delete_auth_audit_entries(p_auth_id UUID, p_email TEXT)
 RETURNS INT
 LANGUAGE plpgsql
 VOLATILE
@@ -83,7 +83,7 @@ $$;
 
 -- Daily. Also catches accounts deleted another way, or while the call above failed. The
 -- nil uuid is GoTrue's actor for requests made with the service key.
-CREATE FUNCTION public.cleanup_auth_audit_log(p_retention_days INT DEFAULT 30)
+CREATE OR REPLACE FUNCTION public.cleanup_auth_audit_log(p_retention_days INT DEFAULT 30)
 RETURNS INT
 LANGUAGE plpgsql
 VOLATILE

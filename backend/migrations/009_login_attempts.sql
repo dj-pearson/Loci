@@ -13,9 +13,9 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 -- Indexes for efficient querying
-CREATE INDEX idx_login_attempts_email_time ON login_attempts (email, attempted_at DESC);
-CREATE INDEX idx_login_attempts_ip_time ON login_attempts (ip_address, attempted_at DESC);
-CREATE INDEX idx_login_attempts_cleanup ON login_attempts (attempted_at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_email_time ON login_attempts (email, attempted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_time ON login_attempts (ip_address, attempted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_cleanup ON login_attempts (attempted_at);
 
 -- RLS: Only service role can access login_attempts (no user access)
 ALTER TABLE login_attempts ENABLE ROW LEVEL SECURITY;

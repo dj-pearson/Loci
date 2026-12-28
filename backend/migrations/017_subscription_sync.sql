@@ -7,7 +7,7 @@
 -- p_checked_at is when the question was asked, so a purchase that arrives by webhook
 -- while the answer is on its way is not overwritten. Returns the plan now stored, or
 -- NULL when the login has no profile.
-CREATE FUNCTION public.sync_subscription_tier(
+CREATE OR REPLACE FUNCTION public.sync_subscription_tier(
     p_auth_id UUID,
     p_tier TEXT,
     p_checked_at TIMESTAMPTZ

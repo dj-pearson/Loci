@@ -18,11 +18,13 @@ CREATE INDEX IF NOT EXISTS idx_users_auth_id ON public.users(auth_id);
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 
 -- Policy: users can read their own row
+DROP POLICY IF EXISTS users_select_own ON public.users;
 CREATE POLICY users_select_own ON public.users
     FOR SELECT
     USING (auth_id = auth.uid());
 
 -- Policy: users can update their own row
+DROP POLICY IF EXISTS users_update_own ON public.users;
 CREATE POLICY users_update_own ON public.users
     FOR UPDATE
     USING (auth_id = auth.uid())
