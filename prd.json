@@ -5973,6 +5973,101 @@
       "priority": 20,
       "passes": false,
       "notes": "LEAP rank 20. Size: XL. Competitive rationale: MemoMaps and EchoLock market on-device, no-account privacy; Life360 has a reported data-sale history; E2EE household sharing is a claim neither camp makes on the pages reviewed. Sources: https://apps.apple.com/app/id6759820884 , https://apps.apple.com/app/id6757409609 , https://en.wikipedia.org/wiki/Life360 . Success metric: >= 40% of Family households enable E2EE; privacy cited in >= 20% of positive reviews by month 6."
+    },
+    {
+      "id": "US-343",
+      "title": "Release pipeline signs with the existing App Store Connect key and runs CI on develop",
+      "category": "Release",
+      "description": "The workflows read secrets that did not exist (match, ASC_*), CI ignored develop, and an npm audit high blocked TestFlight.",
+      "acceptanceCriteria": [
+        "Automatic signing via IOS_* secrets; match removed",
+        "Secrets checked up front by name",
+        "CI triggers on develop",
+        "css-select override clears the audit"
+      ],
+      "priority": 343,
+      "passes": true,
+      "notes": "Done 2026-12-28 (App Store readiness audit). On develop c41ebc0; actionlint, web build/tests, audit 0. Owner: SUPABASE_URL, SUPABASE_ANON_KEY, REVENUECAT_API_KEY, TELEMETRYDECK_APP_ID, CERT_PIN_HASH, APP_REVIEW_DEMO_PASSWORD, APP_REVIEW_PHONE; Pages on develop, APPLE_TEAM_ID in web/wrangler.toml, web/src/legal.ts."
+    },
+    {
+      "id": "US-344",
+      "title": "App fixes for App Store quality",
+      "category": "iOS",
+      "description": "Background location mode unused, discards without confirmation, notification floods, free users losing notes on a new phone, temp-file and sync races, missing RevenueCat key, no invite links.",
+      "acceptanceCriteria": [
+        "location background mode removed",
+        "EditLocus and PostRecording confirm discards",
+        "Lock Screen widget families",
+        "Arrival alerts grouped (max 2 banners)",
+        "Export prompt for users without sync",
+        "Leased temp files survive backgrounding",
+        "SyncStore re-checks before saving",
+        "Purchases disabled with a message when the key is missing",
+        "lociate://invite/<code>"
+      ],
+      "priority": 344,
+      "passes": true,
+      "notes": "Done 2026-12-28 (App Store readiness audit). 304 unit tests pass on iPhone 17 and iPad Pro 13; iOS CI green on 153da16."
+    },
+    {
+      "id": "US-345",
+      "title": "Backend hardening",
+      "category": "Backend",
+      "description": "Owner deletion cascaded households away, storage subfolders could block deletion, members could read invite codes, push tokens could be taken over, rate limits silently weakened.",
+      "acceptanceCriteria": [
+        "Household handed to the earliest member (022)",
+        "Object names <uid>/<uuid>.m4a (023); recursive delete",
+        "Invite codes owner-only (021)",
+        "Token updates owner-only (024)",
+        "Invite rate limits; trusted XFF only; APPLE_SECRET required in production"
+      ],
+      "priority": 345,
+      "passes": true,
+      "notes": "Done 2026-12-28 (App Store readiness audit). 271 edge tests and the SQL suite pass; stack test green in CI. Deploy migrations 021-024 with the new sidecar; set APPLE_SECRET in Coolify first."
+    },
+    {
+      "id": "US-346",
+      "title": "UI test target and App Store screenshots",
+      "category": "Launch",
+      "description": "No UI tests and no screenshots although iPad is supported.",
+      "acceptanceCriteria": [
+        "LociateUITests with a smoke test",
+        "StoreScreenshotTests behind TEST_RUNNER_LOCIATE_SCREENSHOTS=1",
+        "6 shots each for iPhone 6.9 and iPad 13 in fastlane/screenshots/en-US"
+      ],
+      "priority": 346,
+      "passes": true,
+      "notes": "Done 2026-12-28 (App Store readiness audit). Sizes checked by scripts/export-screenshots.sh; images reviewed."
+    },
+    {
+      "id": "US-347",
+      "title": "Idempotent migrations with a ledger and migrate-push",
+      "category": "Backend",
+      "description": "Owner asked for idempotent migrations, a tracker and a push that applies only new ones.",
+      "acceptanceCriteria": [
+        "Every backend/migrations file re-runnable",
+        "apply-migrations.sh: per-file transaction, advisory lock, checksum drift refusal, --verify-idempotent",
+        "scripts/migrate-push.sh",
+        "CI applies twice (second applies 0) on Postgres 15"
+      ],
+      "priority": 347,
+      "passes": true,
+      "notes": "Done 2026-12-28 (App Store readiness audit). On develop 932be88 (CI green); verified on local PostgreSQL 19 + PostGIS 3.7."
+    },
+    {
+      "id": "US-348",
+      "title": "Polish what the screenshots showed",
+      "category": "UX",
+      "description": "From the screenshot review.",
+      "acceptanceCriteria": [
+        "Paywall headline isn't negative ('Free Limit Reached') when opened from Settings",
+        "Note timestamps in demo mode match the 9:41 status bar",
+        "Add a proximity-alert screenshot (the headline feature)",
+        "iPad: NavigationSplitView with the list beside the map"
+      ],
+      "priority": 348,
+      "passes": false,
+      "notes": "Open 2026-12-28."
     }
   ]
 }
