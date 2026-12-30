@@ -11,8 +11,11 @@
  *   APPLE_TEAM_ID          10-char Apple Developer Team ID (e.g. A1B2C3D4E5)
  *   ANDROID_SHA256_CERT_FP Play App Signing SHA-256 fingerprints, each colon-separated,
  *                          with commas between them. Play lists three for a new app.
+ *                          They exist only once the app is in Play Console, so this may stay
+ *                          empty until PUBLIC_PLAY_STORE_URL is set. assetlinks.json is then
+ *                          an empty list, which is valid and claims nothing.
  *
- * In production (CF_PAGES=1 or NODE_ENV=production) a missing value is a hard
+ * In production (CF_PAGES=1 or NODE_ENV=production) any other missing value is a hard
  * error: shipping a placeholder is worse than failing the build, because broken
  * universal links look like an app bug rather than a deploy bug.
  */
@@ -64,7 +67,16 @@ const teamId = required(
   /^[A-Z0-9]{10}$/,
   '10 uppercase letters and digits'
 );
-const fingerprints = required(
+const androidIsLive = Boolean(process.env.PUBLIC_PLAY_STORE_URL?.trim());
+const androidIsSet = Boolean(process.env.ANDROID_SHA256_CERT_FP?.trim());
+const skipAndroid = isProduction && !androidIsSet && !androidIsLive;
+if (skipAndroid) {
+  console.warn(
+    '[association] ANDROID_SHA256_CERT_FP is not set, so assetlinks.json is empty and links ' +
+      'open the website on Android. Set it before the Android app ships.'
+  );
+}
+const fingerprints = skipAndroid ? null : required(
   'ANDROID_SHA256_CERT_FP',
   'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:' +
     'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
@@ -88,7 +100,7 @@ const aasa = {
   },
 };
 
-const assetlinks = [
+const assetlinks = fingerprints === null ? [] : [
   {
     relation: ['delegate_permission/common.handle_all_urls'],
     target: {

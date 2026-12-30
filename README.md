@@ -174,8 +174,8 @@ npm run images             # after changing design/AppIcon.svg or the share imag
 ```
 
 The build generates `.well-known/apple-app-site-association` and `assetlinks.json`
-from `APPLE_TEAM_ID` and `ANDROID_SHA256_CERT_FP`, and fails in production if
-either is unset — the previously committed file contained a literal `TEAM_ID`
+from `APPLE_TEAM_ID` and `ANDROID_SHA256_CERT_FP`. In production it fails without the
+team ID, and without the fingerprints once `PUBLIC_PLAY_STORE_URL` is set — the previously committed file contained a literal `TEAM_ID`
 placeholder, which silently broke every universal link.
 
 ---

@@ -560,9 +560,9 @@ Everything here happens once, by the owner, in Cloudflare and in two files. Work
 - [ ] **⚠️** Set the build values in `web/wrangler.toml` under `[vars]`, commit and push to
       develop. `APPLE_TEAM_ID` is the 10-character Team ID from
       [Membership details](https://developer.apple.com/account#MembershipDetailsCard), the
-      same value as the `IOS_TEAM_ID` GitHub secret. `ANDROID_SHA256_CERT_FP` is in §9b.
-      Both are public. While either is empty the Pages build stops with
-      `APPLE_TEAM_ID is not set` (or the other name). Cloudflare documents build-time
+      same value as the `IOS_TEAM_ID` GitHub secret. `ANDROID_SHA256_CERT_FP` is in §9b
+      and can wait until the Android app is in Play Console. Both are public. While
+      `APPLE_TEAM_ID` is empty the Pages build stops with `APPLE_TEAM_ID is not set`. Cloudflare documents build-time
       access only for variables set under Settings > Variables and Secrets; if that error
       appears while `web/wrangler.toml` has the value, move all of `[vars]` there and
       delete the section from the file
@@ -593,9 +593,11 @@ on Android. Both files are now generated at build time by
 - [ ] **⚠️** `APPLE_TEAM_ID` filled in under `[vars]` in `web/wrangler.toml`. While the
       file is there Pages takes no variables from the dashboard (the build fails
       without it in production, by design)
-- [ ] **⚠️** `ANDROID_SHA256_CERT_FP` in the same place, set to every **Play App Signing** SHA-256
+- [ ] **⚠️** Before Android ships: `ANDROID_SHA256_CERT_FP` in the same place, set to every **Play App Signing** SHA-256
       fingerprint that Play lists, with commas between them. Not the local upload keystore,
-      since Play re-signs the bundle (`android/PLAY_CONSOLE.md`, section 2)
+      since Play re-signs the bundle (`android/PLAY_CONSOLE.md`, section 2). Until then
+      `assetlinks.json` is an empty list. The build stops if this is empty once
+      `PUBLIC_PLAY_STORE_URL` is set
 - [ ] Verify both files are served as `application/json` with no redirect:
       ```
       curl -sI https://lociate.app/.well-known/apple-app-site-association | grep -i content-type

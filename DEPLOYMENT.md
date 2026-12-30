@@ -377,13 +377,15 @@ of them are public values.
 | Variable | Needed | Value |
 |---|---|---|
 | `APPLE_TEAM_ID` | yes | 10 characters, Membership details |
-| `ANDROID_SHA256_CERT_FP` | yes | The **Play App Signing** SHA-256 fingerprints, all that Play lists (three for a new app), with commas between them |
+| `ANDROID_SHA256_CERT_FP` | before `PUBLIC_PLAY_STORE_URL` | The **Play App Signing** SHA-256 fingerprints, all that Play lists (three for a new app), with commas between them |
 | `PUBLIC_APP_STORE_ID` | once the iPhone app is live | The digits in the App Store address |
 | `PUBLIC_PLAY_STORE_URL` | once the Android app is live | The full Play address |
 
-The build stops while either of the first two is empty, with an error naming the variable
-and this file: without them universal links and App Links break without any error on the
-phone. `APPLE_TEAM_ID` is the same value as the `IOS_TEAM_ID` GitHub secret; it is public,
+The build stops while `APPLE_TEAM_ID` is empty, with an error naming the variable
+and `web/wrangler.toml`: without it universal links break without any error on the phone. The
+fingerprints exist only once the app is in Play Console, so the site can go live without
+them: the build warns and `assetlinks.json` is an empty list. Once `PUBLIC_PLAY_STORE_URL`
+is set, the build stops without them too. `APPLE_TEAM_ID` is the same value as the `IOS_TEAM_ID` GitHub secret; it is public,
 since it appears in the AASA file, so committing it is fine.
 
 A production build also stops while a fact in `web/src/legal.ts` is empty: the legal entity,

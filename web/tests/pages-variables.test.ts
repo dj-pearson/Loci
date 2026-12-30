@@ -63,18 +63,44 @@ test('the launch steps end with turning on the store links', () => {
   }
 });
 
-test('every signing key that Play lists ends up in assetlinks.json', () => {
+/** Runs a copy of the script as a Pages build, so that it writes to a throwaway folder. */
+function pagesBuild() {
   const folder = mkdtempSync(join(tmpdir(), 'lociate-association-'));
   const script = join(folder, 'scripts', 'generate.mjs');
   cpSync(new URL('scripts/generate-association-files.mjs', web), script);
+  return {
+    run: (fingerprints: string, playStoreUrl = '') =>
+      spawnSync(process.execPath, [script], {
+        env: {
+          PATH: process.env.PATH,
+          CF_PAGES: '1',
+          APPLE_TEAM_ID: 'A1B2C3D4E5',
+          ANDROID_SHA256_CERT_FP: fingerprints,
+          PUBLIC_PLAY_STORE_URL: playStoreUrl,
+        },
+        encoding: 'utf8',
+      }),
+    links: () => JSON.parse(readFileSync(join(folder, 'public', '.well-known', 'assetlinks.json'), 'utf8')),
+  };
+}
+
+test('the site can go live before the Android app, but not after it, without the signing keys', () => {
+  const { run, links } = pagesBuild();
+  const before = run('');
+  assert.equal(before.status, 0, before.stderr);
+  assert.match(before.stderr, /ANDROID_SHA256_CERT_FP is not set/);
+  assert.deepEqual(links(), [], 'no placeholder is published');
+
+  const after = run('', 'https://play.google.com/store/apps/details?id=app.lociate.android');
+  assert.equal(after.status, 1);
+  assert.match(after.stderr, /ANDROID_SHA256_CERT_FP is not set.*web\/wrangler\.toml/);
+});
+
+test('every signing key that Play lists ends up in assetlinks.json', () => {
+  const { run, links: read } = pagesBuild();
   const keys = ['0a', '1B', '2c'].map((pair) => Array(32).fill(pair).join(':'));
-  const run = (value: string) =>
-    spawnSync(process.execPath, [script], {
-      env: { PATH: process.env.PATH, CF_PAGES: '1', APPLE_TEAM_ID: 'A1B2C3D4E5', ANDROID_SHA256_CERT_FP: value },
-      encoding: 'utf8',
-    });
   assert.equal(run(keys.join(', ')).status, 0);
-  const links = JSON.parse(readFileSync(join(folder, 'public', '.well-known', 'assetlinks.json'), 'utf8'));
+  const links = read();
   assert.deepEqual(links[0].target.sha256_cert_fingerprints, keys.map((key) => key.toUpperCase()));
   assert.equal(run(`${keys[0]},${keys[1].slice(3)}`).status, 1, 'a cut-off key stops the build');
 });
